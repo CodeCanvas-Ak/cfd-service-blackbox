@@ -320,11 +320,11 @@ Git 远端、当前分支、未提交改动和未完成工作以实时 `git stat
 
 ### 待确认信息
 
-- 分支保护、CI、Dependabot、CODEOWNERS 和私有仓库治理规则。
+- Dependabot、CODEOWNERS 和其他尚未批准的私有仓库治理规则。
 - P0-08 正式缺身份响应 schema 和敏感字段精确清单，后续可由目标服务负责人补充。
 - 下一次服务契约变化后的现场 Foundation 结果。
 - P0-04 正式完整性字段 schema。
-- 是否需要独立 stop 脚本、质量门、仓库卫生、launcher identity 和前端自动化测试。
+- 是否需要独立 stop 脚本、launcher identity 和前端自动化测试；质量门、仓库卫生、CI 和分支保护已经落地。
 
 Status: complete
 
