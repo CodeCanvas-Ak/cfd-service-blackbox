@@ -97,7 +97,7 @@ HTTP 200、页面可见、online、status=completed 或单个 done 事件都不�
 5. 按唯一 run_id 审阅每个 P0 步骤、result.json、events.jsonl 和 final.commit；
 6. 发现未知结果、目标地址不符或证据归属不明时停止，不重试。
 
-本版本没有执行现场 Foundation 运行，也不会把本地模拟 PASS 写成第三方服务业务 PASS。
+现场运行属于易变状态，只记录在 [`NEXT_SESSION_HANDOFF.md`](../NEXT_SESSION_HANDOFF.md)；任何本地模拟 PASS、历史结果或单步成功都不能替代当前第三方服务业务结论。
 
 ## 公开复用调研结论
 

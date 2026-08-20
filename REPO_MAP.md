@@ -124,7 +124,7 @@ Program
 | `src/CFDServiceBlackbox/Storage/BlackboxEvidenceStore.cs` | 证据和不可变提交 | `CommitFinalAsync`、`VerifyCommitAsync` | 证据 schema 变化 | marker 是本机一致性校验，不是签名 |
 | `src/CFDServiceBlackbox/Storage/BlackboxPublicEvidencePathPolicy.cs` | 公开证据路径 allowlist | `IsAllowed` | 公共附件范围变化 | 只允许三种最终文件 |
 | `src/CFDServiceBlackbox/Models/BlackboxModels.cs` | DTO、状态和事件模型 | `BlackboxRunState` | API/证据结构变化 | 必须同步测试和文档 |
-| `Start-CFDServiceBlackbox.ps1` | Windows 安全启动 | 43120 listener 检查、ready 探测 | 启动方式变化 | 只停止自身启动且未 ready 的进程 |
+| `Start-CFDServiceBlackbox.ps1` | Windows 安全启动 | 43120 listener 检查、Debug apphost 构建与根目录启动、ready 探测 | 启动方式变化 | 不用会改写 cwd 的 `dotnet run`；只停止自身启动且未 ready 的进程 |
 | `blackbox.config.example.json` | 可审阅的安全配置示例 | 配置键全集 | 新增配置项 | 不是现场授权，不能填真实秘密后提交 |
 | `docs/BLACKBOX.md` | Foundation 稳定契约 | P0 表、状态、证据、现场顺序 | 契约或安全边界变化 | 本地模拟结果不能替代现场结论 |
 | `tests/CFDServiceBlackbox.Tests/` | 离线契约、安全和证据回归 | 六个测试类 | 每次源码变更 | 41/41 只证明离线自动测试 |
@@ -269,7 +269,7 @@ dotnet clean .\CFDServiceBlackbox.sln -c Release
 
 - `Program.cs` 使用 `Directory.GetCurrentDirectory()`；从 `src/`、`bin/` 或其他 cwd 启动会改变配置与 runtime 落点。优先使用根启动脚本。
 - 网页根固定为应用输出目录的 `wwwroot`，项目文件负责从仓库根复制页面源码；新增页面资源时需保持该内容规则有效。
-- `Start-CFDServiceBlackbox.ps1` 成功返回后服务进程仍在后台；不要忘记核对和善后本次启动的进程。
+- `Start-CFDServiceBlackbox.ps1` 先构建 Debug apphost，再以仓库根为工作目录直接启动；成功返回后服务进程仍在后台，不要忘记核对和善后本次启动的进程。
 - 示例配置包含允许值，但示例文件本身不构成联网授权。
 - `blackbox_enabled=true` 单独不足以放行；批准目标和合法专用设备身份也必须同时满足。
 - P0-02 页面请求和 P0-08 缺身份负例不得携带设备 Header；P0-03 静态 HEAD 也不携带设备身份。

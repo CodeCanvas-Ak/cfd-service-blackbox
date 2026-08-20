@@ -6,6 +6,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $projectPath = Join-Path $repoRoot 'src\CFDServiceBlackbox\CFDServiceBlackbox.csproj'
+$appHostPath = Join-Path $repoRoot 'src\CFDServiceBlackbox\bin\Debug\net8.0\CFDServiceBlackbox.exe'
 $baseUrl = 'http://127.0.0.1:43120'
 
 if (-not (Test-Path -LiteralPath $projectPath)) {
@@ -17,7 +18,17 @@ if ($listeners) {
     throw '127.0.0.1:43120 is already occupied. Verify the listener before taking any action.'
 }
 
-$process = Start-Process -FilePath 'dotnet' -ArgumentList @('run', '--project', $projectPath, '--no-launch-profile') -WorkingDirectory $repoRoot -WindowStyle Hidden -PassThru
+& dotnet build $projectPath -c Debug --nologo --verbosity quiet
+if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $appHostPath)) {
+    throw 'CFDServiceBlackbox apphost build failed.'
+}
+
+$listeners = Get-NetTCPConnection -LocalAddress '127.0.0.1' -LocalPort 43120 -State Listen -ErrorAction SilentlyContinue
+if ($listeners) {
+    throw '127.0.0.1:43120 became occupied during build. Verify the listener before taking any action.'
+}
+
+$process = Start-Process -FilePath $appHostPath -WorkingDirectory $repoRoot -WindowStyle Hidden -PassThru
 
 $deadline = (Get-Date).AddSeconds([Math]::Max(5, $StartupTimeoutSeconds))
 try {
