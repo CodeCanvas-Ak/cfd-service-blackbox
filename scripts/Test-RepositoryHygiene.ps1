@@ -32,6 +32,13 @@ if ($LASTEXITCODE -ne 0) { Fail 'git ls-files failed' }
 
 Read-RequiredFile 'CONTRIBUTING.md' | Out-Null
 Read-RequiredFile '.github/PULL_REQUEST_TEMPLATE.md' | Out-Null
+Read-RequiredFile 'tests/frontend/dashboard.test.mjs' | Out-Null
+$dependabot = Read-RequiredFile '.github/dependabot.yml'
+Assert-Contains $dependabot 'package-ecosystem: nuget' 'Dependabot must monitor the NuGet test dependencies'
+Assert-Contains $dependabot 'directory: "/tests/CFDServiceBlackbox\.Tests"' 'Dependabot directory must be the test project'
+if ($dependabot -match 'directory:\s*["'']?/(?:src|$)') {
+    Fail 'Dependabot must not monitor production or repository-wide dependencies'
+}
 
 $forbiddenTracked = $tracked | Where-Object {
     $_ -match '(^|/)(runtime|bin|obj)(/|$)' -or

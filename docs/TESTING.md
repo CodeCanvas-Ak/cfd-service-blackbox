@@ -74,6 +74,14 @@ dotnet test .\CFDServiceBlackbox.sln -c Release --no-build --no-restore
 
 `.github/workflows/quality.yml` 在每次 `push` 和 `pull_request` 上执行同一质量门，并把 `quality` 作为合并前检查名。工作流只申请 `contents: read`，不读取本机配置、不启动服务、不访问目标、不上传 `runtime/`，Actions 依赖使用完整 commit SHA 固定。
 
+前端回归测试使用 Node 内置 `node:test` 和本地 DOM 测试替身，不启动服务或浏览器，不访问目标：
+
+```powershell
+node --test .\tests\frontend\dashboard.test.mjs
+```
+
+当前覆盖首页加载、刷新反馈的首次/无变化/新结果状态、失败项默认展开，以及 P0-08 中文安全说明。它证明页面脚本的 DOM 状态流，不替代真实浏览器的布局、字体、网络或后端业务验收。
+
 ## 5. 默认阻断烟测
 
 默认阻断烟测用于证明安全门禁有效，不是现场验收。它至少应确认：

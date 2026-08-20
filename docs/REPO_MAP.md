@@ -40,6 +40,9 @@ cfd-service-blackbox/
 │  ├─ TESTING.md
 │  ├─ NEXT_SESSION_HANDOFF.md
 │  ├─ REPO_MAP.md
+│  ├─ adr/
+│  │  ├─ 0001-redact-full-responses.md
+│  │  └─ 0002-no-automatic-retries.md
 │  └─ reference/
 │     └─ ORIGINAL_REQUIREMENTS_V0.1.md
 ├─ LICENSE
@@ -52,6 +55,7 @@ cfd-service-blackbox/
 ├─ scripts/
 │  └─ Test-RepositoryHygiene.ps1
 ├─ .github/
+│  ├─ dependabot.yml
 │  ├─ PULL_REQUEST_TEMPLATE.md
 │  └─ workflows/
 │     └─ quality.yml
@@ -77,6 +81,8 @@ cfd-service-blackbox/
 │     │  └─ BlackboxPublicEvidencePathPolicy.cs
 │     └─ Transport/BlackboxTransport.cs
 └─ tests/
+   ├─ frontend/
+   │  └─ dashboard.test.mjs
    └─ CFDServiceBlackbox.Tests/
       ├─ CFDServiceBlackbox.Tests.csproj
       ├─ BlackboxEvidenceAndRedactionTests.cs
@@ -124,7 +130,8 @@ Program
 | 路径 | 用途 | 关键入口或符号 | 通常何时修改 | 注意事项 |
 | --- | --- | --- | --- | --- |
 | `src/CFDServiceBlackbox/Program.cs` | 进程入口、DI、API、证据静态路由和页面安全响应头 | `MapGet`、`MapPost`、`RunAsync` | 增加 API、服务依赖或页面资源策略 | 用当前工作目录决定配置和 runtime 根；静态资源保持 `no-store/no-cache`、CSP、Referrer Policy 和 `nosniff` |
-| `wwwroot/` | 用户视角的本机服务检查中心 | `index.html`、`app.js`、`styles.css` | 调整结果信息、刷新反馈和样式 | 构建复制到输出 `wwwroot`；只 GET 同源状态、场景和运行数据，不新增执行入口或外部依赖；当前无前端自动化测试 |
+| `wwwroot/` | 用户视角的本机服务检查中心 | `index.html`、`app.js`、`styles.css` | 调整结果信息、刷新反馈和样式 | 构建复制到输出 `wwwroot`；只 GET 同源状态、场景和运行数据，不新增执行入口或外部依赖 |
+| `tests/frontend/dashboard.test.mjs` | 前端 DOM 状态回归 | 首页加载、刷新反馈、失败项展开、P0-08 中文说明 | 前端脚本变化 | 不启动服务，不替代真实浏览器布局和现场业务验收 |
 | `src/CFDServiceBlackbox/Configuration/BlackboxOptions.cs` | 配置和访问门禁 | `Load`、`HasFoundationAccess`、`TryParseApprovedTarget` | 配置契约或授权规则变化 | 默认目标必须保持为空且 fail-closed |
 | `src/CFDServiceBlackbox/Execution/BlackboxCaseCatalog.cs` | P0-01～P0-08 固定目录 | `FoundationCases`、`Scenarios` | 已批准的需求契约变化 | 不得扩展成任意请求代理 |
 | `src/CFDServiceBlackbox/Execution/BlackboxScenarioExecutor.cs` | 串行执行和步骤聚合 | `ExecuteAsync` | 生命周期或状态聚合变化 | 无自动重试；阻断时请求数必须为零 |
@@ -141,6 +148,8 @@ Program
 | `scripts/Test-RepositoryHygiene.ps1` | CI 仓库卫生检查 | 跟踪边界、默认安全值、allowlist、Markdown 链接和明显秘密模式 | 仓库结构、安全默认值或卫生规则变化 | 不读取本机配置，不访问目标，不上传 runtime |
 | `CONTRIBUTING.md` | 分支、提交、质量门和 PR 规范 | 现场保护、文档同步、禁止提交项和 PR 检查清单 | 贡献流程或治理规则变化 | 不记录当前 PID、设备身份或现场结论 |
 | `.github/PULL_REQUEST_TEMPLATE.md` | 默认 PR 模板 | 改动、风险、验证、未测试和现场验收字段 | PR 信息结构变化 | 不要求填写秘密或完整响应 |
+| `.github/dependabot.yml` | 测试依赖更新范围 | 仅 `/tests/CFDServiceBlackbox.Tests` 的 NuGet 依赖 | 测试依赖策略变化 | 不监控生产或现场运行依赖 |
+| `docs/adr/` | 已接受的架构决策 | 完整响应脱敏、现场无自动重试 | 重要架构决策变化 | ADR 不记录现场秘密或某次运行结论 |
 | `tests/CFDServiceBlackbox.Tests/` | 离线契约、安全和证据回归 | 六个测试类 | 每次源码变更 | 离线测试通过不等于现场 PASS，实际通过数只写验证记录和 handoff |
 
 ## 5. 如何运行
