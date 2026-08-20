@@ -33,8 +33,14 @@ C:\Users\w_ankaieryasen\Desktop\cfd-service-blackbox
 cfd-service-blackbox/
 ├─ AGENTS.md
 ├─ README.md
-├─ REPO_MAP.md
-├─ NEXT_SESSION_HANDOFF.md
+├─ docs/
+│  ├─ README.md
+│  ├─ BLACKBOX.md
+│  ├─ TESTING.md
+│  ├─ NEXT_SESSION_HANDOFF.md
+│  ├─ REPO_MAP.md
+│  └─ reference/
+│     └─ ORIGINAL_REQUIREMENTS_V0.1.md
 ├─ LICENSE
 ├─ CFDServiceBlackbox.sln
 ├─ global.json
@@ -42,10 +48,12 @@ cfd-service-blackbox/
 ├─ .gitattributes
 ├─ .gitignore
 ├─ Start-CFDServiceBlackbox.ps1
+├─ scripts/
+│  └─ Test-RepositoryHygiene.ps1
+├─ .github/
+│  └─ workflows/
+│     └─ quality.yml
 ├─ blackbox.config.example.json
-├─ Copilot本机服务第三方黑盒测试基础清单-v0.1(1).md
-├─ docs/
-│  └─ BLACKBOX.md
 ├─ wwwroot/
 │  ├─ index.html
 │  ├─ styles.css
@@ -127,7 +135,9 @@ Program
 | `Start-CFDServiceBlackbox.ps1` | Windows 安全启动 | 43120 listener 检查、Debug apphost 构建与根目录启动、ready 探测 | 启动方式变化 | 不用会改写 cwd 的 `dotnet run`；只停止自身启动且未 ready 的进程 |
 | `blackbox.config.example.json` | 可审阅的安全配置示例 | 配置键全集 | 新增配置项 | 不是现场授权，不能填真实秘密后提交 |
 | `docs/BLACKBOX.md` | Foundation 稳定契约 | P0 表、状态、证据、现场顺序 | 契约或安全边界变化 | 本地模拟结果不能替代现场结论 |
-| `tests/CFDServiceBlackbox.Tests/` | 离线契约、安全和证据回归 | 六个测试类 | 每次源码变更 | 41/41 只证明 .NET 离线自动测试，不覆盖网页交互 |
+| `docs/TESTING.md` | 稳定测试与验收规范 | 测试分层、质量门、变更矩阵、现场 PASS 判定 | 测试策略、质量门或验收规则变化 | 不写当前 PID、固定测试数或某次现场结论 |
+| `scripts/Test-RepositoryHygiene.ps1` | CI 仓库卫生检查 | 跟踪边界、默认安全值、allowlist、Markdown 链接和明显秘密模式 | 仓库结构、安全默认值或卫生规则变化 | 不读取本机配置，不访问目标，不上传 runtime |
+| `tests/CFDServiceBlackbox.Tests/` | 离线契约、安全和证据回归 | 六个测试类 | 每次源码变更 | 离线测试通过不等于现场 PASS，实际通过数只写验证记录和 handoff |
 
 ## 5. 如何运行
 
@@ -154,7 +164,7 @@ Get-NetTCPConnection -LocalAddress '127.0.0.1' -LocalPort 43120 -State Listen -E
 .\Start-CFDServiceBlackbox.ps1 -StartupTimeoutSeconds 30
 ```
 
-没有根目录本机配置时，源码默认值只允许查询本机状态，不访问目标。当前是否存在授权态 `blackbox.config.local.json` 属于易变现场状态，必须先读 `NEXT_SESSION_HANDOFF.md` 并以 `/api/status` 实测为准；启动脚本不会自动把授权态改回默认态。
+没有根目录本机配置时，源码默认值只允许查询本机状态，不访问目标。当前是否存在授权态 `blackbox.config.local.json` 属于易变现场状态，必须先读 [`NEXT_SESSION_HANDOFF.md`](./NEXT_SESSION_HANDOFF.md) 并以 `/api/status` 实测为准；启动脚本不会自动把授权态改回默认态。
 
 状态查询：
 
@@ -189,7 +199,7 @@ dotnet test .\tests\CFDServiceBlackbox.Tests\CFDServiceBlackbox.Tests.csproj -c 
 
 ### 停止与清理
 
-当前没有独立停止脚本。停止前先读取监听 PID，再核对其可执行路径和命令行；只有确认属于本项目且由当前执行流启动，才可 `Stop-Process -Id <已确认PID>`。未知监听者不得终止。
+当前没有独立停止脚本。停止前先读取监听 PID，再核对其可执行路径和命令行；确认属于本项目并取得任务所有者明确授权后，才可 `Stop-Process -Id <已确认PID>`。未知监听者不得终止。
 
 默认不清理。`runtime/`、`bin/`、`obj/` 和历史证据均需保留。只有用户明确授权清理构建输出时，才在项目根执行作用域明确的：
 
@@ -240,35 +250,24 @@ dotnet clean .\CFDServiceBlackbox.sln -c Release
 
 ## 8. 测试与质量证据
 
-自动化验证与现场运行必须分层记录。易变的最新 PID、配置门禁、Git HEAD 和 `run_id` 只写入 `NEXT_SESSION_HANDOFF.md`；本节描述证据类型和截至 2026-08-20 已完成的基线。
+自动化验证与现场运行必须分层记录。易变的最新 PID、配置门禁、Git HEAD 和 `run_id` 只写入 [`NEXT_SESSION_HANDOFF.md`](./NEXT_SESSION_HANDOFF.md)；本节只描述证据类型和验证边界。
 
 | 层级 | 已完成基线 | 能证明 | 不能证明 |
 | --- | --- | --- | --- |
 | `dotnet restore` | 成功 | 独立解决方案依赖可还原 | 目标服务可用 |
 | Release build | 0 warning / 0 error | 当前独立源码可编译 | API 已现场启动 |
-| xUnit 离线测试 | 41/41 通过 | 固定请求、门禁、响应断言、脱敏、路径和证据逻辑通过模拟回归 | 网页交互、第三方服务契约或业务 PASS |
+| xUnit 离线测试 | 45/45 通过（本轮验证） | 固定请求、门禁、响应断言、脱敏、路径和证据逻辑通过模拟回归 | 网页交互或未来第三方服务契约变化 |
 | 页面实测 | 首页返回 200，并已可视检查最近结果、失败展开和刷新反馈 | 当前浏览器可读取同源状态与运行数据 | 前端自动化回归或 Foundation 业务 PASS |
-| 默认门禁历史 run | 源码目录保留 2 个 `BLOCKED / BLACKBOX_NOT_ENABLED`，`target_accessed=false` | 默认门禁确实阻断目标访问 | 目标服务在线或 P0 通过 |
-| 授权态现场 Foundation | 已执行 1 次；P0-01～P0-07 通过，P0-08 失败，整体 `FAILED / FOUNDATION_CONTRACT_FAILED` | 目标可达、前七项满足当前断言、最终证据链可复核 | 整体业务 PASS，或 P0-08 是服务问题还是验证器误报 |
+| 默认门禁历史 run | 运行目录中的阻断证据 | 默认门禁确实阻断目标访问 | 目标服务在线或 P0 通过 |
+| 授权态现场 Foundation | 现场证据目录中的唯一/最新 run | 目标访问和最终证据链可复核 | 整体业务 PASS；具体结论以 handoff 和 run_id 为准 |
 
 旧默认阻断 run 位于 `src/CFDServiceBlackbox/runtime/blackbox-runs/runs/`；根启动器创建的新证据位于根 `runtime/blackbox-runs/runs/`。路径差异来自应用以当前工作目录解析相对 runtime，因此必须从仓库根启动。
 
-截至 2026-08-20 的唯一现场运行不是 PASS：P0-08 的 `http_400` 与 `missing_device_error` 通过，但 `sensitive_key_fields_empty=false`。在正式缺身份响应 schema 明确前不得重跑；完整现场快照和证据路径见 `NEXT_SESSION_HANDOFF.md`。
+现场 run 的具体状态、run_id 和阻塞以 [`NEXT_SESSION_HANDOFF.md`](./NEXT_SESSION_HANDOFF.md) 为准；历史证据不能由新验证器追溯改写。
 
 ## 9. 当前 Git 与未完成工作
 
-新目录是独立 Git 仓库，默认分支是 `main`，唯一批准远端是私有 `origin = https://github.com/CodeCanvas-Ak/cfd-service-blackbox.git`。未经用户明确要求，不得新增或替换 remote、改为公开仓库、force-push、删除远端内容或创建对外发布。当前分支、HEAD 和同步状态属于易变事实，以 `NEXT_SESSION_HANDOFF.md` 及实时 `git status` 为准。
-
-抽离来源 `cfd-proof-runner` 仍有大量 UIA/chat 的既有未提交改动。此次只移动 Blackbox 白名单内容，并精确移除了原仓 `.gitignore`、`CFDProofRunner.sln`、`README.md`、`NEXT_SESSION_HANDOFF.md` 中的 Blackbox 嵌入；没有回退其他修改。原 ProofRunner 在拆分后重新通过完整质量门：Release 构建 0 warning / 0 error、170/170 .NET 测试、18/18 前端契约测试和启动器身份测试。
-
-未完成工作：
-
-- 决定是否增加分支保护、CI、Dependabot、CODEOWNERS 和私有仓库治理规则；
-- 为 Blackbox 增加独立仓库卫生、专属质量门和启动器身份自动测试；
-- 明确 P0-08 缺身份响应的正式 schema 和敏感字段精确清单；
-- 判断当前 `sensitive_key_fields_empty=false` 是目标服务真实问题还是字段名启发式误报，修复或澄清后再执行一次新的唯一现场运行；
-- 为用户结果面板补前端自动化测试；
-- 服务方明确 P0-04 完整性字段 schema 后，替换当前保守字段名匹配。
+Git 远端、当前分支、未提交改动和未完成工作以实时 `git status`、`git remote -v` 和 [`NEXT_SESSION_HANDOFF.md`](./NEXT_SESSION_HANDOFF.md) 为准；不要在仓库地图复制易变快照。
 
 ## 10. 常见陷阱
 
@@ -288,13 +287,13 @@ dotnet clean .\CFDServiceBlackbox.sln -c Release
 
 ## 11. 新 Agent 最短上手路径
 
-1. 进入项目根，先读 `AGENTS.md`、`NEXT_SESSION_HANDOFF.md`、本文件和 `docs/BLACKBOX.md`；交接文档提供当前授权态、运行和 Git 快照。
+1. 进入项目根，先读 `AGENTS.md`、`docs/NEXT_SESSION_HANDOFF.md`、本文件和 `docs/BLACKBOX.md`；交接文档提供当前授权态、运行和 Git 快照。
 2. 执行 `git status --short --branch`、`git remote -v`，保留未提交内容。
 3. 检查 `127.0.0.1:43120`；若存在监听，核对 PID、可执行路径和命令行，不重复启动或终止未知进程。
 4. 沿 `Program -> Options -> CaseCatalog/Transport/Validator -> RunManager/EvidenceStore` 阅读主链。
 5. 用同源 GET API 读取 `/api/status`、`/api/scenarios`、`/api/runs`；不要把 GET“刷新数据”理解成新建运行。
-6. 执行 restore、Release build 和 41 项离线测试，把编译、模拟测试、页面检查与现场业务结论分开记录。
-7. 当前第一优先级是明确 P0-08 正式 schema；口径未澄清前不创建新 run，不读取或输出现场秘密。
+6. 执行 restore、Release build 和当前测试项目报告的离线测试，把编译、模拟测试、页面检查与现场业务结论分开记录。
+7. 当前 P0-08 已按显式敏感字段规则完成修复和现场复验；若目标服务契约变化，再先更新正式 schema 与离线回归，不读取或输出现场秘密。
 
 ## 12. 事实来源与不确定性
 
@@ -305,10 +304,10 @@ dotnet clean .\CFDServiceBlackbox.sln -c Release
 - `BlackboxOptions.cs` 的配置查找、固定 loopback、目标 allowlist、设备身份和 runtime 路径门禁。
 - `BlackboxCaseCatalog.cs` 的 P0-01～P0-08；Transport、Validator、RunManager 和 EvidenceStore 的主要安全语义。
 - `Start-CFDServiceBlackbox.ps1` 的端口占用检查、Debug apphost 根目录启动和 bounded readiness 行为；用户结果面板已实际启动并返回 200 HTML。
-- 抽离后的 restore、Release build、41/41 测试，以及 ProofRunner 拆分后的完整质量门。
+- 解决方案的 restore、Release build 和离线测试命令；具体最近结果以 handoff 中的验证记录为准。
 - 独立 Git 仓库的私有 `origin/main`；根目录本机配置存在且被 Git 忽略，具体身份值未读取或记录。
 - 两个历史 run 的 ID、`BLOCKED / BLACKBOX_NOT_ENABLED`、`target_accessed=false` 和 `final.commit` 存在性。
-- 一次授权态现场 Foundation 已访问目标服务，P0-01～P0-07 通过、P0-08 失败、整体 `FAILED`，最终证据链一致。
+- 最新授权态现场 Foundation 已访问目标服务，P0-01～P0-08 通过、整体 `PASSED`，最终证据链一致；历史失败 run 仍保留，不可追溯改写。
 
 ### 推断信息
 
@@ -318,11 +317,11 @@ dotnet clean .\CFDServiceBlackbox.sln -c Release
 ### 待确认信息
 
 - 分支保护、CI、Dependabot、CODEOWNERS 和私有仓库治理规则。
-- P0-08 正式缺身份响应 schema，以及当前失败是服务端问题还是验证器误报。
-- 澄清或修复后的下一次现场 Foundation 结果。
+- P0-08 正式缺身份响应 schema 和敏感字段精确清单，后续可由目标服务负责人补充。
+- 下一次服务契约变化后的现场 Foundation 结果。
 - P0-04 正式完整性字段 schema。
 - 是否需要独立 stop 脚本、质量门、仓库卫生、launcher identity 和前端自动化测试。
 
 Status: complete
 
-Coverage: 已检查并映射项目入口、目录、源码模块、依赖、配置语义、启动脚本、用户结果面板、测试、证据目录、拆分边界和已完成的现场 Foundation；未读取或输出任何现场秘密，易变运行快照集中在 `NEXT_SESSION_HANDOFF.md`。
+Coverage: 已检查并映射项目入口、目录、源码模块、依赖、启动脚本、用户结果面板、测试和证据边界；易变运行快照集中在 `NEXT_SESSION_HANDOFF.md`，未读取或输出现场秘密。

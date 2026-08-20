@@ -1,6 +1,6 @@
 # CFD Service Blackbox Agent 指南
 
-本目录是从 `cfd-proof-runner` 抽离出的独立本机服务黑盒测试项目。先保护本机现场，再从本文件路由到权威文档。易变状态只写入 [`NEXT_SESSION_HANDOFF.md`](./NEXT_SESSION_HANDOFF.md)。
+本目录是从 `cfd-proof-runner` 抽离出的独立本机服务黑盒测试项目。先保护本机现场，再从本文件路由到权威文档。易变状态只写入 [`docs/NEXT_SESSION_HANDOFF.md`](./docs/NEXT_SESSION_HANDOFF.md)。
 
 项目为企业内部私有、专有软件，必须遵守 [`LICENSE`](./LICENSE)、企业政策和适用的保密及知识产权协议。不得上传到公共服务、个人仓库、个人网盘或未经企业批准的服务。
 
@@ -18,7 +18,7 @@ if (Test-Path -LiteralPath .git) {
 }
 ```
 
-端口被占用时先核对监听进程的可执行路径和命令行。只有启动者确认进程属于本项目后，才可由启动者停止；未知进程不得终止。保留现有 `runtime/`、`bin/`、`obj/`、测试输出和未提交改动，除非用户明确要求清理。不得执行 `git reset --hard`、`git checkout --` 或 `git clean`。
+端口被占用时先核对监听进程的可执行路径和命令行。只有在已确认进程属于本项目且得到本任务所有者明确授权后，才可停止该进程；未知进程不得终止。保留现有 `runtime/`、`bin/`、`obj/`、测试输出和未提交改动，除非用户明确要求清理。不得执行 `git reset --hard`、`git checkout --` 或 `git clean`。
 
 ## 固定安全边界
 
@@ -34,15 +34,16 @@ if (Test-Path -LiteralPath .git) {
 
 ## 事实优先级与文档路由
 
-冲突时依次核对：当前源码和测试、本次唯一 `run_id` 证据、[`docs/BLACKBOX.md`](./docs/BLACKBOX.md)、[`NEXT_SESSION_HANDOFF.md`](./NEXT_SESSION_HANDOFF.md)、[`README.md`](./README.md)。
+冲突时依次核对：当前源码和测试、本次唯一 `run_id` 证据、[`docs/BLACKBOX.md`](./docs/BLACKBOX.md)、[`docs/NEXT_SESSION_HANDOFF.md`](./docs/NEXT_SESSION_HANDOFF.md)、[`README.md`](./README.md)。
 
 | 任务 | 先读 |
 | --- | --- |
-| 当前状态与阻塞 | [`NEXT_SESSION_HANDOFF.md`](./NEXT_SESSION_HANDOFF.md) |
+| 当前状态与阻塞 | [`docs/NEXT_SESSION_HANDOFF.md`](./docs/NEXT_SESSION_HANDOFF.md) |
 | 安装、启动和常用命令 | [`README.md`](./README.md) |
 | 场景、安全、API 和证据契约 | [`docs/BLACKBOX.md`](./docs/BLACKBOX.md) |
-| 代码入口、模块关系和调试路线 | [`REPO_MAP.md`](./REPO_MAP.md) |
-| 原始需求边界 | [`Copilot本机服务第三方黑盒测试基础清单-v0.1(1).md`](./Copilot本机服务第三方黑盒测试基础清单-v0.1%281%29.md) |
+| 测试分层、质量门和现场验收 | [`docs/TESTING.md`](./docs/TESTING.md) |
+| 代码入口、模块关系和调试路线 | [`docs/REPO_MAP.md`](./docs/REPO_MAP.md) |
+| 原始需求边界 | [`docs/reference/ORIGINAL_REQUIREMENTS_V0.1.md`](./docs/reference/ORIGINAL_REQUIREMENTS_V0.1.md) |
 
 原始清单和交接文档只提供需求背景，不构成现场联网、配置写入或真实运行授权。
 
