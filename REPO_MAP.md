@@ -242,7 +242,7 @@ dotnet clean .\CFDServiceBlackbox.sln -c Release
 
 ## 9. 当前 Git 与未完成工作
 
-新目录已初始化独立 Git 仓库，默认分支是 `main`。唯一批准远端是私有 `origin = https://github.com/CodeCanvas-Ak/cfd-service-blackbox.git`。未经用户明确要求，不得新增或替换 remote、改为公开仓库、force-push、删除远端内容或创建对外发布。
+新目录已初始化独立 Git 仓库，默认分支是 `main`，本地 `main` 跟踪已发布的 `origin/main`。唯一批准远端是私有 `origin = https://github.com/CodeCanvas-Ak/cfd-service-blackbox.git`。未经用户明确要求，不得新增或替换 remote、改为公开仓库、force-push、删除远端内容或创建对外发布。
 
 抽离来源 `cfd-proof-runner` 仍有大量 UIA/chat 的既有未提交改动。此次只移动 Blackbox 白名单内容，并精确移除了原仓 `.gitignore`、`CFDProofRunner.sln`、`README.md`、`NEXT_SESSION_HANDOFF.md` 中的 Blackbox 嵌入；没有回退其他修改。原 ProofRunner 在拆分后重新通过完整质量门：Release 构建 0 warning / 0 error、170/170 .NET 测试、18/18 前端契约测试和启动器身份测试。
 

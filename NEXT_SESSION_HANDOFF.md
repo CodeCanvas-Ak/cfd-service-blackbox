@@ -17,6 +17,7 @@ C:\Users\w_ankaieryasen\Desktop\cfd-service-blackbox
 ## 当前证据边界
 
 - 2026-08-20 抽离后已完成独立 `dotnet restore`、Release 构建和测试：构建 0 warning / 0 error，离线测试 41/41 通过。
+- 2026-08-20 初始项目内容已提交并上传到私有 `origin/main`；本地 `main` 跟踪 `origin/main`。
 - 抽离时确认 `127.0.0.1:43120` 没有监听进程。
 - 未发现根目录 `blackbox.config.local.json`。
 - `src/CFDServiceBlackbox/runtime/blackbox-runs/` 下保留了两个历史本机 run：`480a1d51-3491-433e-b5a7-197e0e8b1484` 与 `80cea280-296a-424a-a156-e8edc2680a12`。两者均为 `BLOCKED / BLACKBOX_NOT_ENABLED`、`target_accessed=false`，且存在 `final.commit`；它们证明默认门禁阻断，不是第三方服务业务 PASS，也不得提交或公开。
