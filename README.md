@@ -14,7 +14,7 @@ dotnet build .\CFDServiceBlackbox.sln -c Release --no-restore
 dotnet test .\CFDServiceBlackbox.sln -c Release --no-build --no-restore
 ```
 
-默认安全态启动：
+未创建或未启用 `blackbox.config.local.json` 时，以默认安全态启动：
 
 ```powershell
 .\Start-CFDServiceBlackbox.ps1
@@ -22,9 +22,9 @@ Invoke-RestMethod http://127.0.0.1:43120/api/status
 Invoke-RestMethod http://127.0.0.1:43120/api/scenarios
 ```
 
-启动后也可在浏览器打开 `http://127.0.0.1:43120/`。首页是只读验证面板，只展示本机状态、能力边界、登记场景和历史运行；它不会自动创建运行或访问目标服务。
+启动后也可在浏览器打开 `http://127.0.0.1:43120/`。首页是只读验证面板，只展示本机状态、检查范围和历史运行；它不会自动创建运行或访问目标服务。
 
-启动脚本会拒绝接管已占用的 `43120`。它启动成功后进程会继续运行；停止前必须核对监听 PID、可执行路径和命令行属于本项目。不要终止未知进程。
+启动脚本会拒绝接管已占用的 `43120`。它不会覆盖现有本机配置；如果配置已处于授权态，启动后也会处于授权态。进程启动成功后会继续运行；停止前必须核对监听 PID、可执行路径和命令行属于本项目，并取得任务所有者明确授权。不要终止未知进程。
 
 ## 配置
 
@@ -39,9 +39,11 @@ Copy-Item .\blackbox.config.example.json .\blackbox.config.local.json
 ## 阅读路线
 
 1. [`AGENTS.md`](./AGENTS.md)：稳定安全和操作边界。
-2. [`NEXT_SESSION_HANDOFF.md`](./NEXT_SESSION_HANDOFF.md)：当前状态和未完成事项。
-3. [`REPO_MAP.md`](./REPO_MAP.md)：代码地图、入口、依赖和调试路线。
-4. [`docs/BLACKBOX.md`](./docs/BLACKBOX.md)：Foundation 契约和证据规则。
-5. [`Copilot本机服务第三方黑盒测试基础清单-v0.1(1).md`](./Copilot本机服务第三方黑盒测试基础清单-v0.1%281%29.md)：原始需求参考，不是执行授权。
+2. [`docs/README.md`](./docs/README.md)：文档职责和统一索引。
+3. [`docs/NEXT_SESSION_HANDOFF.md`](./docs/NEXT_SESSION_HANDOFF.md)：当前状态和未完成事项。
+4. [`docs/REPO_MAP.md`](./docs/REPO_MAP.md)：代码地图、入口、依赖和调试路线。
+5. [`docs/BLACKBOX.md`](./docs/BLACKBOX.md)：Foundation 契约和证据规则。
+6. [`docs/TESTING.md`](./docs/TESTING.md)：测试分层、质量门和现场验收规则。
+7. [`docs/reference/ORIGINAL_REQUIREMENTS_V0.1.md`](./docs/reference/ORIGINAL_REQUIREMENTS_V0.1.md)：原始需求参考，不是执行授权。
 
 本目录已初始化独立 Git 仓库，默认分支为 `main`，唯一批准远端是私有 [`CodeCanvas-Ak/cfd-service-blackbox`](https://github.com/CodeCanvas-Ak/cfd-service-blackbox)。未经用户明确要求，不要新增或替换 remote、改为公开仓库、force-push、删除远端内容或创建对外发布。

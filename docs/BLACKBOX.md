@@ -1,6 +1,6 @@
 # CFDServiceBlackbox Foundation v0.1
 
-本文档把 [`Copilot本机服务第三方黑盒测试基础清单-v0.1(1).md`](../Copilot本机服务第三方黑盒测试基础清单-v0.1%281%29.md) 转成当前独立项目目录内可执行的第一版契约。清单和附带开发计划是需求参考，不会覆盖项目安全规则；它们不能授权现场联网、Prompt、Command、安装、配置写入或任意桌面操作。
+本文档把 [`ORIGINAL_REQUIREMENTS_V0.1.md`](./reference/ORIGINAL_REQUIREMENTS_V0.1.md) 转成当前独立项目目录内可执行的第一版契约。原始清单和附带开发计划是需求参考，不会覆盖项目安全规则；它们不能授权现场联网、Prompt、Command、安装、配置写入或任意桌面操作。
 
 ## 隔离边界
 
@@ -53,9 +53,13 @@
 | P0-05 | POST /api/agent/state，{} | 200、status=running、active_agents 非负整数 |
 | P0-06 | POST /api/agent/action，system/ping | 200、ok=true、endpoint 正确、result.status=ok |
 | P0-07 | POST /api/agent/action，未知 action | 404、ok=false 或缺失、错误摘要指出 unknown endpoint |
-| P0-08 | 不带 X-Device-MAC 的 GET /api/user/settings | 400、错误为缺失设备身份、Key/Token 等字段为空 |
+| P0-08 | 不带 X-Device-MAC 的 GET /api/user/settings | 400、错误为缺失设备身份、敏感配置字段为空 |
 
 API JSON 请求带 Content-Type: application/json 和 X-CFD-Client: floating-ui；除 P0-08 外，需要设备身份的请求才带 X-Device-MAC。页面和静态 HEAD 请求不携带设备身份。
+
+P0-08 是故意不带设备身份的安全负例，调用者不需要提供 `X-Device-MAC`、Key、Token 或 Provider Key。当前离线验证器只把明确的 `*_key`、`*_token`、`*_secret`、`*_password`、`*_credential` 及固定敏感字段名视为敏感字段，并递归检查 JSON 对象/数组；普通的 `provider` 元数据以及已登记的布尔状态字段 `has_deepseek_key`、`has_jez_key`、`needs_key` 不按秘密值处理。其他未登记的 `*_key` 字段仍保持严格失败。若现场响应确实返回非空敏感值，应修复目标服务，而不是填入本机配置。
+
+其中“收到 HTTP 400 和缺身份错误”是预期现象，但 P0-08 的最终状态仍应为 `PASSED`；只有三项断言全部满足才算验收通过。历史 run 显示 `FAILED` 是旧证据的真实结果，不是该用例应长期保持的正确终态。
 
 P0-04 的完整性字段名在交接清单中尚未固定，当前实现只检查根对象中名称包含 integrity、hash、sha 或 checksum 的非空字段/对象，并在断言中记录存在性；不会猜测或输出具体摘要值。P0-01 的“错误页”是保守启发式，不替代服务方明确页面契约。
 
@@ -84,9 +88,13 @@ HTTP 200、页面可见、online、status=completed 或单个 done 事件都不�
 
 离线测试使用假的 HttpMessageHandler/Transport，不触碰内网目标，覆盖请求路径和 Header、P0 正常/负面响应、错误 JSON、错误 Content-Type、超时/连接失败映射、无自动重试、脱敏和最终证据完整性。
 
-现场前应先运行：
+现场前必须通过 [`TESTING.md`](./TESTING.md) 定义的标准质量门：
 
-    dotnet test .\CFDServiceBlackbox.sln -c Release
+```powershell
+dotnet restore .\CFDServiceBlackbox.sln
+dotnet build .\CFDServiceBlackbox.sln -c Release --no-restore
+dotnet test .\CFDServiceBlackbox.sln -c Release --no-build --no-restore
+```
 
 现场步骤：
 
@@ -97,16 +105,6 @@ HTTP 200、页面可见、online、status=completed 或单个 done 事件都不�
 5. 按唯一 run_id 审阅每个 P0 步骤、result.json、events.jsonl 和 final.commit；
 6. 发现未知结果、目标地址不符或证据归属不明时停止，不重试。
 
-现场运行属于易变状态，只记录在 [`NEXT_SESSION_HANDOFF.md`](../NEXT_SESSION_HANDOFF.md)；任何本地模拟 PASS、历史结果或单步成功都不能替代当前第三方服务业务结论。
+现场运行属于易变状态，只记录在 [`NEXT_SESSION_HANDOFF.md`](./NEXT_SESSION_HANDOFF.md)；任何本地模拟 PASS、历史结果或单步成功都不能替代当前第三方服务业务结论。
 
-## 公开复用调研结论
-
-已对公开组件做过许可证、活跃度和安全边界核对。第一轮不引入外部报告上报或可任意代理的全家桶：
-
-- [RichardSzalay.MockHttp](https://github.com/richardszalay/mockhttp)（MIT）适合后续替换/增强离线 HttpClient 模拟；
-- [WireMock.Net](https://github.com/WireMock-Net/WireMock.Net)（Apache-2.0）适合未来需要真实 loopback 故障注入时使用，但必须关闭 proxy/record/playback 和原文日志；
-- [NJsonSchema](https://github.com/RicoSuter/NJsonSchema)（MIT）可在服务方提供稳定 Schema 后补充；
-- [Hurl](https://github.com/Orange-OpenSource/hurl)（Apache-2.0）可作为未来固定场景文件探针，但需外层禁用并发、重试、代理、跳转、Cookie 和原始输出；
-- ReportPortal、任意远程 reporter、默认带重试的策略以及许可不清晰的组件不纳入第一版。
-
-当前实现保留本仓库自己的运行锁、状态映射和本地脱敏证据链，因为没有发现可以直接满足这些边界的成熟“全家桶”。
+本版契约不规定外部测试组件、远程报告器或代理工具。若未来引入依赖，必须按 `AGENTS.md` 的安全边界、许可证和数据外发要求单独评审，并同步源码、测试和本契约。
