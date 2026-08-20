@@ -16,7 +16,7 @@ C:\Users\w_ankaieryasen\Desktop\cfd-service-blackbox
 
 ```text
 本机调用者
-  -> Program.cs Minimal API
+  -> wwwroot 只读验证首页 / Program.cs Minimal API
   -> BlackboxRunManager
   -> BlackboxScenarioExecutor
   -> BlackboxCaseCatalog + HttpBlackboxTransport
@@ -46,6 +46,10 @@ cfd-service-blackbox/
 ├─ Copilot本机服务第三方黑盒测试基础清单-v0.1(1).md
 ├─ docs/
 │  └─ BLACKBOX.md
+├─ wwwroot/
+│  ├─ index.html
+│  ├─ styles.css
+│  └─ app.js
 ├─ src/
 │  └─ CFDServiceBlackbox/
 │     ├─ Program.cs
@@ -93,6 +97,7 @@ Program
 ```
 
 - `BlackboxOptions`：读取本机 JSON 配置，规范化监听地址，实施目标 allowlist、设备身份和 runtime 路径门禁。
+- `wwwroot`：仓库根的只读验证首页源码；构建时复制到应用输出目录，只调用同源 GET API，不创建或取消运行。
 - `BlackboxCaseCatalog`：唯一允许的请求目录，固定定义 P0-01～P0-08；外部 API 不能提交任意 URL、Header 或正文。
 - `HttpBlackboxTransport`：构造固定目标请求，关闭重定向、Cookie、代理和自动重试，并限制响应大小和超时。
 - `BlackboxResponseValidator`：把响应契约映射为 `PASSED/FAILED/INCONCLUSIVE` 等状态和脱敏断言摘要。
@@ -109,6 +114,7 @@ Program
 | 路径 | 用途 | 关键入口或符号 | 通常何时修改 | 注意事项 |
 | --- | --- | --- | --- | --- |
 | `src/CFDServiceBlackbox/Program.cs` | 进程入口、DI、API、证据静态路由 | `MapGet`、`MapPost`、`RunAsync` | 增加 API 或服务依赖 | 用当前工作目录决定配置和 runtime 根 |
+| `wwwroot/` | 本机只读验证首页源码 | `index.html`、`app.js`、`styles.css` | 调整前期验证信息和样式 | 构建复制到输出 `wwwroot`；只读取同源 GET API，不新增执行入口或外部依赖 |
 | `src/CFDServiceBlackbox/Configuration/BlackboxOptions.cs` | 配置和访问门禁 | `Load`、`HasFoundationAccess`、`TryParseApprovedTarget` | 配置契约或授权规则变化 | 默认目标必须保持为空且 fail-closed |
 | `src/CFDServiceBlackbox/Execution/BlackboxCaseCatalog.cs` | P0-01～P0-08 固定目录 | `FoundationCases`、`Scenarios` | 已批准的需求契约变化 | 不得扩展成任意请求代理 |
 | `src/CFDServiceBlackbox/Execution/BlackboxScenarioExecutor.cs` | 串行执行和步骤聚合 | `ExecuteAsync` | 生命周期或状态聚合变化 | 无自动重试；阻断时请求数必须为零 |
@@ -153,6 +159,12 @@ Get-NetTCPConnection -LocalAddress '127.0.0.1' -LocalPort 43120 -State Listen -E
 ```powershell
 Invoke-RestMethod http://127.0.0.1:43120/api/status
 Invoke-RestMethod http://127.0.0.1:43120/api/scenarios
+```
+
+浏览器只读验证首页：
+
+```text
+http://127.0.0.1:43120/
 ```
 
 ### 构建
@@ -238,7 +250,7 @@ dotnet clean .\CFDServiceBlackbox.sln -c Release
 
 历史 run 位于 `src/CFDServiceBlackbox/runtime/blackbox-runs/runs/`。它们的路径说明旧运行使用过不同工作目录；今后优先通过根启动脚本，把配置和新证据稳定落在项目根语义下。
 
-本次验证没有启动服务、没有访问目标地址、没有创建真实 Foundation 运行。编译成功、模拟测试和默认阻断必须与现场验收分开表述。
+首页初版完成后，已通过根脚本在默认安全态启动服务：`GET /` 返回 200 HTML，`/api/status` 为 `READY / BLACKBOX_NOT_ENABLED`，目标访问与目标配置均为 false。该启动没有访问目标地址，也没有创建真实 Foundation 运行；编译成功、模拟测试和默认阻断必须与现场验收分开表述。
 
 ## 9. 当前 Git 与未完成工作
 
@@ -256,6 +268,7 @@ dotnet clean .\CFDServiceBlackbox.sln -c Release
 ## 10. 常见陷阱
 
 - `Program.cs` 使用 `Directory.GetCurrentDirectory()`；从 `src/`、`bin/` 或其他 cwd 启动会改变配置与 runtime 落点。优先使用根启动脚本。
+- 网页根固定为应用输出目录的 `wwwroot`，项目文件负责从仓库根复制页面源码；新增页面资源时需保持该内容规则有效。
 - `Start-CFDServiceBlackbox.ps1` 成功返回后服务进程仍在后台；不要忘记核对和善后本次启动的进程。
 - 示例配置包含允许值，但示例文件本身不构成联网授权。
 - `blackbox_enabled=true` 单独不足以放行；批准目标和合法专用设备身份也必须同时满足。
@@ -278,9 +291,9 @@ dotnet clean .\CFDServiceBlackbox.sln -c Release
 - `Program.cs` 的 Minimal API、DI、工作目录和证据静态路由。
 - `BlackboxOptions.cs` 的配置查找、固定 loopback、目标 allowlist、设备身份和 runtime 路径门禁。
 - `BlackboxCaseCatalog.cs` 的 P0-01～P0-08；Transport、Validator、RunManager 和 EvidenceStore 的主要安全语义。
-- `Start-CFDServiceBlackbox.ps1` 的端口占用检查、自启动进程和 bounded readiness 行为。
+- `Start-CFDServiceBlackbox.ps1` 的端口占用检查、自启动进程和 bounded readiness 行为；首页初版已实际启动并返回 200 HTML。
 - 抽离后的 restore、Release build、41/41 测试，以及 ProofRunner 拆分后的完整质量门。
-- 新目录无 `.git`；检查时 `43120` 无监听；根目录无 `blackbox.config.local.json`。
+- 独立 Git 仓库的私有 `origin/main`；首页启动前 `43120` 无监听；根目录无 `blackbox.config.local.json`。
 - 两个历史 run 的 ID、`BLOCKED / BLACKBOX_NOT_ENABLED`、`target_accessed=false` 和 `final.commit` 存在性。
 
 ### 推断信息

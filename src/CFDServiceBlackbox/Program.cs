@@ -7,6 +7,7 @@ using CFDServiceBlackbox.Transport;
 using Microsoft.Extensions.FileProviders;
 
 var launchDirectory = Directory.GetCurrentDirectory();
+var webRootPath = Path.Combine(AppContext.BaseDirectory, "wwwroot");
 var options = BlackboxOptions.Load(launchDirectory);
 options.RuntimeRoot = BlackboxOptions.ResolveRuntimeRoot(launchDirectory, options.RuntimeRoot);
 
@@ -14,7 +15,7 @@ var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 {
     Args = args,
     ContentRootPath = launchDirectory,
-    WebRootPath = Path.Combine(launchDirectory, "wwwroot")
+    WebRootPath = webRootPath
 });
 builder.WebHost.UseUrls(options.ServerUrl);
 builder.Services.AddSingleton(options);
@@ -47,6 +48,17 @@ app.UseExceptionHandler(errorApp => errorApp.Run(async context =>
         message = "黑盒执行器自身异常。"
     });
 }));
+
+app.Use(async (context, next) =>
+{
+    context.Response.Headers.ContentSecurityPolicy =
+        "default-src 'self'; base-uri 'none'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'; img-src 'self' data:; object-src 'none'; script-src 'self'; style-src 'self'";
+    context.Response.Headers["Referrer-Policy"] = "no-referrer";
+    context.Response.Headers.XContentTypeOptions = "nosniff";
+    await next(context).ConfigureAwait(false);
+});
+app.UseDefaultFiles();
+app.UseStaticFiles();
 
 var evidenceStore = app.Services.GetRequiredService<IBlackboxEvidenceStore>();
 await evidenceStore.InitializeAsync();

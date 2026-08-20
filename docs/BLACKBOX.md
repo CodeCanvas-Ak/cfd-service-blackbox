@@ -30,6 +30,7 @@
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
+| GET | / | 本机只读验证首页，不创建运行或访问目标服务 |
 | GET | /api/status | 只读服务、监听端口和配置门禁状态 |
 | GET | /api/scenarios | 场景目录及 blocked_reason |
 | POST | /api/runs | 请求体仅允许 { "scenario_id": "service.blackbox.foundation.v1" } |

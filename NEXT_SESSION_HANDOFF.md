@@ -22,6 +22,9 @@ C:\Users\w_ankaieryasen\Desktop\cfd-service-blackbox
 - 未发现根目录 `blackbox.config.local.json`。
 - `src/CFDServiceBlackbox/runtime/blackbox-runs/` 下保留了两个历史本机 run：`480a1d51-3491-433e-b5a7-197e0e8b1484` 与 `80cea280-296a-424a-a156-e8edc2680a12`。两者均为 `BLOCKED / BLACKBOX_NOT_ENABLED`、`target_accessed=false`，且存在 `final.commit`；它们证明默认门禁阻断，不是第三方服务业务 PASS，也不得提交或公开。
 - 当前没有第三方服务现场授权、专用测试设备身份或可复盘的当前现场业务 PASS。
+- 2026-08-20 增加了根目录 `wwwroot/` 只读验证首页，展示本机状态、能力边界、登记场景和历史运行；页面只调用同源 GET API，不创建运行或访问目标服务。
+- 首页变更完成后重新通过 restore、Release build（0 warning / 0 error）和 41/41 xUnit；实际 `GET /` 返回 200 HTML，应用内浏览器可视检查通过。
+- 当前服务由根启动脚本在默认安全态后台运行，监听 PID 为 `16700`；`/api/status` 为 `READY`、`target_access_enabled=false`、`target_service_configured=false`、`BLACKBOX_NOT_ENABLED`。停止前仍须重新核对 PID、可执行路径和命令行，不能仅依赖本快照。
 
 ## 下一步
 

@@ -8,4 +8,10 @@
     <InvariantGlobalization>false</InvariantGlobalization>
     <UseAppHost>true</UseAppHost>
   </PropertyGroup>
+  <ItemGroup>
+    <Content Include="..\..\wwwroot\**\*"
+             LinkBase="wwwroot"
+             CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>
