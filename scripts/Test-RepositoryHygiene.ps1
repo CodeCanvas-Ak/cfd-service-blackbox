@@ -66,12 +66,21 @@ Assert-Contains $models 'service\.blackbox\.foundation\.v1' 'registered Foundati
 $markdownFiles = Get-ChildItem -LiteralPath $repoRoot -Recurse -File -Filter '*.md' |
     Where-Object { $_.FullName -notmatch '[\\/](bin|obj|runtime)[\\/]' }
 $missingLinks = [System.Collections.Generic.List[string]]::new()
+$obsoletePathHits = [System.Collections.Generic.List[string]]::new()
 foreach ($file in $markdownFiles) {
     $content = Get-Content -LiteralPath $file.FullName -Raw
+    if ($content -match 'Copilot本机服务第三方黑盒测试基础清单-v0\.1') {
+        $obsoletePathHits.Add($file.Name)
+    }
     foreach ($match in [regex]::Matches($content, '\[[^\]]+\]\((?!https?://|mailto:|#)([^)]+)\)')) {
         $target = [Uri]::UnescapeDataString($match.Groups[1].Value.Split('#')[0])
         if ([string]::IsNullOrWhiteSpace($target)) { continue }
         $resolved = [IO.Path]::GetFullPath((Join-Path $file.DirectoryName $target))
+        $resolvedParent = [IO.Path]::GetDirectoryName($resolved)
+        if ($resolvedParent -eq $repoRoot -and
+            [IO.Path]::GetFileName($resolved) -in @('NEXT_SESSION_HANDOFF.md', 'REPO_MAP.md')) {
+            $obsoletePathHits.Add("$($file.Name) -> $target")
+        }
         if (-not (Test-Path -LiteralPath $resolved)) {
             $missingLinks.Add("$($file.Name) -> $target")
         }
@@ -80,6 +89,9 @@ foreach ($file in $markdownFiles) {
 if ($missingLinks.Count -gt 0) {
     Fail ('broken Markdown local links: ' + ($missingLinks -join '; '))
 }
+if ($obsoletePathHits.Count -gt 0) {
+    Fail ('obsolete root-document links or paths found: ' + (($obsoletePathHits | Sort-Object -Unique) -join ', '))
+}
 
 $secretPatterns = @(
     'gh[pousr]_[A-Za-z0-9]{20,}',
@@ -87,7 +99,9 @@ $secretPatterns = @(
     '\bAKIA[0-9A-Z]{16}\b',
     '\bsk-[A-Za-z0-9]{20,}',
     '-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----',
-    '(?i)\bBearer\s+[A-Za-z0-9._-]{20,}'
+    '(?i)\bBearer\s+[A-Za-z0-9._-]{20,}',
+    '(?i)(?:test_device_id|device_id|x-device-mac)\s*["'']?\s*[:=]\s*["''](?!null|<|redacted|example|test)[^"'']{3,}["'']',
+    '(?i)(?:api[_-]?key|provider[_-]?key|access[_-]?token|password|secret)\s*["'']?\s*[:=]\s*["''](?!null|<|redacted|example)[^"'']{8,}["'']'
 )
 $secretHits = [System.Collections.Generic.List[string]]::new()
 foreach ($relativePath in $tracked) {
