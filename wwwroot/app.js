@@ -49,12 +49,28 @@ const assertionLabels = {
   ok_false_or_absent: "未知操作未被误判为成功",
   unknown_endpoint_error: "正确识别未知操作",
   missing_device_error: "正确识别缺少设备身份",
-  sensitive_key_fields_empty: "敏感配置字段必须为空"
+  sensitive_key_fields_empty: "缺少设备身份时，响应未返回敏感配置"
 };
+
+const assertionNotes = {
+  sensitive_key_fields_empty: "这是缺少设备身份的安全负例，不需要提供 Key、Token 或设备身份；失败表示响应含疑似敏感字段，或目标字段名与检查规则不一致。"
+};
+
+const blockedReasonLabels = {
+  BLACKBOX_NOT_ENABLED: "目标访问开关未开启",
+  TARGET_URL_NOT_ALLOWED: "目标地址不在批准范围内",
+  TEST_DEVICE_ID_NOT_CONFIGURED: "专用测试设备身份未配置",
+  TEST_DEVICE_ID_INVALID: "专用测试设备身份格式无效",
+  RUN_ALREADY_ACTIVE: "已有一项检查正在运行"
+};
+
+const diagnosticStates = new Set(["FAILED", "ERROR"]);
+const pendingStates = new Set(["RUNNING", "PENDING"]);
 
 const byId = (id) => document.getElementById(id);
 const text = (value, fallback = "—") => value === null || value === undefined || value === "" ? fallback : String(value);
 let lastResultFingerprint = null;
+const hasRendered = { status: false, scenarios: false, runs: false };
 
 async function getJson(url) {
   const response = await fetch(url, { headers: { Accept: "application/json" }, cache: "no-store" });
@@ -80,6 +96,22 @@ function setRefreshFeedback(message, tone = "neutral") {
   feedback.textContent = message;
 }
 
+function stateValue(value) {
+  return text(value, "UNKNOWN").toUpperCase();
+}
+
+function targetAccessLabel(run) {
+  if (run.target_accessed) return "已访问";
+  const state = stateValue(run.state);
+  if (state === "BLOCKED" || run.observed_code === "BLACKBOX_NOT_ENABLED") return "未访问 · 门禁阻断";
+  if (state === "ERROR" || run.error_code) return "未访问 · 执行异常";
+  return "未访问";
+}
+
+function blockedReasonText(code) {
+  return blockedReasonLabels[text(code)] ?? "当前授权条件不完整";
+}
+
 function renderStatus(status) {
   const ready = status.state === "READY" && status.service === "online";
   const pill = byId("service-pill");
@@ -88,21 +120,23 @@ function renderStatus(status) {
 
   setText("runner-state", ready ? "正常" : "异常");
   setText("service-state", ready ? "页面数据连接正常" : "暂时无法读取服务状态");
-  setText("target-access", status.target_access_enabled ? "已就绪" : "未就绪");
-  setText("target-config", status.target_service_configured ? "测试环境连接正常" : "测试环境尚未配置");
+  setText("target-access", status.target_access_enabled ? "已放行" : "受阻");
+  setText("target-config", status.target_service_configured ? "批准目标已配置" : "批准目标尚未配置");
   setText("active-run", status.active_run_id ? "检查中" : "无");
+  setText("active-run-note", status.active_run_id ? "有一项检查正在运行" : "当前没有活动检查");
 
   const banner = byId("gate-banner");
   const title = banner.querySelector(".gate-title");
   if (status.target_access_enabled) {
     banner.className = "gate-banner safe";
     title.textContent = "测试环境已就绪";
-    setText("gate-message", status.active_run_id ? "当前有一项检查正在进行。" : "可以查看最近结果和历史检查记录。");
+    setText("gate-message", status.active_run_id ? "当前有一项检查正在进行。" : "目标访问已开启，当前没有活动检查。");
   } else {
     banner.className = "gate-banner enabled";
     title.textContent = "测试环境暂未就绪";
-    setText("gate-message", "当前可以查看本机服务状态，但暂时不能完成服务检查。");
+    setText("gate-message", `${blockedReasonText(status.target_access_blocked_reason)}；本机状态与历史记录仍可读取。`);
   }
+  hasRendered.status = true;
 }
 
 function renderScenarios(scenarios) {
@@ -112,6 +146,7 @@ function renderScenarios(scenarios) {
     empty.className = "empty-state";
     empty.textContent = "当前没有可用的检查方案。";
     container.replaceChildren(empty);
+    hasRendered.scenarios = true;
     return;
   }
 
@@ -122,17 +157,25 @@ function renderScenarios(scenarios) {
     top.className = "scenario-top";
     const titleGroup = document.createElement("div");
     const title = document.createElement("h3");
-    title.textContent = "基础服务检查";
+    title.textContent = text(scenario.title, "基础服务检查");
+    title.title = text(scenario.id, "");
     const summary = document.createElement("p");
     summary.className = "scenario-id";
-    summary.textContent = `共 ${Array.isArray(scenario.case_ids) ? scenario.case_ids.length : 0} 项`;
+    summary.textContent = `${text(scenario.short, "Foundation 检查")} · 共 ${Array.isArray(scenario.case_ids) ? scenario.case_ids.length : 0} 项`;
     titleGroup.append(title, summary);
     top.append(titleGroup, badge(scenario.enabled ? "READY" : "BLOCKED"));
 
     const description = document.createElement("p");
     description.className = "scenario-description";
-    description.textContent = "检查产品页面、更新信息、服务状态、基础请求和身份保护。";
+    description.textContent = text(scenario.description, "当前没有可显示的检查说明。");
     card.append(top, description);
+
+    if (scenario.detail) {
+      const detail = document.createElement("p");
+      detail.className = "scenario-detail";
+      detail.textContent = scenario.detail;
+      card.append(detail);
+    }
 
     if (Array.isArray(scenario.case_ids)) {
       const cases = document.createElement("div");
@@ -149,11 +192,12 @@ function renderScenarios(scenarios) {
     if (!scenario.enabled) {
       const reason = document.createElement("p");
       reason.className = "scenario-reason";
-      reason.textContent = "测试环境就绪后即可进行检查。";
+      reason.textContent = blockedReasonText(scenario.blocked_reason);
       card.append(reason);
     }
     return card;
   }));
+  hasRendered.scenarios = true;
 }
 
 function formatDate(value) {
@@ -187,6 +231,11 @@ function createAssertionItem(assertion) {
   const label = document.createElement("span");
   label.textContent = assertionLabels[assertion.name] ?? text(assertion.name, "未命名检查");
   content.append(label);
+  if (!assertion.passed && assertion.name === "sensitive_key_fields_empty") {
+    const note = document.createElement("small");
+    note.textContent = assertionNotes.sensitive_key_fields_empty;
+    content.append(note);
+  }
   if (!assertion.passed) {
     const code = document.createElement("code");
     code.textContent = text(assertion.name);
@@ -199,10 +248,10 @@ function createAssertionItem(assertion) {
 function createStepItem(step) {
   const assertions = Array.isArray(step.assertions) ? step.assertions : [];
   const passedAssertions = assertions.filter((item) => item.passed).length;
-  const passed = step.state === "PASSED";
+  const state = stateValue(step.state);
   const details = document.createElement("details");
-  details.className = `step-item ${passed ? "passed" : "failed"}`;
-  details.open = !passed;
+  details.className = `step-item state-${state.toLowerCase()}`;
+  details.open = diagnosticStates.has(state);
 
   const summary = document.createElement("summary");
   const identity = document.createElement("div");
@@ -210,8 +259,9 @@ function createStepItem(step) {
   const title = document.createElement("strong");
   title.textContent = `${text(step.case_id)} · ${stepTitles[step.case_id] ?? "检查项"}`;
   const meta = document.createElement("span");
-  const statusPart = step.http_status ? `HTTP ${step.http_status}` : "无 HTTP 状态";
-  meta.textContent = `${statusPart} · ${passedAssertions}/${assertions.length} 项符合 · ${formatDuration(step.duration_ms)}`;
+  const statusPart = step.http_status ? `HTTP ${step.http_status}` : stateLabels[state] ?? "状态未知";
+  const assertionPart = assertions.length ? `${passedAssertions}/${assertions.length} 项符合` : "暂无断言结果";
+  meta.textContent = `${statusPart} · ${assertionPart} · ${formatDuration(step.duration_ms)}`;
   identity.append(title, meta);
   summary.append(identity, badge(step.state));
   details.append(summary);
@@ -230,6 +280,25 @@ function createStepItem(step) {
   return details;
 }
 
+function latestRunCopy(run, steps, passedCount, attentionCount) {
+  const state = stateValue(run.state);
+  if (state === "PASSED") return { title: "全部检查通过", message: `已完成 ${steps.length} 项检查，所有结果均符合预期。` };
+  if (state === "FAILED") return { title: `${attentionCount} 项需要关注`, message: `已完成 ${steps.length} 项检查，其中 ${passedCount} 项通过，${attentionCount} 项未通过。` };
+  if (state === "BLOCKED") return { title: "检查未执行", message: text(run.message, "当前授权条件不完整，未访问目标服务。") };
+  if (state === "INCONCLUSIVE") return { title: "结果待确认", message: text(run.message, "现有证据不足以形成最终结论。") };
+  if (state === "ERROR") return { title: "检查出现异常", message: text(run.error_message, text(run.message, "检查未能正常完成。")) };
+  if (state === "CANCELLED") return { title: "检查已停止", message: text(run.message, "检查在完成前已停止。") };
+  if (pendingStates.has(state)) return { title: state === "RUNNING" ? "检查正在进行" : "检查等待开始", message: text(run.message, "结果尚未形成。") };
+  return { title: "状态待确认", message: text(run.message, "当前结果状态无法识别。") };
+}
+
+function latestRunFeedback(run, steps, passedCount, attentionCount) {
+  const state = stateValue(run.state);
+  if (state === "PASSED") return `${passedCount}/${steps.length} 项通过`;
+  if (state === "FAILED") return `${attentionCount} 项需要关注 · ${passedCount}/${steps.length} 项通过`;
+  return latestRunCopy(run, steps, passedCount, attentionCount).title;
+}
+
 function renderLatestRun(runs) {
   const panel = byId("latest-run-panel");
   const badgeContainer = byId("latest-run-badge");
@@ -240,7 +309,7 @@ function renderLatestRun(runs) {
     setText("latest-run-message", "完成一次检查后，这里会显示每一项的结果。");
     setText("latest-passed-count", "0");
     setText("latest-failed-count", "0");
-    setText("latest-target-accessed", "未连接");
+    setText("latest-target-accessed", "未访问");
     setText("latest-duration", "—");
     setText("overview-latest", "暂无");
     setText("overview-latest-note", "还没有检查记录");
@@ -256,22 +325,18 @@ function renderLatestRun(runs) {
   const run = runs[0];
   const steps = Array.isArray(run.steps) ? run.steps : [];
   const passedCount = steps.filter((step) => step.state === "PASSED").length;
-  const attentionCount = Math.max(0, steps.length - passedCount);
+  const attentionCount = steps.filter((step) => diagnosticStates.has(stateValue(step.state))).length;
+  const copy = latestRunCopy(run, steps, passedCount, attentionCount);
   panel.className = `result-panel state-${text(run.state, "UNKNOWN").toLowerCase()}`;
-  setText("latest-run-title", run.state === "PASSED" ? "全部检查通过" : `${attentionCount} 项需要关注`);
+  setText("latest-run-title", copy.title);
   setText("latest-run-id", `检查编号 ${text(run.run_id)}`);
-  setText(
-    "latest-run-message",
-    run.state === "PASSED"
-      ? `已完成 ${steps.length} 项检查，所有结果均符合预期。`
-      : `已完成 ${steps.length} 项检查，其中 ${passedCount} 项通过。展开标红项目可查看具体原因。`
-  );
+  setText("latest-run-message", copy.message);
   setText("latest-passed-count", `${passedCount}/${steps.length}`);
   setText("latest-failed-count", attentionCount);
-  setText("latest-target-accessed", run.target_accessed ? "已连接" : "未连接");
+  setText("latest-target-accessed", targetAccessLabel(run));
   setText("latest-duration", formatDuration(run.duration_ms));
-  setText("overview-latest", `${passedCount}/${steps.length}`);
-  setText("overview-latest-note", run.state === "PASSED" ? "全部通过" : `${attentionCount} 项需要关注`);
+  setText("overview-latest", steps.length ? `${passedCount}/${steps.length}` : stateLabels[stateValue(run.state)] ?? "待确认");
+  setText("overview-latest-note", copy.title);
   badgeContainer.replaceChildren(badge(run.state));
   byId("step-results").replaceChildren(...steps.map(createStepItem));
   byId("latest-run-json").href = `/api/runs/${encodeURIComponent(run.run_id)}`;
@@ -304,14 +369,17 @@ function renderRuns(history) {
       link.href = `/api/runs/${encodeURIComponent(run.run_id)}`;
       link.target = "_blank";
       link.rel = "noreferrer";
-      link.textContent = text(run.run_id);
+      const runId = text(run.run_id);
+      link.textContent = runId.length > 16 ? `${runId.slice(0, 8)}…${runId.slice(-4)}` : runId;
+      link.title = runId;
+      link.setAttribute("aria-label", `查看检查 ${runId}`);
       idCell.append(link);
       const scoreCell = document.createElement("td");
       scoreCell.textContent = steps.length ? `${passedCount}/${steps.length}` : "—";
       const dateCell = document.createElement("td");
       dateCell.textContent = formatDate(run.started_at_utc);
       const targetCell = document.createElement("td");
-      targetCell.textContent = run.target_accessed ? "已连接" : "未连接";
+      targetCell.textContent = targetAccessLabel(run);
       row.append(stateCell, idCell, scoreCell, dateCell, targetCell);
       return row;
     }));
@@ -320,7 +388,32 @@ function renderRuns(history) {
   const warning = byId("history-warning");
   warning.hidden = warnings.length === 0;
   warning.textContent = warnings.length ? `有 ${warnings.length} 条历史记录需要检查数据完整性。` : "";
+  hasRendered.runs = true;
   return runs;
+}
+
+function renderScenarioFailure() {
+  if (hasRendered.scenarios) return;
+  const message = document.createElement("div");
+  message.className = "error-state";
+  message.textContent = "暂时无法读取检查范围。";
+  byId("scenario-list").replaceChildren(message);
+}
+
+function renderRunsFailure() {
+  if (hasRendered.runs) return;
+  const panel = byId("latest-run-panel");
+  panel.className = "result-panel state-error";
+  setText("latest-run-title", "暂时无法读取最近结果");
+  setText("latest-run-message", "本机服务恢复后可重新获取结果。");
+  byId("step-results").replaceChildren();
+  const row = document.createElement("tr");
+  const cell = document.createElement("td");
+  cell.colSpan = 5;
+  cell.className = "error-cell";
+  cell.textContent = "暂时无法读取检查历史。";
+  row.append(cell);
+  byId("run-list").replaceChildren(row);
 }
 
 function renderFailure(error) {
@@ -338,19 +431,29 @@ async function refresh() {
   const button = byId("refresh-button");
   button.disabled = true;
   button.setAttribute("aria-busy", "true");
-  button.textContent = "获取中…";
   setRefreshFeedback("正在获取最新状态和检查结果…", "neutral");
-  try {
-    const [status, scenarios, history] = await Promise.all([
+  const results = await Promise.allSettled([
       getJson(endpoints.status),
       getJson(endpoints.scenarios),
       getJson(endpoints.runs)
-    ]);
-    renderStatus(status);
-    renderScenarios(scenarios);
-    const runs = renderRuns(history);
+  ]);
+  const [statusResult, scenariosResult, historyResult] = results;
+  const failures = results.filter((result) => result.status === "rejected");
+  let runs = null;
+  if (statusResult.status === "fulfilled") renderStatus(statusResult.value);
+  else if (!hasRendered.status) renderFailure(statusResult.reason);
+  if (scenariosResult.status === "fulfilled") renderScenarios(scenariosResult.value);
+  else renderScenarioFailure();
+  if (historyResult.status === "fulfilled") runs = renderRuns(historyResult.value);
+  else renderRunsFailure();
+
+  try {
     const time = new Date().toLocaleTimeString("zh-CN", { hour12: false });
-    byId("last-updated").textContent = `更新时间 ${time}`;
+    byId("last-updated").textContent = failures.length ? `部分更新 ${time}` : `更新时间 ${time}`;
+    if (failures.length > 0) {
+      setRefreshFeedback(`部分数据未更新 · 已保留可用结果 · ${time}`, "warning");
+      return;
+    }
     const latest = runs[0];
     const fingerprint = latest
       ? `${text(latest.run_id)}|${text(latest.state)}|${text(latest.final_commit_id)}`
@@ -363,16 +466,16 @@ async function refresh() {
     } else {
       const steps = Array.isArray(latest.steps) ? latest.steps : [];
       const passedCount = steps.filter((step) => step.state === "PASSED").length;
-      const tone = latest.state === "PASSED" ? "success" : "warning";
+      const attentionCount = steps.filter((step) => diagnosticStates.has(stateValue(step.state))).length;
+      const tone = stateValue(latest.state) === "PASSED" ? "success" : "warning";
       const prefix = !hadPreviousResult ? "已加载最近结果" : resultChanged ? "发现新的检查结果" : "当前已是最新结果";
-      setRefreshFeedback(`${prefix} · ${passedCount}/${steps.length} 项通过 · ${time}`, tone);
+      setRefreshFeedback(`${prefix} · ${latestRunFeedback(latest, steps, passedCount, attentionCount)} · ${time}`, tone);
     }
   } catch (error) {
     renderFailure(error);
   } finally {
     button.disabled = false;
     button.removeAttribute("aria-busy");
-    button.textContent = "获取最新结果";
   }
 }
 

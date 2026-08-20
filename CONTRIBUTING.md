@@ -46,6 +46,7 @@ dotnet test .\CFDServiceBlackbox.sln -c Release --no-build --no-restore
 
 ```powershell
 node --check .\wwwroot\app.js
+node --test .\tests\frontend\dashboard.test.mjs
 ```
 
 并进行只读首页加载检查。Markdown 或链接变化要检查仓库内本地链接。仓库卫生检查由 `scripts/Test-RepositoryHygiene.ps1` 执行，CI 也会执行同一脚本。

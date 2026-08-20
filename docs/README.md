@@ -13,3 +13,4 @@
 
 根目录的 [`AGENTS.md`](../AGENTS.md) 是操作和安全边界入口；根目录的 [`README.md`](../README.md) 是安装、启动和常用命令入口。
 根目录的 [`CONTRIBUTING.md`](../CONTRIBUTING.md) 约束分支、提交、质量门和 PR；[`.github/PULL_REQUEST_TEMPLATE.md`](../.github/PULL_REQUEST_TEMPLATE.md) 是默认 PR 模板。
+`.github/dependabot.yml` 只监控测试项目的 NuGet 依赖；[`adr/`](./adr/) 保存已接受的重要架构决策。

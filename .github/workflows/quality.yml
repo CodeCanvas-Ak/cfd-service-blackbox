@@ -45,6 +45,10 @@ jobs:
         shell: pwsh
         run: node --check ./wwwroot/app.js
 
+      - name: Frontend regression tests
+        shell: pwsh
+        run: node --test ./tests/frontend/dashboard.test.mjs
+
       - name: Repository hygiene and Markdown links
         shell: pwsh
         run: ./scripts/Test-RepositoryHygiene.ps1
