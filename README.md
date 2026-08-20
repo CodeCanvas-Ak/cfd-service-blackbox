@@ -39,11 +39,13 @@ Copy-Item .\blackbox.config.example.json .\blackbox.config.local.json
 ## 阅读路线
 
 1. [`AGENTS.md`](./AGENTS.md)：稳定安全和操作边界。
-2. [`docs/README.md`](./docs/README.md)：文档职责和统一索引。
-3. [`docs/NEXT_SESSION_HANDOFF.md`](./docs/NEXT_SESSION_HANDOFF.md)：当前状态和未完成事项。
-4. [`docs/REPO_MAP.md`](./docs/REPO_MAP.md)：代码地图、入口、依赖和调试路线。
-5. [`docs/BLACKBOX.md`](./docs/BLACKBOX.md)：Foundation 契约和证据规则。
-6. [`docs/TESTING.md`](./docs/TESTING.md)：测试分层、质量门和现场验收规则。
-7. [`docs/reference/ORIGINAL_REQUIREMENTS_V0.1.md`](./docs/reference/ORIGINAL_REQUIREMENTS_V0.1.md)：原始需求参考，不是执行授权。
+2. [`CONTRIBUTING.md`](./CONTRIBUTING.md)：分支、提交、质量门和 PR 规范。
+3. [`docs/README.md`](./docs/README.md)：文档职责和统一索引。
+4. [`docs/NEXT_SESSION_HANDOFF.md`](./docs/NEXT_SESSION_HANDOFF.md)：当前状态和未完成事项。
+5. [`docs/REPO_MAP.md`](./docs/REPO_MAP.md)：代码地图、入口、依赖和调试路线。
+6. [`docs/BLACKBOX.md`](./docs/BLACKBOX.md)：Foundation 契约和证据规则。
+7. [`docs/TESTING.md`](./docs/TESTING.md)：测试分层、质量门和现场验收规则。
+8. [`CONTRIBUTING.md`](./CONTRIBUTING.md)：分支、提交、质量门、文档同步和 PR 检查清单。
+9. [`docs/reference/ORIGINAL_REQUIREMENTS_V0.1.md`](./docs/reference/ORIGINAL_REQUIREMENTS_V0.1.md)：原始需求参考，不是执行授权。
 
 本目录已初始化独立 Git 仓库，默认分支为 `main`，唯一批准远端是私有 [`CodeCanvas-Ak/cfd-service-blackbox`](https://github.com/CodeCanvas-Ak/cfd-service-blackbox)。未经用户明确要求，不要新增或替换 remote、改为公开仓库、force-push、删除远端内容或创建对外发布。

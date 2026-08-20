@@ -30,6 +30,9 @@ function Assert-Contains([string] $content, [string] $pattern, [string] $descrip
 $tracked = @(git ls-files)
 if ($LASTEXITCODE -ne 0) { Fail 'git ls-files failed' }
 
+Read-RequiredFile 'CONTRIBUTING.md' | Out-Null
+Read-RequiredFile '.github/PULL_REQUEST_TEMPLATE.md' | Out-Null
+
 $forbiddenTracked = $tracked | Where-Object {
     $_ -match '(^|/)(runtime|bin|obj)(/|$)' -or
     $_ -match '(^|/)blackbox\.config\.local\.json$'

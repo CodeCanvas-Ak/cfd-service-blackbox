@@ -33,6 +33,7 @@ C:\Users\w_ankaieryasen\Desktop\cfd-service-blackbox
 cfd-service-blackbox/
 ├─ AGENTS.md
 ├─ README.md
+├─ CONTRIBUTING.md
 ├─ docs/
 │  ├─ README.md
 │  ├─ BLACKBOX.md
@@ -51,6 +52,7 @@ cfd-service-blackbox/
 ├─ scripts/
 │  └─ Test-RepositoryHygiene.ps1
 ├─ .github/
+│  ├─ PULL_REQUEST_TEMPLATE.md
 │  └─ workflows/
 │     └─ quality.yml
 ├─ blackbox.config.example.json
@@ -137,6 +139,8 @@ Program
 | `docs/BLACKBOX.md` | Foundation 稳定契约 | P0 表、状态、证据、现场顺序 | 契约或安全边界变化 | 本地模拟结果不能替代现场结论 |
 | `docs/TESTING.md` | 稳定测试与验收规范 | 测试分层、质量门、变更矩阵、现场 PASS 判定 | 测试策略、质量门或验收规则变化 | 不写当前 PID、固定测试数或某次现场结论 |
 | `scripts/Test-RepositoryHygiene.ps1` | CI 仓库卫生检查 | 跟踪边界、默认安全值、allowlist、Markdown 链接和明显秘密模式 | 仓库结构、安全默认值或卫生规则变化 | 不读取本机配置，不访问目标，不上传 runtime |
+| `CONTRIBUTING.md` | 分支、提交、质量门和 PR 规范 | 现场保护、文档同步、禁止提交项和 PR 检查清单 | 贡献流程或治理规则变化 | 不记录当前 PID、设备身份或现场结论 |
+| `.github/PULL_REQUEST_TEMPLATE.md` | 默认 PR 模板 | 改动、风险、验证、未测试和现场验收字段 | PR 信息结构变化 | 不要求填写秘密或完整响应 |
 | `tests/CFDServiceBlackbox.Tests/` | 离线契约、安全和证据回归 | 六个测试类 | 每次源码变更 | 离线测试通过不等于现场 PASS，实际通过数只写验证记录和 handoff |
 
 ## 5. 如何运行
