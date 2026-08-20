@@ -25,9 +25,10 @@ C:\Users\w_ankaieryasen\Desktop\cfd-service-blackbox
 - 2026-08-20 增加了根目录 `wwwroot/` 只读验证首页，展示本机状态、能力边界、登记场景和历史运行；页面只调用同源 GET API，不创建运行或访问目标服务。
 - 首页变更完成后重新通过 restore、Release build（0 warning / 0 error）和 41/41 xUnit；实际 `GET /` 返回 200 HTML，应用内浏览器可视检查通过。
 - 已修正根启动脚本：`dotnet run --project` 会把应用 cwd 改到源码项目目录，导致根配置/runtime 归属错误；脚本现在先构建 Debug apphost，再从仓库根直接启动。
-- 当前服务由根启动脚本在授权态后台运行，监听 PID 为 `31612`；`/api/status` 为 `READY`、`target_access_enabled=true`、`target_service_configured=true`、阻断原因为空。停止前仍须重新核对 PID、可执行路径和命令行，不能仅依赖本快照。
+- 当前服务由根启动脚本在授权态后台运行，监听 PID 为 `5816`；`/api/status` 为 `READY`、`target_access_enabled=true`、`target_service_configured=true`、阻断原因为空。停止前仍须重新核对 PID、可执行路径和命令行，不能仅依赖本快照。
 - 2026-08-20 只提交了一次现场 Foundation 运行：`run_id=27751010-5825-4a9e-95e6-4f19e986038a`。目标被访问，P0-01～P0-07 通过；P0-08 返回预期 HTTP 400 和 `missing X-Device-MAC`，但 `sensitive_key_fields_empty=false`，因此整体为 `FAILED / FOUNDATION_CONTRACT_FAILED`，不是业务 PASS。
 - 该 run 的 `result.json`、`events.jsonl`、`final.commit`、两份 SHA-256 与 `run.completed.final_commit_id` 已完成一致性复核。完整响应正文未保存或输出。不得自动重试；再次运行前先明确 P0-08 是服务端仍返回非空敏感字段，还是当前字段名启发式需要按正式 schema 收窄。
+- 首页已改为用户视角的“本机服务检查中心”：首屏直接显示最近结果、7/8 通过数、8 项中文检查名称和逐条断言；失败的 P0-08 默认展开。点击“获取最新结果”会持续显示“当前已是最新结果”或“发现新的检查结果”。首页静态资源已设置 `no-store/no-cache`，避免新旧页面缓存混用。
 
 ## 下一步
 

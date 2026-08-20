@@ -4,8 +4,57 @@ const endpoints = {
   runs: "/api/runs"
 };
 
+const stateLabels = {
+  READY: "已就绪",
+  PASSED: "通过",
+  FAILED: "未通过",
+  BLOCKED: "暂不可检查",
+  INCONCLUSIVE: "待确认",
+  ERROR: "读取异常",
+  RUNNING: "检查中",
+  PENDING: "等待中",
+  CANCELLED: "已停止"
+};
+
+const stepTitles = {
+  "P0-01": "产品首页",
+  "P0-02": "Floating 页面",
+  "P0-03": "安装包可用性",
+  "P0-04": "稳定版更新信息",
+  "P0-05": "Agent 运行状态",
+  "P0-06": "系统连通性",
+  "P0-07": "未知操作安全处理",
+  "P0-08": "用户设置身份保护"
+};
+
+const assertionLabels = {
+  http_200: "服务返回 HTTP 200",
+  http_400: "缺少身份时返回 HTTP 400",
+  http_404: "未知操作返回 HTTP 404",
+  content_type_html: "返回有效网页内容",
+  content_type_executable: "安装包类型正确",
+  body_non_empty: "页面内容不为空",
+  error_page_heuristic_clear: "未识别为错误页面",
+  response_size_non_zero: "安装包大小有效",
+  latest_version_expected: "稳定版版本符合预期",
+  update_available_true: "更新状态正确",
+  package_url_present: "安装包地址存在",
+  package_size_positive: "安装包大小大于零",
+  integrity_metadata_present: "完整性信息存在",
+  status_running: "Agent 服务处于运行状态",
+  active_agents_non_negative_integer: "活动 Agent 数量有效",
+  ok_true: "请求结果成功",
+  endpoint_system_ping: "系统连通性入口正确",
+  result_status_ok: "连通性结果正常",
+  ok_false_or_absent: "未知操作未被误判为成功",
+  unknown_endpoint_error: "正确识别未知操作",
+  missing_device_error: "正确识别缺少设备身份",
+  sensitive_key_fields_empty: "敏感配置字段必须为空"
+};
+
 const byId = (id) => document.getElementById(id);
 const text = (value, fallback = "—") => value === null || value === undefined || value === "" ? fallback : String(value);
+let lastResultFingerprint = null;
 
 async function getJson(url) {
   const response = await fetch(url, { headers: { Accept: "application/json" }, cache: "no-store" });
@@ -21,49 +70,39 @@ function badge(state) {
   const value = text(state, "UNKNOWN").toUpperCase();
   const element = document.createElement("span");
   element.className = `state-badge state-${value.toLowerCase()}`;
-  element.textContent = value;
+  element.textContent = stateLabels[value] ?? "状态未知";
   return element;
+}
+
+function setRefreshFeedback(message, tone = "neutral") {
+  const feedback = byId("refresh-feedback");
+  feedback.className = `refresh-feedback ${tone}`;
+  feedback.textContent = message;
 }
 
 function renderStatus(status) {
   const ready = status.state === "READY" && status.service === "online";
   const pill = byId("service-pill");
   pill.className = `pill ${ready ? "ok" : "error"}`;
-  pill.textContent = ready ? "本机服务在线" : "服务状态异常";
+  pill.textContent = ready ? "本机服务正常" : "本机服务异常";
 
-  setText("runner-state", status.state);
-  setText("service-state", status.service === "online" ? "API 可读取" : status.service, "状态未知");
-  setText("target-access", status.target_access_enabled ? "已启用" : "已阻断");
-  setText("target-config", status.target_service_configured ? "批准目标已配置" : "批准目标未配置");
-  setText("active-run", status.active_run_id, "无");
-  setText("listener", status.listener);
+  setText("runner-state", ready ? "正常" : "异常");
+  setText("service-state", ready ? "页面数据连接正常" : "暂时无法读取服务状态");
+  setText("target-access", status.target_access_enabled ? "已就绪" : "未就绪");
+  setText("target-config", status.target_service_configured ? "测试环境连接正常" : "测试环境尚未配置");
+  setText("active-run", status.active_run_id ? "检查中" : "无");
 
   const banner = byId("gate-banner");
-  const gateTitle = banner.querySelector(".gate-title");
+  const title = banner.querySelector(".gate-title");
   if (status.target_access_enabled) {
-    banner.className = "gate-banner enabled";
-    gateTitle.textContent = "目标访问门禁已启用";
-    setText("gate-message", "当前配置允许 Foundation 访问批准目标。仍需现场明确授权，页面本身不会创建运行。", "");
-  } else {
     banner.className = "gate-banner safe";
-    gateTitle.textContent = "默认安全态：目标访问已阻断";
-    setText("gate-message", status.target_access_blocked_reason, "BLACKBOX_NOT_ENABLED");
+    title.textContent = "测试环境已就绪";
+    setText("gate-message", status.active_run_id ? "当前有一项检查正在进行。" : "可以查看最近结果和历史检查记录。");
+  } else {
+    banner.className = "gate-banner enabled";
+    title.textContent = "测试环境暂未就绪";
+    setText("gate-message", "当前可以查看本机服务状态，但暂时不能完成服务检查。");
   }
-
-  const capabilities = [
-    ["目标服务访问", status.target_access_enabled],
-    ["执行器观察", status.allow_executor_observation],
-    ["Command 测试", status.allow_command_tests],
-    ["AI 测试", status.allow_ai_tests],
-    ["浏览器测试", status.allow_browser_tests]
-  ];
-  const container = byId("capabilities");
-  container.replaceChildren(...capabilities.map(([label, enabled]) => {
-    const item = document.createElement("span");
-    item.className = `capability ${enabled ? "on" : "off"}`;
-    item.textContent = `${enabled ? "●" : "○"} ${label} · ${enabled ? "允许" : "关闭"}`;
-    return item;
-  }));
 }
 
 function renderScenarios(scenarios) {
@@ -71,7 +110,7 @@ function renderScenarios(scenarios) {
   if (!Array.isArray(scenarios) || scenarios.length === 0) {
     const empty = document.createElement("div");
     empty.className = "empty-state";
-    empty.textContent = "当前没有登记场景。";
+    empty.textContent = "当前没有可用的检查方案。";
     container.replaceChildren(empty);
     return;
   }
@@ -83,16 +122,16 @@ function renderScenarios(scenarios) {
     top.className = "scenario-top";
     const titleGroup = document.createElement("div");
     const title = document.createElement("h3");
-    title.textContent = text(scenario.title, "未命名场景");
-    const id = document.createElement("p");
-    id.className = "scenario-id monospace";
-    id.textContent = text(scenario.id);
-    titleGroup.append(title, id);
+    title.textContent = "基础服务检查";
+    const summary = document.createElement("p");
+    summary.className = "scenario-id";
+    summary.textContent = `共 ${Array.isArray(scenario.case_ids) ? scenario.case_ids.length : 0} 项`;
+    titleGroup.append(title, summary);
     top.append(titleGroup, badge(scenario.enabled ? "READY" : "BLOCKED"));
 
     const description = document.createElement("p");
     description.className = "scenario-description";
-    description.textContent = text(scenario.description, scenario.detail);
+    description.textContent = "检查产品页面、更新信息、服务状态、基础请求和身份保护。";
     card.append(top, description);
 
     if (Array.isArray(scenario.case_ids)) {
@@ -100,8 +139,8 @@ function renderScenarios(scenarios) {
       cases.className = "case-list";
       for (const caseId of scenario.case_ids) {
         const item = document.createElement("span");
-        item.className = "case-id monospace";
-        item.textContent = text(caseId);
+        item.className = "case-id";
+        item.textContent = `${text(caseId)} ${stepTitles[caseId] ?? "检查项"}`;
         cases.append(item);
       }
       card.append(cases);
@@ -109,8 +148,8 @@ function renderScenarios(scenarios) {
 
     if (!scenario.enabled) {
       const reason = document.createElement("p");
-      reason.className = "scenario-reason monospace";
-      reason.textContent = `阻断原因：${text(scenario.blocked_reason, "BLACKBOX_NOT_ENABLED")}`;
+      reason.className = "scenario-reason";
+      reason.textContent = "测试环境就绪后即可进行检查。";
       card.append(reason);
     }
     return card;
@@ -123,9 +162,125 @@ function formatDate(value) {
   return Number.isNaN(date.getTime()) ? text(value) : date.toLocaleString("zh-CN", { hour12: false });
 }
 
+function formatDuration(value) {
+  if (!Number.isFinite(Number(value))) return "—";
+  const milliseconds = Number(value);
+  return milliseconds < 1000 ? `${milliseconds} ms` : `${(milliseconds / 1000).toFixed(1)} 秒`;
+}
+
+function sortedRuns(history) {
+  const runs = Array.isArray(history) ? history : (history?.runs ?? []);
+  return [...runs].sort((left, right) => {
+    const leftTime = new Date(left.started_at_utc ?? 0).getTime();
+    const rightTime = new Date(right.started_at_utc ?? 0).getTime();
+    return rightTime - leftTime;
+  });
+}
+
+function createAssertionItem(assertion) {
+  const item = document.createElement("li");
+  item.className = assertion.passed ? "assertion passed" : "assertion failed";
+  const icon = document.createElement("span");
+  icon.className = "assertion-icon";
+  icon.textContent = assertion.passed ? "✓" : "!";
+  const content = document.createElement("div");
+  const label = document.createElement("span");
+  label.textContent = assertionLabels[assertion.name] ?? text(assertion.name, "未命名检查");
+  content.append(label);
+  if (!assertion.passed) {
+    const code = document.createElement("code");
+    code.textContent = text(assertion.name);
+    content.append(code);
+  }
+  item.append(icon, content);
+  return item;
+}
+
+function createStepItem(step) {
+  const assertions = Array.isArray(step.assertions) ? step.assertions : [];
+  const passedAssertions = assertions.filter((item) => item.passed).length;
+  const passed = step.state === "PASSED";
+  const details = document.createElement("details");
+  details.className = `step-item ${passed ? "passed" : "failed"}`;
+  details.open = !passed;
+
+  const summary = document.createElement("summary");
+  const identity = document.createElement("div");
+  identity.className = "step-identity";
+  const title = document.createElement("strong");
+  title.textContent = `${text(step.case_id)} · ${stepTitles[step.case_id] ?? "检查项"}`;
+  const meta = document.createElement("span");
+  const statusPart = step.http_status ? `HTTP ${step.http_status}` : "无 HTTP 状态";
+  meta.textContent = `${statusPart} · ${passedAssertions}/${assertions.length} 项符合 · ${formatDuration(step.duration_ms)}`;
+  identity.append(title, meta);
+  summary.append(identity, badge(step.state));
+  details.append(summary);
+
+  if (assertions.length > 0) {
+    const list = document.createElement("ul");
+    list.className = "assertion-list";
+    list.append(...assertions.map(createAssertionItem));
+    details.append(list);
+  } else {
+    const message = document.createElement("p");
+    message.className = "step-message";
+    message.textContent = text(step.message, "该检查没有可显示的详细结果。");
+    details.append(message);
+  }
+  return details;
+}
+
+function renderLatestRun(runs) {
+  const panel = byId("latest-run-panel");
+  const badgeContainer = byId("latest-run-badge");
+  if (runs.length === 0) {
+    panel.className = "result-panel state-empty";
+    setText("latest-run-title", "还没有检查记录");
+    setText("latest-run-id", "—");
+    setText("latest-run-message", "完成一次检查后，这里会显示每一项的结果。");
+    setText("latest-passed-count", "0");
+    setText("latest-failed-count", "0");
+    setText("latest-target-accessed", "未连接");
+    setText("latest-duration", "—");
+    setText("overview-latest", "暂无");
+    setText("overview-latest-note", "还没有检查记录");
+    badgeContainer.replaceChildren();
+    const empty = document.createElement("div");
+    empty.className = "empty-state";
+    empty.textContent = "暂无结果";
+    byId("step-results").replaceChildren(empty);
+    byId("latest-run-json").href = "/api/runs";
+    return;
+  }
+
+  const run = runs[0];
+  const steps = Array.isArray(run.steps) ? run.steps : [];
+  const passedCount = steps.filter((step) => step.state === "PASSED").length;
+  const attentionCount = Math.max(0, steps.length - passedCount);
+  panel.className = `result-panel state-${text(run.state, "UNKNOWN").toLowerCase()}`;
+  setText("latest-run-title", run.state === "PASSED" ? "全部检查通过" : `${attentionCount} 项需要关注`);
+  setText("latest-run-id", `检查编号 ${text(run.run_id)}`);
+  setText(
+    "latest-run-message",
+    run.state === "PASSED"
+      ? `已完成 ${steps.length} 项检查，所有结果均符合预期。`
+      : `已完成 ${steps.length} 项检查，其中 ${passedCount} 项通过。展开标红项目可查看具体原因。`
+  );
+  setText("latest-passed-count", `${passedCount}/${steps.length}`);
+  setText("latest-failed-count", attentionCount);
+  setText("latest-target-accessed", run.target_accessed ? "已连接" : "未连接");
+  setText("latest-duration", formatDuration(run.duration_ms));
+  setText("overview-latest", `${passedCount}/${steps.length}`);
+  setText("overview-latest-note", run.state === "PASSED" ? "全部通过" : `${attentionCount} 项需要关注`);
+  badgeContainer.replaceChildren(badge(run.state));
+  byId("step-results").replaceChildren(...steps.map(createStepItem));
+  byId("latest-run-json").href = `/api/runs/${encodeURIComponent(run.run_id)}`;
+}
+
 function renderRuns(history) {
-  const runs = Array.isArray(history) ? history : (history.runs ?? []);
+  const runs = sortedRuns(history);
   const warnings = Array.isArray(history?.warnings) ? history.warnings : [];
+  renderLatestRun(runs);
   const body = byId("run-list");
 
   if (runs.length === 0) {
@@ -133,11 +288,13 @@ function renderRuns(history) {
     const cell = document.createElement("td");
     cell.colSpan = 5;
     cell.className = "empty-cell";
-    cell.textContent = "暂无可读取的本机运行记录。";
+    cell.textContent = "暂无检查历史。";
     row.append(cell);
     body.replaceChildren(row);
   } else {
     body.replaceChildren(...runs.map((run) => {
+      const steps = Array.isArray(run.steps) ? run.steps : [];
+      const passedCount = steps.filter((step) => step.state === "PASSED").length;
       const row = document.createElement("tr");
       const stateCell = document.createElement("td");
       stateCell.append(badge(run.state));
@@ -149,51 +306,73 @@ function renderRuns(history) {
       link.rel = "noreferrer";
       link.textContent = text(run.run_id);
       idCell.append(link);
-      const scenarioCell = document.createElement("td");
-      scenarioCell.textContent = text(run.scenario_id);
+      const scoreCell = document.createElement("td");
+      scoreCell.textContent = steps.length ? `${passedCount}/${steps.length}` : "—";
       const dateCell = document.createElement("td");
       dateCell.textContent = formatDate(run.started_at_utc);
       const targetCell = document.createElement("td");
-      targetCell.textContent = run.target_accessed ? "是" : "否";
-      row.append(stateCell, idCell, scenarioCell, dateCell, targetCell);
+      targetCell.textContent = run.target_accessed ? "已连接" : "未连接";
+      row.append(stateCell, idCell, scoreCell, dateCell, targetCell);
       return row;
     }));
   }
 
   const warning = byId("history-warning");
   warning.hidden = warnings.length === 0;
-  warning.textContent = warnings.length ? `有 ${warnings.length} 条历史证据警告，请查看原始 JSON。` : "";
+  warning.textContent = warnings.length ? `有 ${warnings.length} 条历史记录需要检查数据完整性。` : "";
+  return runs;
 }
 
 function renderFailure(error) {
   const pill = byId("service-pill");
   pill.className = "pill error";
-  pill.textContent = "本机 API 读取失败";
+  pill.textContent = "本机服务连接失败";
   const banner = byId("gate-banner");
   banner.className = "gate-banner error";
-  banner.querySelector(".gate-title").textContent = "无法确认安全门禁状态";
-  setText("gate-message", error instanceof Error ? error.message : String(error));
+  banner.querySelector(".gate-title").textContent = "暂时无法获取最新数据";
+  setText("gate-message", "请确认本机服务仍在运行，然后再次刷新页面。");
+  setRefreshFeedback(`获取失败 · ${error instanceof Error ? error.message : String(error)}`, "error");
 }
 
 async function refresh() {
   const button = byId("refresh-button");
   button.disabled = true;
-  button.textContent = "刷新中…";
+  button.setAttribute("aria-busy", "true");
+  button.textContent = "获取中…";
+  setRefreshFeedback("正在获取最新状态和检查结果…", "neutral");
   try {
-    const [status, scenarios, runs] = await Promise.all([
+    const [status, scenarios, history] = await Promise.all([
       getJson(endpoints.status),
       getJson(endpoints.scenarios),
       getJson(endpoints.runs)
     ]);
     renderStatus(status);
     renderScenarios(scenarios);
-    renderRuns(runs);
-    byId("last-updated").textContent = `更新于 ${new Date().toLocaleTimeString("zh-CN", { hour12: false })}`;
+    const runs = renderRuns(history);
+    const time = new Date().toLocaleTimeString("zh-CN", { hour12: false });
+    byId("last-updated").textContent = `更新时间 ${time}`;
+    const latest = runs[0];
+    const fingerprint = latest
+      ? `${text(latest.run_id)}|${text(latest.state)}|${text(latest.final_commit_id)}`
+      : "NO_RESULTS";
+    const hadPreviousResult = lastResultFingerprint !== null;
+    const resultChanged = hadPreviousResult && lastResultFingerprint !== fingerprint;
+    lastResultFingerprint = fingerprint;
+    if (runs.length === 0) {
+      setRefreshFeedback(`${hadPreviousResult ? "当前已是最新数据" : "已获取最新数据"} · ${time}`, "success");
+    } else {
+      const steps = Array.isArray(latest.steps) ? latest.steps : [];
+      const passedCount = steps.filter((step) => step.state === "PASSED").length;
+      const tone = latest.state === "PASSED" ? "success" : "warning";
+      const prefix = !hadPreviousResult ? "已加载最近结果" : resultChanged ? "发现新的检查结果" : "当前已是最新结果";
+      setRefreshFeedback(`${prefix} · ${passedCount}/${steps.length} 项通过 · ${time}`, tone);
+    }
   } catch (error) {
     renderFailure(error);
   } finally {
     button.disabled = false;
-    button.textContent = "刷新数据";
+    button.removeAttribute("aria-busy");
+    button.textContent = "获取最新结果";
   }
 }
 

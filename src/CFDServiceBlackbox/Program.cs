@@ -58,7 +58,15 @@ app.Use(async (context, next) =>
     await next(context).ConfigureAwait(false);
 });
 app.UseDefaultFiles();
-app.UseStaticFiles();
+app.UseStaticFiles(new StaticFileOptions
+{
+    OnPrepareResponse = context =>
+    {
+        context.Context.Response.Headers.CacheControl = "no-store, no-cache, must-revalidate";
+        context.Context.Response.Headers.Pragma = "no-cache";
+        context.Context.Response.Headers.Expires = "0";
+    }
+});
 
 var evidenceStore = app.Services.GetRequiredService<IBlackboxEvidenceStore>();
 await evidenceStore.InitializeAsync();
