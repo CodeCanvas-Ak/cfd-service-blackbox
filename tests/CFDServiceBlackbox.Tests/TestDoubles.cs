@@ -1,0 +1,70 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text;
+
+namespace CFDServiceBlackbox.Tests;
+
+internal sealed class RecordingHandler : HttpMessageHandler
+{
+    private readonly Func<HttpRequestMessage, HttpResponseMessage> _responseFactory;
+    public List<HttpRequestMessage> Requests { get; } = [];
+
+    public RecordingHandler(Func<HttpRequestMessage, HttpResponseMessage> responseFactory) =>
+        _responseFactory = responseFactory;
+
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        Requests.Add(request);
+        return Task.FromResult(_responseFactory(request));
+    }
+}
+
+internal sealed class FakeBlackboxTransport : IBlackboxTransport
+{
+    private readonly Func<BlackboxRequest, BlackboxResponse> _factory;
+    public List<BlackboxRequest> Requests { get; } = [];
+
+    public FakeBlackboxTransport(Func<BlackboxRequest, BlackboxResponse> factory) =>
+        _factory = factory;
+
+    public Task<BlackboxResponse> SendAsync(BlackboxRequest request, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        Requests.Add(request);
+        return Task.FromResult(_factory(request));
+    }
+}
+
+internal static class TestResponses
+{
+    public static BlackboxResponse Json(int status, string body) =>
+        new(true, status, "application/json", Encoding.UTF8.GetByteCount(body), body);
+
+    public static BlackboxResponse Html(int status, string body = "<html><body>Copilot</body></html>") =>
+        new(true, status, "text/html", Encoding.UTF8.GetByteCount(body), body);
+
+    public static BlackboxResponse Installer(int status = 200, long bytes = 1234) =>
+        new(true, status, "application/octet-stream", bytes, string.Empty);
+
+    public static BlackboxResponse Timeout() =>
+        new(false, null, null, 0, string.Empty, "TARGET_TIMEOUT", "OperationCanceledException");
+}
+
+internal static class TestWait
+{
+    public static async Task<BlackboxRunResult> UntilTerminalAsync(
+        IBlackboxRunManager manager,
+        string runId,
+        TimeSpan? timeout = null)
+    {
+        var deadline = DateTime.UtcNow + (timeout ?? TimeSpan.FromSeconds(5));
+        while (DateTime.UtcNow < deadline)
+        {
+            var run = await manager.GetAsync(runId);
+            if (run is not null && run.State.IsTerminal())
+                return run;
+            await Task.Delay(20);
+        }
+        throw new TimeoutException("Run did not reach a terminal state.");
+    }
+}

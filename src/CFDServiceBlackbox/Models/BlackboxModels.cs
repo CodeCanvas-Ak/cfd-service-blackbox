@@ -1,0 +1,212 @@
+using System.Text.Json.Serialization;
+
+namespace CFDServiceBlackbox.Models;
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum BlackboxRunState
+{
+    PENDING,
+    RUNNING,
+    PASSED,
+    FAILED,
+    BLOCKED,
+    INCONCLUSIVE,
+    ERROR,
+    CANCELLED
+}
+
+public static class BlackboxRunStateExtensions
+{
+    public static bool IsTerminal(this BlackboxRunState state) => state is
+        BlackboxRunState.PASSED or BlackboxRunState.FAILED or BlackboxRunState.BLOCKED or
+        BlackboxRunState.INCONCLUSIVE or BlackboxRunState.ERROR or BlackboxRunState.CANCELLED;
+}
+
+public static class BlackboxScenarioIds
+{
+    public const string Foundation = "service.blackbox.foundation.v1";
+}
+
+public sealed class BlackboxRunRequest
+{
+    [JsonPropertyName("scenario_id")]
+    public string? ScenarioId { get; init; }
+}
+
+public sealed class BlackboxScenarioDefinition
+{
+    [JsonPropertyName("id")]
+    public string Id { get; init; } = string.Empty;
+
+    [JsonPropertyName("title")]
+    public string Title { get; init; } = string.Empty;
+
+    [JsonPropertyName("short")]
+    public string Short { get; init; } = string.Empty;
+
+    [JsonPropertyName("description")]
+    public string Description { get; init; } = string.Empty;
+
+    [JsonPropertyName("detail")]
+    public string Detail { get; init; } = string.Empty;
+
+    [JsonPropertyName("case_ids")]
+    public IReadOnlyList<string> CaseIds { get; init; } = [];
+
+    [JsonPropertyName("risk")]
+    public string Risk { get; init; } = "P0_READ_ONLY";
+}
+
+public sealed class BlackboxAssertionSummary
+{
+    [JsonPropertyName("name")]
+    public string Name { get; init; } = string.Empty;
+
+    [JsonPropertyName("passed")]
+    public bool Passed { get; init; }
+}
+
+public sealed class BlackboxStepResult
+{
+    [JsonPropertyName("step_id")]
+    public string StepId { get; set; } = string.Empty;
+
+    [JsonPropertyName("case_id")]
+    public string CaseId { get; set; } = string.Empty;
+
+    [JsonPropertyName("state")]
+    public BlackboxRunState State { get; set; } = BlackboxRunState.PENDING;
+
+    [JsonPropertyName("started_at_utc")]
+    public DateTimeOffset StartedAtUtc { get; set; }
+
+    [JsonPropertyName("ended_at_utc")]
+    public DateTimeOffset? EndedAtUtc { get; set; }
+
+    [JsonPropertyName("duration_ms")]
+    public long? DurationMs { get; set; }
+
+    [JsonPropertyName("method")]
+    public string? Method { get; set; }
+
+    [JsonPropertyName("path")]
+    public string? Path { get; set; }
+
+    [JsonPropertyName("http_status")]
+    public int? HttpStatus { get; set; }
+
+    [JsonPropertyName("content_type")]
+    public string? ContentType { get; set; }
+
+    [JsonPropertyName("response_bytes")]
+    public long? ResponseBytes { get; set; }
+
+    [JsonPropertyName("observed_code")]
+    public string? ObservedCode { get; set; }
+
+    [JsonPropertyName("message")]
+    public string? Message { get; set; }
+
+    [JsonPropertyName("assertions")]
+    public List<BlackboxAssertionSummary> Assertions { get; set; } = [];
+
+    [JsonPropertyName("evidence")]
+    public List<string> Evidence { get; set; } = [];
+}
+
+public sealed class BlackboxEvidenceSummary
+{
+    [JsonPropertyName("run_directory")]
+    public string? RunDirectory { get; set; }
+
+    [JsonPropertyName("result_path")]
+    public string? ResultPath { get; set; }
+
+    [JsonPropertyName("events_path")]
+    public string? EventsPath { get; set; }
+
+    [JsonPropertyName("final_commit_path")]
+    public string? FinalCommitPath { get; set; }
+}
+
+public sealed class BlackboxRunResult
+{
+    [JsonPropertyName("run_id")]
+    public string RunId { get; set; } = string.Empty;
+
+    [JsonPropertyName("scenario_id")]
+    public string ScenarioId { get; set; } = string.Empty;
+
+    [JsonPropertyName("state")]
+    public BlackboxRunState State { get; set; } = BlackboxRunState.PENDING;
+
+    [JsonPropertyName("started_at_utc")]
+    public DateTimeOffset StartedAtUtc { get; set; }
+
+    [JsonPropertyName("ended_at_utc")]
+    public DateTimeOffset? EndedAtUtc { get; set; }
+
+    [JsonPropertyName("duration_ms")]
+    public long? DurationMs { get; set; }
+
+    [JsonPropertyName("target_accessed")]
+    public bool TargetAccessed { get; set; }
+
+    [JsonPropertyName("steps")]
+    public List<BlackboxStepResult> Steps { get; set; } = [];
+
+    [JsonPropertyName("evidence")]
+    public BlackboxEvidenceSummary Evidence { get; set; } = new();
+
+    [JsonPropertyName("observed_code")]
+    public string? ObservedCode { get; set; }
+
+    [JsonPropertyName("message")]
+    public string? Message { get; set; }
+
+    [JsonPropertyName("error_code")]
+    public string? ErrorCode { get; set; }
+
+    [JsonPropertyName("error_message")]
+    public string? ErrorMessage { get; set; }
+
+    [JsonPropertyName("final_commit_id")]
+    public string? FinalCommitId { get; set; }
+}
+
+public sealed record BlackboxExecutionOutcome(
+    BlackboxRunState State,
+    string? ObservedCode = null,
+    string? Message = null,
+    string? ErrorCode = null,
+    string? ErrorMessage = null);
+
+public sealed record BlackboxRunEvent(
+    DateTimeOffset TimestampUtc,
+    string Type,
+    string? StepId = null,
+    BlackboxRunState? State = null,
+    string? Code = null,
+    string? Message = null,
+    [property: JsonPropertyName("final_commit_id")] string? FinalCommitId = null);
+
+public sealed record BlackboxStartRunResult(
+    bool Started,
+    BlackboxRunResult? Run,
+    string? ErrorCode = null,
+    string? ErrorMessage = null);
+
+public sealed record BlackboxCancelResult(
+    bool Found,
+    bool Accepted,
+    BlackboxRunResult? Run);
+
+public sealed record BlackboxHistoryWarning(
+    string Code,
+    string RunId,
+    string Reason,
+    string Message);
+
+public sealed record BlackboxHistoryResult(
+    IReadOnlyList<BlackboxRunResult> Runs,
+    IReadOnlyList<BlackboxHistoryWarning> Warnings);

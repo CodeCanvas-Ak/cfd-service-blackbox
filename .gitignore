@@ -1,0 +1,45 @@
+# .NET build and test output
+[Bb]in/
+[Oo]bj/
+artifacts/
+publish/
+TestResults/
+coverage/
+*.trx
+*.nupkg
+*.dll
+*.exe
+*.pdb
+*.deps.json
+*.runtimeconfig.json
+
+# Local evidence and machine-specific configuration
+runtime/
+blackbox.config.local.json
+appsettings.*.local.json
+
+# Local secrets and environment files
+.env
+.env.*
+!.env.example
+secrets.json
+*.pfx
+*.p12
+*.pem
+*.key
+*.cer
+*.crt
+id_rsa
+id_rsa.*
+
+# IDE, logs, temporary files, and OS metadata
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.log
+*.tmp
+*.bak
+Thumbs.db
+.DS_Store

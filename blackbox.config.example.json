@@ -1,0 +1,15 @@
+{
+  "server_url": "http://127.0.0.1:43120",
+  "blackbox_enabled": false,
+  "target_service_base_url": "http://10.30.1.106:8000",
+  "test_device_id": null,
+  "allow_executor_observation": false,
+  "allow_command_tests": false,
+  "allow_ai_tests": false,
+  "allow_browser_tests": false,
+  "expected_stable_version": "1.0.13",
+  "request_timeout_seconds": 5,
+  "agent_state_timeout_seconds": 3,
+  "max_response_bytes": 2097152,
+  "runtime_root": "runtime/blackbox-runs"
+}

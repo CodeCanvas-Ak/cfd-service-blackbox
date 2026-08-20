@@ -1,0 +1,18 @@
+# Keep source diffs stable across Windows and Linux checkouts.
+* text=auto eol=lf
+
+*.cs text
+*.csproj text
+*.sln text
+*.json text
+*.md text
+*.ps1 text
+*.yml text
+*.yaml text
+
+# Generated evidence and build outputs are binary.
+*.png binary
+*.zip binary
+*.dll binary
+*.exe binary
+*.pdb binary
