@@ -20,6 +20,9 @@ export const blockedReasonLabels: Record<string, string> = {
   TARGET_URL_NOT_ALLOWED: "代码已登记，但目标地址未命中固定 allowlist。",
   TEST_DEVICE_ID_NOT_CONFIGURED: "代码已登记，但尚未配置专用测试设备身份。",
   TEST_DEVICE_ID_INVALID: "代码已登记，但专用测试设备身份格式不符合门禁。",
+  AI_TESTS_NOT_ENABLED: "AI 场景测试未授权。",
+  TEST_CONVERSATION_ID_NOT_CONFIGURED: "尚未配置固定测试会话。",
+  BROWSER_TESTS_NOT_ENABLED: "浏览器场景测试未授权。",
 };
 
 export const terminalStates = new Set<BlackboxRunState>([

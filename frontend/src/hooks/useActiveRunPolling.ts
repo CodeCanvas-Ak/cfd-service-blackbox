@@ -8,6 +8,7 @@ export function useActiveRunPolling(runId: string | null | undefined) {
     queryFn: () => blackboxApi.getRun(runId as string),
     enabled: Boolean(runId),
     refetchInterval: (query) => {
+      if (query.state.error) return false;
       const state = query.state.data?.state;
       return !state || !isTerminalState(state) ? 800 : false;
     },
