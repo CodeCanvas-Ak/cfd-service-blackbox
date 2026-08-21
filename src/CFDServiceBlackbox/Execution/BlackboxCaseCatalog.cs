@@ -10,7 +10,10 @@ public sealed record BlackboxCase(
     HttpMethod Method,
     string DisplayPath,
     string Description,
-    Func<BlackboxOptions, BlackboxRequest> BuildRequest);
+    Func<BlackboxOptions, BlackboxRequest> BuildRequest,
+    Func<BlackboxOptions, bool>? IsAllowed = null,
+    string? BlockedCode = null,
+    string? BlockedMessage = null);
 
 public static class BlackboxCaseCatalog
 {
@@ -106,6 +109,29 @@ public static class BlackboxCaseCatalog
                 options.RequestTimeoutSeconds))
     ];
 
+    public static IReadOnlyList<BlackboxCase> ReadOnlyCases { get; } =
+    [
+        new(
+            "P1-01", HttpMethod.Post, "/api/agent/action", "system/software",
+            options => new BlackboxRequest(HttpMethod.Post, "/api/agent/action", "{\"endpoint\":\"system/software\",\"params\":{}}", true, options.RequestTimeoutSeconds),
+            options => options.AllowExecutorObservation, "EXECUTOR_OBSERVATION_NOT_ENABLED", "未启用 Executor 只读观察权限。"),
+        new(
+            "P1-02", HttpMethod.Post, "/api/agent/action", "command/list",
+            options => new BlackboxRequest(HttpMethod.Post, "/api/agent/action", "{\"endpoint\":\"command/list\",\"params\":{}}", true, options.RequestTimeoutSeconds),
+            options => options.AllowCommandTests, "COMMAND_TESTS_NOT_ENABLED", "未启用 Command 只读检查权限。"),
+        new(
+            "P1-03", HttpMethod.Post, "/api/agent/action", "command/search（固定 query=context）",
+            options => new BlackboxRequest(HttpMethod.Post, "/api/agent/action", "{\"endpoint\":\"command/search\",\"params\":{\"query\":\"context\"}}", true, options.RequestTimeoutSeconds),
+            options => options.AllowCommandTests, "COMMAND_TESTS_NOT_ENABLED", "未启用 Command 只读检查权限。"),
+        new(
+            "P1-04", HttpMethod.Post, "/api/agent/action", "command/schema（固定只读 Command）",
+            options => new BlackboxRequest(HttpMethod.Post, "/api/agent/action", $"{{\"endpoint\":\"command/schema\",\"params\":{{\"command_id\":\"{BlackboxScenarioIds.ReadOnlyCommandId}\"}}}}", true, options.RequestTimeoutSeconds),
+            options => options.AllowCommandTests, "COMMAND_TESTS_NOT_ENABLED", "未启用 Command 只读检查权限。"),
+        new(
+            "P1-05", HttpMethod.Get, "/revit-command-template.zip", "Revit Command 模板元数据",
+            options => new BlackboxRequest(HttpMethod.Get, "/revit-command-template.zip", null, false, options.RequestTimeoutSeconds, CaptureBody: false))
+    ];
+
     public static IReadOnlyList<BlackboxScenarioDefinition> Scenarios { get; } =
     [
         new BlackboxScenarioDefinition
@@ -117,6 +143,16 @@ public static class BlackboxCaseCatalog
             Detail = "仅使用固定目标 allowlist 和本地脱敏证据；默认关闭目标访问。",
             CaseIds = FoundationCases.Select(item => item.CaseId).ToArray(),
             Risk = "P0_READ_ONLY"
+        },
+        new BlackboxScenarioDefinition
+        {
+            Id = BlackboxScenarioIds.ReadOnly,
+            Title = "本机服务 P1 只读验收",
+            Short = "P1-01～P1-05 只读接口",
+            Description = "串行检查 Executor 软件状态、Command Registry 只读查询和 Revit Command 模板元数据；不执行 Command、不写入配置、不安装扩展。",
+            Detail = "P1-03 使用固定 query=context，P1-04 使用登记的只读 Command ID；模板响应只保留大小和类型元数据。",
+            CaseIds = ReadOnlyCases.Select(item => item.CaseId).ToArray(),
+            Risk = "P1_READ_ONLY"
         }
     ];
 }

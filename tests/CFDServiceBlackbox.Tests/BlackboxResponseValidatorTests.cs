@@ -131,4 +131,44 @@ public sealed class BlackboxResponseValidatorTests
         Assert.Equal(BlackboxRunState.FAILED, result.State);
         Assert.Contains(result.Evidence!, item => item.Contains("sensitive_field:$.unknown_key;kind=boolean", StringComparison.Ordinal));
     }
+
+    [Fact]
+    public void Readonly_p1_responses_validate_fixed_contracts()
+    {
+        var responses = new Dictionary<string, BlackboxResponse>
+        {
+            ["P1-01"] = TestResponses.Json(200, """{"ok":true,"endpoint":"system/software","result":{"software":"Revit","version":"2026","commands_version":3}}"""),
+            ["P1-02"] = TestResponses.Json(200, """{"ok":true,"endpoint":"command/list","result":{"total":1,"commands":[{"id":"revit.Copilot.Context.GetCurrentDocumentInfoCommand"}]}}"""),
+            ["P1-03"] = TestResponses.Json(200, """{"ok":true,"endpoint":"command/search","result":{"total":0,"results":[]}}"""),
+            ["P1-04"] = TestResponses.Json(200, """{"ok":true,"endpoint":"command/schema","result":{"schema":{"type":"object"},"command_id":"revit.Copilot.Context.GetCurrentDocumentInfoCommand"}}"""),
+            ["P1-05"] = TestResponses.Installer(bytes: 4096)
+        };
+
+        foreach (var item in responses)
+        {
+            var result = BlackboxResponseValidator.Validate(item.Key, item.Value, "1.0.13");
+            Assert.Equal(BlackboxRunState.PASSED, result.State);
+        }
+    }
+
+    [Fact]
+    public void Readonly_p1_rejects_non_json_agent_response_and_zero_length_template()
+    {
+        Assert.Equal(BlackboxRunState.FAILED,
+            BlackboxResponseValidator.Validate("P1-02", TestResponses.Html(200), "1.0.13").State);
+        Assert.Equal(BlackboxRunState.FAILED,
+            BlackboxResponseValidator.Validate("P1-05", TestResponses.Installer(bytes: 0), "1.0.13").State);
+    }
+
+    [Fact]
+    public void Readonly_schema_requires_the_fixed_command_id()
+    {
+        var result = BlackboxResponseValidator.Validate(
+            "P1-04",
+            TestResponses.Json(200, """{"ok":true,"result":{"schema":{"type":"object"},"command_id":"other.command"}}"""),
+            "1.0.13");
+
+        Assert.Equal(BlackboxRunState.FAILED, result.State);
+        Assert.Contains(result.Assertions, item => item.Name == "command_id_matches_fixed" && !item.Passed);
+    }
 }

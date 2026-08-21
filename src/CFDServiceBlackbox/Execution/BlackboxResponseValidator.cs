@@ -85,8 +85,71 @@ public static class BlackboxResponseValidator
             "P0-06" => ValidatePing(response),
             "P0-07" => ValidateUnknownAction(response),
             "P0-08" => ValidateMissingDevice(response),
+            "P1-01" => ValidateSystemSoftware(response),
+            "P1-02" => ValidateCommandList(response),
+            "P1-03" => ValidateCommandSearch(response),
+            "P1-04" => ValidateCommandSchema(response),
+            "P1-05" => ValidateTemplate(response),
             _ => Result(BlackboxRunState.ERROR, "CASE_NOT_REGISTERED", "未登记的黑盒用例。", [])
         };
+    }
+
+    private static BlackboxValidationResult ValidateSystemSoftware(BlackboxResponse response)
+    {
+        if (!TryParseObject(response.Body, out var root)) return InvalidJson("system/software 返回不是可解析 JSON。");
+        var result = FindObject(root, "result") ?? root;
+        var endpoint = GetString(root, "endpoint") ?? GetString(result, "endpoint");
+        var software = GetString(result, "software") ?? GetString(root, "software");
+        var version = GetString(result, "version") ?? GetString(result, "software_version") ?? GetString(result, "executor_version");
+        var commandsVersion = GetPositiveNumber(result, "commands_version") || GetPositiveNumber(root, "commands_version");
+        return Contract(response.StatusCode == 200 && LooksLikeTrue(response.Body, "ok") &&
+            string.Equals(endpoint, "system/software", StringComparison.OrdinalIgnoreCase) &&
+            !string.IsNullOrWhiteSpace(software) && !string.IsNullOrWhiteSpace(version) && commandsVersion,
+            "P1-01", "system/software 返回软件、版本和 Command 版本信息。",
+            [A("http_200", response.StatusCode == 200), A("ok_true", LooksLikeTrue(response.Body, "ok")),
+             A("endpoint_expected", string.Equals(endpoint, "system/software", StringComparison.OrdinalIgnoreCase)),
+             A("software_present", !string.IsNullOrWhiteSpace(software)), A("version_present", !string.IsNullOrWhiteSpace(version)),
+             A("commands_version_positive", commandsVersion)]);
+    }
+
+    private static BlackboxValidationResult ValidateCommandList(BlackboxResponse response) =>
+        ValidateCommandCollection(response, "P1-02", "command/list", "Command Registry 返回只读列表。", requireNonEmpty: true);
+
+    private static BlackboxValidationResult ValidateCommandSearch(BlackboxResponse response) =>
+        ValidateCommandCollection(response, "P1-03", "command/search", "Command Registry 固定 query=context 搜索返回只读结果。", requireNonEmpty: false);
+
+    private static BlackboxValidationResult ValidateCommandCollection(BlackboxResponse response, string code, string endpoint, string message, bool requireNonEmpty)
+    {
+        if (!TryParseObject(response.Body, out var root)) return InvalidJson($"{endpoint} 返回不是可解析 JSON。");
+        var result = FindObject(root, "result") ?? root;
+        var commands = FindArray(result, "commands") ?? FindArray(result, "results");
+        var total = GetNonNegativeNumber(result, "total") || GetNonNegativeNumber(root, "total");
+        var valid = response.StatusCode == 200 && LooksLikeTrue(response.Body, "ok") && commands is not null && total && (!requireNonEmpty || commands.Value.GetArrayLength() > 0);
+        return Contract(valid, code, message,
+            [A("http_200", response.StatusCode == 200), A("ok_true", LooksLikeTrue(response.Body, "ok")),
+             A("results_array", commands is not null), A("total_non_negative", total), A("results_non_empty", !requireNonEmpty || commands?.GetArrayLength() > 0)]);
+    }
+
+    private static BlackboxValidationResult ValidateCommandSchema(BlackboxResponse response)
+    {
+        if (!TryParseObject(response.Body, out var root)) return InvalidJson("command/schema 返回不是可解析 JSON。");
+        var result = FindObject(root, "result") ?? root;
+        var schema = FindObject(result, "schema") ?? (result.ValueKind == JsonValueKind.Object && result.EnumerateObject().Any() ? result : null);
+        var commandId = GetString(root, "command_id") ?? GetString(result, "command_id") ?? GetString(root, "id");
+        var commandIdMatches = string.Equals(commandId, BlackboxScenarioIds.ReadOnlyCommandId, StringComparison.Ordinal);
+        return Contract(response.StatusCode == 200 && LooksLikeTrue(response.Body, "ok") && schema is not null && commandIdMatches,
+            "P1-04", "固定只读 Command 的 schema 查询返回非空对象。",
+            [A("http_200", response.StatusCode == 200), A("ok_true", LooksLikeTrue(response.Body, "ok")), A("schema_object", schema is not null),
+             A("command_id_matches_fixed", commandIdMatches)]);
+    }
+
+    private static BlackboxValidationResult ValidateTemplate(BlackboxResponse response)
+    {
+        var type = response.ContentType?.ToLowerInvariant() ?? string.Empty;
+        var zip = type is "application/zip" or "application/octet-stream" or "application/x-zip-compressed";
+        return Contract(response.StatusCode == 200 && zip && response.ResponseBytes > 0,
+            "P1-05", "Revit Command 模板响应满足 ZIP/二进制类型和非零大小。",
+            [A("http_200", response.StatusCode == 200), A("content_type_zip_or_binary", zip), A("response_size_non_zero", response.ResponseBytes > 0)]);
     }
 
     private static BlackboxValidationResult ValidateProductPage(BlackboxResponse response)
@@ -327,6 +390,14 @@ public static class BlackboxResponseValidator
                int.TryParse(value.GetString(), out var parsed) &&
                parsed >= 0;
     }
+
+    private static bool GetNonNegativeNumber(JsonElement root, string name) => GetNonNegativeInt(root, name);
+
+    private static JsonElement? FindArray(JsonElement root, string name) =>
+        root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Array ? value : null;
+
+    private static JsonElement? FindObject(JsonElement root, string name) =>
+        root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Object ? value : null;
 
     private static bool FindIntegrityProperty(JsonElement root)
     {

@@ -33,6 +33,11 @@ public sealed class BlackboxOptions
         IsApprovedTarget &&
         IsValidTestDeviceId(TestDeviceId);
 
+    public bool HasReadOnlyAccess =>
+        HasFoundationAccess &&
+        AllowExecutorObservation &&
+        AllowCommandTests;
+
     public string? FoundationBlockedReason
     {
         get
@@ -41,6 +46,18 @@ public sealed class BlackboxOptions
             if (!IsApprovedTarget) return "TARGET_URL_NOT_ALLOWED";
             if (string.IsNullOrWhiteSpace(TestDeviceId)) return "TEST_DEVICE_ID_NOT_CONFIGURED";
             if (!IsValidTestDeviceId(TestDeviceId)) return "TEST_DEVICE_ID_INVALID";
+            return null;
+        }
+    }
+
+    public string? ReadOnlyBlockedReason
+    {
+        get
+        {
+            var foundationReason = FoundationBlockedReason;
+            if (foundationReason is not null) return foundationReason;
+            if (!AllowExecutorObservation) return "EXECUTOR_OBSERVATION_NOT_ENABLED";
+            if (!AllowCommandTests) return "COMMAND_TESTS_NOT_ENABLED";
             return null;
         }
     }

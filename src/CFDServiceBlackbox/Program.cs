@@ -105,6 +105,8 @@ app.MapGet("/api/status", (IBlackboxRunManager runs, BlackboxOptions cfg) =>
         target_access_enabled = cfg.HasFoundationAccess,
         target_service_configured = cfg.IsApprovedTarget,
         target_access_blocked_reason = cfg.FoundationBlockedReason,
+        readonly_access_enabled = cfg.HasReadOnlyAccess,
+        readonly_access_blocked_reason = cfg.ReadOnlyBlockedReason,
         expected_stable_version = cfg.ExpectedStableVersion,
         allow_executor_observation = cfg.AllowExecutorObservation,
         allow_command_tests = cfg.AllowCommandTests,
@@ -122,8 +124,12 @@ app.MapGet("/api/scenarios", (IBlackboxRunManager runs, BlackboxOptions cfg) =>
         detail = scenario.Detail,
         case_ids = scenario.CaseIds,
         risk = scenario.Risk,
-        enabled = cfg.HasFoundationAccess,
-        blocked_reason = cfg.FoundationBlockedReason
+        enabled = string.Equals(scenario.Id, BlackboxScenarioIds.ReadOnly, StringComparison.OrdinalIgnoreCase)
+            ? cfg.HasReadOnlyAccess
+            : cfg.HasFoundationAccess,
+        blocked_reason = string.Equals(scenario.Id, BlackboxScenarioIds.ReadOnly, StringComparison.OrdinalIgnoreCase)
+            ? cfg.ReadOnlyBlockedReason
+            : cfg.FoundationBlockedReason
     })));
 
 app.MapPost("/api/runs", async (

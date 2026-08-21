@@ -2,7 +2,7 @@
 
 本文档规定 `cfd-service-blackbox` 的测试分层、标准质量门、变更验证范围和现场黑盒验收规则。场景、安全、API 与证据字段的权威契约见 [`BLACKBOX.md`](./BLACKBOX.md)；当前 PID、配置门禁、最近一次运行和现场阻塞只记录在 [`NEXT_SESSION_HANDOFF.md`](./NEXT_SESSION_HANDOFF.md)。
 
-本项目当前只支持 `service.blackbox.foundation.v1` 和 P0-01～P0-08。口语中的“P1～P8”在本仓库统一使用代码和契约中的正式编号 P0-01～P0-08。测试结论必须写清楚“本次检查能证明什么、不能证明什么”，不得把本地测试、默认阻断、页面可见或历史运行外推为当前目标服务业务 PASS。
+本项目当前支持 `service.blackbox.foundation.v1` 的 P0-01～P0-08，以及独立只读场景 `service.blackbox.readonly.v1` 的 P1-01～P1-05。原始清单中的 Skills/Plugins 查询仍未登记。测试结论必须写清楚“本次检查能证明什么、不能证明什么”，不得把本地测试、默认阻断、页面可见或历史运行外推为当前目标服务业务 PASS。
 
 ## 1. 基本原则
 
@@ -18,9 +18,9 @@
 | 层级 | 当前示例 | 能证明 | 不能证明 |
 | --- | --- | --- | --- |
 | 单元测试 | `BlackboxResponseValidator`、`BlackboxOptions`、`BlackboxRedactor`、证据路径策略 | 单个本地规则、边界值和脱敏逻辑符合代码契约 | 目标服务实现正确、内网可达或业务长期稳定 |
-| 集成测试 | `BlackboxScenarioExecutor`、`BlackboxRunManager`、`BlackboxEvidenceStore`、假 Transport | P0-01～P0-08 串行生命周期、状态映射、零自动重试、证据写入与读取链路正确 | 真实目标响应符合契约或现场网络可靠 |
-| 默认阻断烟测 | `blackbox_enabled=false`、目标地址为空或设备身份缺失 | 门禁 fail-closed，8 个步骤均为 `BLOCKED`，且目标请求数为 0 | 目标服务业务 PASS、授权态配置正确或现场接口可用 |
-| 现场黑盒验收 | 固定场景 `service.blackbox.foundation.v1`、唯一 `run_id`、P0-01～P0-08 | 本次批准目标的实际响应符合当前 Foundation 契约，并形成可复核的最终证据 | 长期稳定性、未登记接口、WebSocket、Command、AI 或其他场景正确 |
+| 集成测试 | `BlackboxScenarioExecutor`、`BlackboxRunManager`、`BlackboxEvidenceStore`、假 Transport | P0-01～P0-08 与 P1-01～P1-05 串行生命周期、状态映射、零自动重试、证据写入与读取链路正确 | 真实目标响应符合契约或现场网络可靠 |
+| 默认阻断烟测 | `blackbox_enabled=false`、目标地址为空或设备身份缺失 | 门禁 fail-closed，Foundation 8 个或 P1 5 个步骤均为 `BLOCKED`，且目标请求数为 0 | 目标服务业务 PASS、授权态配置正确或现场接口可用 |
+| 现场黑盒验收 | 固定场景、唯一 `run_id`、P0 或 P1 首批用例 | 本次批准目标的实际响应符合对应契约，并形成可复核的最终证据 | 长期稳定性、未登记接口、WebSocket、AI、Skills/Plugins 或其他场景正确 |
 | 人工网页检查 | 本机首页、结果面板、刷新反馈、失败项展开和中文说明 | 页面能够加载、读取同源 API 并正确展示已有结果 | 后端业务正确、目标服务正确或现场运行已经执行 |
 
 测试层级不能互相替代。尤其是：
@@ -79,7 +79,7 @@ dotnet test .\CFDServiceBlackbox.sln -c Release --no-build --no-restore
 默认阻断烟测用于证明安全门禁有效，不是现场验收。它至少应确认：
 
 1. `blackbox_enabled=false`，或其他必要门禁不满足；
-2. `service.blackbox.foundation.v1` 的 8 个步骤全部为 `BLOCKED`；
+2. Foundation 的 8 个步骤或 P1 只读场景的 5 个步骤全部为 `BLOCKED`；
 3. `target_accessed=false`；
 4. Transport 或记录器观察到的目标请求数为 0；
 5. 阻断原因明确且不包含设备身份或其他秘密。
@@ -95,7 +95,7 @@ dotnet test .\CFDServiceBlackbox.sln -c Release --no-build --no-restore
 - 任务所有者或现场负责人已明确授权本次目标访问；
 - 目标仍为 [`BLACKBOX.md`](./BLACKBOX.md) 登记的唯一批准地址；
 - 已提供合法、专用且不得外泄的测试设备身份；
-- 场景仍只有 `service.blackbox.foundation.v1`，范围仍为 P0-01～P0-08；
+- 场景必须是已登记的 Foundation 或 P1 只读场景，范围分别为 P0-01～P0-08 或 P1-01～P1-05；
 - Release 质量门已通过，或验证记录已明确说明未执行项及风险；
 - `43120` 的监听进程已核对可执行路径和命令行。未知进程不得终止，已有本项目进程不得重复启动；
 - `/api/status`、`/api/scenarios` 显示的门禁、场景和当前活动运行符合预期。

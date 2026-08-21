@@ -1,6 +1,6 @@
 # CFD Service Blackbox
 
-这是从 `cfd-proof-runner` 抽离出的独立 Windows/.NET 8 本机服务黑盒测试项目。它在 `127.0.0.1:43120` 提供最小 API，当前只实现 `service.blackbox.foundation.v1`，用于按固定契约执行 P0-01～P0-08。
+这是从 `cfd-proof-runner` 抽离出的独立 Windows/.NET 8 本机服务黑盒测试项目。它在 `127.0.0.1:43120` 提供最小 API，当前登记 Foundation P0-01～P0-08 和只读 P1-01～P1-05 两个固定场景。
 
 项目默认 fail-closed：未创建本机配置、未启用开关或缺少授权的专用测试设备身份时，只能得到 `BLOCKED`，不会访问目标服务。完整安全、API、证据和现场顺序见 [`docs/BLACKBOX.md`](./docs/BLACKBOX.md)。
 
@@ -35,6 +35,11 @@ Copy-Item .\blackbox.config.example.json .\blackbox.config.local.json
 ```
 
 `blackbox.config.local.json` 和 `runtime/` 已被忽略，不得提交。配置键和门禁说明见 [`docs/BLACKBOX.md`](./docs/BLACKBOX.md)。不要把示例配置视为授权。
+
+当前场景：
+
+- `service.blackbox.foundation.v1`：P0-01～P0-08 Foundation 基线。
+- `service.blackbox.readonly.v1`：P1-01～P1-05，只读查询软件状态、Command Registry 和模板元数据；需要显式只读权限，Skills/Plugins 尚未登记。
 
 ## 阅读路线
 

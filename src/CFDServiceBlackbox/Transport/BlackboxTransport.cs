@@ -10,7 +10,8 @@ public sealed record BlackboxRequest(
     string Path,
     string? JsonBody,
     bool IncludeDeviceIdentity,
-    int TimeoutSeconds);
+    int TimeoutSeconds,
+    bool CaptureBody = true);
 
 public sealed record BlackboxResponse(
     bool TransportSucceeded,
@@ -72,7 +73,7 @@ public sealed class HttpBlackboxTransport : IBlackboxTransport
                 message,
                 HttpCompletionOption.ResponseHeadersRead,
                 timeout.Token).ConfigureAwait(false);
-            var body = await ReadBodyWithLimitAsync(response, _options.MaxResponseBytes, timeout.Token).ConfigureAwait(false);
+            var body = await ReadBodyWithLimitAsync(response, _options.MaxResponseBytes, timeout.Token, request.CaptureBody).ConfigureAwait(false);
             var observedBytes = body.Bytes;
             if (observedBytes == 0 &&
                 response.Content.Headers.ContentLength is long declaredLength &&
@@ -146,17 +147,30 @@ public sealed class HttpBlackboxTransport : IBlackboxTransport
     private static async Task<(long Bytes, string Text, bool Truncated)> ReadBodyWithLimitAsync(
         HttpResponseMessage response,
         int maxBytes,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool captureBody)
     {
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-        await using var memory = new MemoryStream();
+        await using var memory = captureBody ? new MemoryStream() : null;
         var buffer = new byte[8192];
         var truncated = false;
+        long observedBytes = 0;
         while (true)
         {
             var read = await stream.ReadAsync(buffer.AsMemory(0, buffer.Length), cancellationToken).ConfigureAwait(false);
             if (read == 0) break;
-            if (memory.Length + read > maxBytes)
+            observedBytes += read;
+            if (!captureBody)
+            {
+                if (observedBytes > maxBytes)
+                {
+                    truncated = true;
+                    break;
+                }
+                continue;
+            }
+
+            if (memory!.Length + read > maxBytes)
             {
                 var remaining = Math.Max(0, maxBytes - (int)memory.Length);
                 if (remaining > 0) await memory.WriteAsync(buffer.AsMemory(0, remaining), cancellationToken).ConfigureAwait(false);
@@ -166,7 +180,12 @@ public sealed class HttpBlackboxTransport : IBlackboxTransport
             await memory.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
         }
 
-        var bytes = memory.ToArray();
+        if (!captureBody)
+        {
+            return (response.Content.Headers.ContentLength ?? observedBytes, string.Empty, truncated);
+        }
+
+        var bytes = memory!.ToArray();
         return (bytes.LongLength, Encoding.UTF8.GetString(bytes), truncated);
     }
 

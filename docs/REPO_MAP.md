@@ -8,7 +8,7 @@
 C:\Users\w_ankaieryasen\Desktop\cfd-service-blackbox
 ```
 
-这是一个独立的 Windows/.NET 8 ASP.NET Core 本机黑盒验证服务。运行入口是 `src/CFDServiceBlackbox/Program.cs`，本机 API 固定监听 `127.0.0.1:43120`。当前唯一登记场景是 `service.blackbox.foundation.v1`，它串行执行 P0-01～P0-08。
+这是一个独立的 Windows/.NET 8 ASP.NET Core 本机黑盒验证服务。运行入口是 `src/CFDServiceBlackbox/Program.cs`，本机 API 固定监听 `127.0.0.1:43120`。当前登记 `service.blackbox.foundation.v1`（P0-01～P0-08）和 `service.blackbox.readonly.v1`（P1-01～P1-05）两个场景。
 
 本项目不是 CFD ProofRunner、UIA Runner、Copilot Executor 或任意 HTTP 代理。它没有引用同级 `cfd-proof-runner` 的源码或项目；不执行 Command、AI、插件安装、浏览器自动化或 Revit 模型操作。默认配置 fail-closed，不满足授权门禁时不访问目标服务。
 
@@ -108,10 +108,10 @@ Program
 
 - `BlackboxOptions`：读取本机 JSON 配置，规范化监听地址，实施目标 allowlist、设备身份和 runtime 路径门禁。
 - `wwwroot`：仓库根的用户结果面板源码；构建时复制到应用输出目录，通过同源 GET API 读取状态、场景和运行记录，显示最近结论、逐项断言及明确刷新反馈，不创建或取消运行。
-- `BlackboxCaseCatalog`：唯一允许的请求目录，固定定义 P0-01～P0-08；外部 API 不能提交任意 URL、Header 或正文。
+- `BlackboxCaseCatalog`：唯一允许的请求目录，固定定义 Foundation P0-01～P0-08 和只读 P1-01～P1-05；外部 API 不能提交任意 URL、Header 或正文。
 - `HttpBlackboxTransport`：构造固定目标请求，关闭重定向、Cookie、代理和自动重试，并限制响应大小和超时。
 - `BlackboxResponseValidator`：把响应契约映射为 `PASSED/FAILED/INCONCLUSIVE` 等状态和脱敏断言摘要。
-- `BlackboxScenarioExecutor`：检查门禁并串行执行八个 case，聚合步骤状态。
+- `BlackboxScenarioExecutor`：按场景检查门禁并串行执行 Foundation 八个或 P1 五个 case，聚合步骤状态。
 - `BlackboxRunManager`：管理单活动运行、取消、状态生命周期，并仅在最终证据提交成功后发布终态。
 - `BlackboxEvidenceStore`：原子写入结果、追加事件、生成 SHA-256 marker、验证最终提交和隔离被篡改证据。
 - `BlackboxRedactor`：掩码设备 query 和常见 secret 形态。
@@ -126,7 +126,7 @@ Program
 | `src/CFDServiceBlackbox/Program.cs` | 进程入口、DI、API、证据静态路由和页面安全响应头 | `MapGet`、`MapPost`、`RunAsync` | 增加 API、服务依赖或页面资源策略 | 用当前工作目录决定配置和 runtime 根；静态资源保持 `no-store/no-cache`、CSP、Referrer Policy 和 `nosniff` |
 | `wwwroot/` | 用户视角的本机服务检查中心 | `index.html`、`app.js`、`styles.css` | 调整结果信息、刷新反馈和样式 | 构建复制到输出 `wwwroot`；只 GET 同源状态、场景和运行数据，不新增执行入口或外部依赖；当前无前端自动化测试 |
 | `src/CFDServiceBlackbox/Configuration/BlackboxOptions.cs` | 配置和访问门禁 | `Load`、`HasFoundationAccess`、`TryParseApprovedTarget` | 配置契约或授权规则变化 | 默认目标必须保持为空且 fail-closed |
-| `src/CFDServiceBlackbox/Execution/BlackboxCaseCatalog.cs` | P0-01～P0-08 固定目录 | `FoundationCases`、`Scenarios` | 已批准的需求契约变化 | 不得扩展成任意请求代理 |
+| `src/CFDServiceBlackbox/Execution/BlackboxCaseCatalog.cs` | P0/P1 固定目录 | `FoundationCases`、`ReadOnlyCases`、`Scenarios` | 已批准的需求契约变化 | 不得扩展成任意请求代理 |
 | `src/CFDServiceBlackbox/Execution/BlackboxScenarioExecutor.cs` | 串行执行和步骤聚合 | `ExecuteAsync` | 生命周期或状态聚合变化 | 无自动重试；阻断时请求数必须为零 |
 | `src/CFDServiceBlackbox/Execution/BlackboxResponseValidator.cs` | 响应断言 | `Validate` | 服务方响应契约明确更新 | P0-04 完整性字段仍为保守名称匹配 |
 | `src/CFDServiceBlackbox/Execution/BlackboxRunManager.cs` | 单运行锁、取消、终态发布 | `StartAsync`、`CancelAsync`、`ExecuteLifecycleAsync` | 状态机变化 | 证据提交失败时不能释放成功终态 |
@@ -306,7 +306,7 @@ Git 远端、当前分支、未提交改动和未完成工作以实时 `git stat
 - 项目根、独立解决方案、两个 csproj、11 个生产源码文件和 8 个测试辅助/测试源码文件。
 - `Program.cs` 的 Minimal API、DI、工作目录、证据静态路由、页面安全头和禁止缓存策略。
 - `BlackboxOptions.cs` 的配置查找、固定 loopback、目标 allowlist、设备身份和 runtime 路径门禁。
-- `BlackboxCaseCatalog.cs` 的 P0-01～P0-08；Transport、Validator、RunManager 和 EvidenceStore 的主要安全语义。
+- `BlackboxCaseCatalog.cs` 的 P0-01～P0-08 与 P1-01～P1-05；Transport、Validator、RunManager 和 EvidenceStore 的主要安全语义。
 - `Start-CFDServiceBlackbox.ps1` 的端口占用检查、Debug apphost 根目录启动和 bounded readiness 行为；用户结果面板已实际启动并返回 200 HTML。
 - 解决方案的 restore、Release build 和离线测试命令；具体最近结果以 handoff 中的验证记录为准。
 - 独立 Git 仓库的私有 `origin/main`；根目录本机配置存在且被 Git 忽略，具体身份值未读取或记录。

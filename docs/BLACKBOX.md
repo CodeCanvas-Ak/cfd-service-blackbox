@@ -9,7 +9,7 @@
 - 黑盒目标只允许 http://10.30.1.106:8000；协议、主机、端口、查询串和片段都必须匹配固定 allowlist。
 - 黑盒默认关闭目标访问。/api/status、/api/scenarios、启动和查询运行都不会因为配置存在而访问目标。
 - 外部请求只有 scenario_id；没有任意 URL、endpoint、请求体或 Header 代理。
-- Foundation 只执行 P0-01～P0-08 的只读/安全失败接口；不执行 WebSocket、Command、AI、Skill/Plugin 安装删除、会话删除、Provider 配置或浏览器自动化。
+- Foundation 只执行 P0-01～P0-08。独立只读场景 `service.blackbox.readonly.v1` 执行 P1-01～P1-05；不执行 Command、AI、Skill/Plugin 安装删除、会话删除、Provider 配置或浏览器自动化。
 - 请求串行发送，自动重试次数为 0；跳转、Cookie、代理和完整响应输出均被禁用或不持久化。
 
 ## 配置
@@ -22,7 +22,7 @@
 2. target_service_base_url 精确为 http://10.30.1.106:8000；
 3. test_device_id 非空，长度不超过 128，且不含控制字符。
 
-缺一项时 Foundation 场景返回 BLOCKED，8 个用例步骤都标记为阻断，且目标请求数为零。设备身份不会出现在 API、result.json、events.jsonl、异常摘要或测试报告中。`request_timeout_seconds` 和 `agent_state_timeout_seconds` 分别控制普通请求与 Agent 状态请求，都会被限制在 1～300 秒；`runtime_root` 只能解析到仓库内容根目录以内，越界配置回退到默认目录。
+缺一项时 Foundation 场景返回 BLOCKED，8 个用例步骤都标记为阻断，且目标请求数为零。P1 场景还要求 `allow_executor_observation=true` 和 `allow_command_tests=true`；任一缺失则 5 个步骤全部 BLOCKED 且目标请求数为零。设备身份不会出现在 API、result.json、events.jsonl、异常摘要或测试报告中。`request_timeout_seconds` 和 `agent_state_timeout_seconds` 分别控制普通请求与 Agent 状态请求，都会被限制在 1～300 秒；`runtime_root` 只能解析到仓库内容根目录以内，越界配置回退到默认目录。
 
 ## 本机 API
 
@@ -62,6 +62,18 @@ P0-08 是故意不带设备身份的安全负例，调用者不需要提供 `X-D
 其中“收到 HTTP 400 和缺身份错误”是预期现象，但 P0-08 的最终状态仍应为 `PASSED`；只有三项断言全部满足才算验收通过。历史 run 显示 `FAILED` 是旧证据的真实结果，不是该用例应长期保持的正确终态。
 
 P0-04 的完整性字段名在交接清单中尚未固定，当前实现只检查根对象中名称包含 integrity、hash、sha 或 checksum 的非空字段/对象，并在断言中记录存在性；不会猜测或输出具体摘要值。P0-01 的“错误页”是保守启发式，不替代服务方明确页面契约。
+
+## P1 只读场景（首批）
+
+| 用例 | 固定请求 | 主要断言 |
+|---|---|---|
+| P1-01 | POST `/api/agent/action`，`system/software` | 200、`ok=true`、软件标识和版本非空、`commands_version>0` |
+| P1-02 | POST `/api/agent/action`，`command/list` | 200、`ok=true`、commands/results 数组存在、total 非负且至少一项 |
+| P1-03 | POST `/api/agent/action`，`command/search`，固定 query=`context` | 200、`ok=true`、results/commands 数组存在、total 非负 |
+| P1-04 | POST `/api/agent/action`，固定只读 Command schema 查询 | 200、`ok=true`、schema/result 为非空对象；不执行 Command |
+| P1-05 | GET `/revit-command-template.zip` | 200、ZIP/二进制 Content-Type、大小大于 0；只读取元数据，不保存包正文 |
+
+P1 请求路径、endpoint、query 和 command id 均由代码目录固定，外部调用者只能提交登记的场景 ID。P1-03 不接受任意搜索词，P1-04 不接受任意 command id。P1-05 使用丢弃正文的受控读取，超过响应上限时记为 `INCONCLUSIVE`。原始清单中的 Skills/Plugins 列表和详情尚未登记，需先取得稳定名称、ID 和响应 schema。
 
 ## 状态映射
 

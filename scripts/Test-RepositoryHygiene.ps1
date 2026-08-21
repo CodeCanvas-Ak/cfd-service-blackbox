@@ -60,11 +60,15 @@ $catalog = Read-RequiredFile 'src/CFDServiceBlackbox/Execution/BlackboxCaseCatal
 if (([regex]::Matches($catalog, 'new\(\s*"P0-\d{2}"')).Count -ne 8) {
     Fail 'Foundation scenario must contain exactly eight registered P0 cases'
 }
-if (([regex]::Matches($catalog, 'new BlackboxScenarioDefinition')).Count -ne 1) {
-    Fail 'scenario catalog must contain exactly one registered Foundation scenario'
+if (([regex]::Matches($catalog, 'new BlackboxScenarioDefinition')).Count -ne 2) {
+    Fail 'scenario catalog must contain exactly two registered scenarios'
+}
+if (([regex]::Matches($catalog, 'new\(\s*"P1-\d{2}"')).Count -ne 5) {
+    Fail 'read-only scenario must contain exactly five registered P1 cases'
 }
 $models = Read-RequiredFile 'src/CFDServiceBlackbox/Models/BlackboxModels.cs'
 Assert-Contains $models 'service\.blackbox\.foundation\.v1' 'registered Foundation scenario id is missing'
+Assert-Contains $models 'service\.blackbox\.readonly\.v1' 'registered read-only scenario id is missing'
 
 $markdownFiles = Get-ChildItem -LiteralPath $repoRoot -Recurse -File -Filter '*.md' |
     Where-Object { $_.FullName -notmatch '[\\/](bin|obj|runtime)[\\/]' }

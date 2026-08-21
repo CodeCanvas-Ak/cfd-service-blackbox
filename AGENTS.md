@@ -23,10 +23,10 @@ if (Test-Path -LiteralPath .git) {
 ## 固定安全边界
 
 - 本机 API 固定监听 `127.0.0.1:43120`。
-- 第一阶段只支持 `service.blackbox.foundation.v1` 和 P0-01～P0-08。
+- 当前实现支持 `service.blackbox.foundation.v1` 的 P0-01～P0-08，以及单独的 `service.blackbox.readonly.v1` 首批 P1-01～P1-05；Skills/Plugins 查询仍未登记。
 - 默认 `blackbox_enabled=false`，且源码默认目标地址为空；没有明确现场授权、批准目标和合法专用测试设备身份时不得访问目标服务。
 - 外部 API 只接受登记过的 `scenario_id`，不得扩展成任意 URL、endpoint、Header 或请求体代理。
-- 不执行 WebSocket、Command、AI、Skill/Plugin 安装删除、会话删除、Provider 配置或浏览器自动化。
+- 不执行 WebSocket、Command 运行/执行、AI、Skill/Plugin 安装删除、会话删除、Provider 配置或浏览器自动化；P1 仅登记只读 Registry 查询。
 - 请求串行、无自动重试。未知结果时停止，不得把重试当作恢复手段。
 - `202 Accepted`、HTTP 200、服务在线、单个步骤成功或 `status=completed` 都不是业务 PASS。
 - 本地模拟测试和默认阻断烟测不能写成第三方服务现场 PASS。

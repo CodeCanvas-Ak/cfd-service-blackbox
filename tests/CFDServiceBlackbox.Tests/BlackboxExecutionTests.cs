@@ -100,6 +100,90 @@ public sealed class BlackboxExecutionTests
     }
 
     [Fact]
+    public async Task Readonly_p1_runs_fixed_cases_serially_when_explicit_gates_are_enabled()
+    {
+        var root = NewTempRoot();
+        try
+        {
+            var options = EnabledOptions();
+            options.AllowExecutorObservation = true;
+            options.AllowCommandTests = true;
+            var transport = new FakeBlackboxTransport(ReadOnlyResponseFor);
+            var store = new BlackboxEvidenceStore(root);
+            await store.InitializeAsync();
+            var executor = new BlackboxScenarioExecutor(options, store, transport);
+            var run = NewRun(BlackboxScenarioIds.ReadOnly);
+
+            var outcome = await executor.ExecuteAsync(run);
+
+            Assert.Equal(BlackboxRunState.PASSED, outcome.State);
+            Assert.Equal(5, run.Steps.Count);
+            Assert.Equal(5, transport.Requests.Count);
+            Assert.Equal("context", System.Text.Json.JsonDocument.Parse(transport.Requests[2].JsonBody!).RootElement.GetProperty("params").GetProperty("query").GetString());
+            Assert.False(transport.Requests.Single(request => request.Path == "/revit-command-template.zip").CaptureBody);
+        }
+        finally
+        {
+            TryDelete(root);
+        }
+    }
+
+    [Fact]
+    public async Task Readonly_p1_without_explicit_gates_is_blocked_without_requests()
+    {
+        var root = NewTempRoot();
+        try
+        {
+            var options = EnabledOptions();
+            var transport = new FakeBlackboxTransport(_ => throw new InvalidOperationException("no request expected"));
+            var store = new BlackboxEvidenceStore(root);
+            await store.InitializeAsync();
+            var executor = new BlackboxScenarioExecutor(options, store, transport);
+
+            var run = NewRun(BlackboxScenarioIds.ReadOnly);
+            var outcome = await executor.ExecuteAsync(run);
+
+            Assert.Equal(BlackboxRunState.BLOCKED, outcome.State);
+            Assert.Equal(5, run.Steps.Count);
+            Assert.Empty(transport.Requests);
+        }
+        finally
+        {
+            TryDelete(root);
+        }
+    }
+
+    [Fact]
+    public async Task Readonly_template_request_discards_binary_body()
+    {
+        var options = EnabledOptions();
+        options.AllowExecutorObservation = true;
+        options.AllowCommandTests = true;
+        var handler = new RecordingHandler(_ =>
+        {
+            var content = new ByteArrayContent(new byte[] { 0x50, 0x4b, 0x03, 0x04 });
+            content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/zip");
+            return new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = content };
+        });
+        using var client = new HttpClient(handler);
+        var transport = new HttpBlackboxTransport(options, client);
+
+        var response = await transport.SendAsync(new BlackboxRequest(
+            HttpMethod.Get,
+            "/revit-command-template.zip",
+            null,
+            false,
+            3,
+            CaptureBody: false));
+
+        Assert.True(response.TransportSucceeded);
+        Assert.Equal(string.Empty, response.Body);
+        Assert.Equal(4, response.ResponseBytes);
+        Assert.Single(handler.Requests);
+        Assert.False(handler.Requests[0].Headers.Contains("X-Device-MAC"));
+    }
+
+    [Fact]
     public async Task Run_manager_commits_terminal_result_and_exposes_public_evidence_paths()
     {
         var root = NewTempRoot();
@@ -127,10 +211,10 @@ public sealed class BlackboxExecutionTests
         }
     }
 
-    private static BlackboxRunResult NewRun() => new()
+    private static BlackboxRunResult NewRun(string scenarioId = BlackboxScenarioIds.Foundation) => new()
     {
         RunId = Guid.NewGuid().ToString("D"),
-        ScenarioId = BlackboxScenarioIds.Foundation,
+        ScenarioId = scenarioId,
         StartedAtUtc = DateTimeOffset.UtcNow,
         State = BlackboxRunState.RUNNING
     };
@@ -146,6 +230,21 @@ public sealed class BlackboxExecutionTests
         options.Normalize();
         return options;
     }
+
+    private static BlackboxResponse ReadOnlyResponseFor(BlackboxRequest request) =>
+        request.Path switch
+        {
+            "/api/agent/action" when request.JsonBody?.Contains("system/software", StringComparison.Ordinal) == true =>
+                TestResponses.Json(200, """{"ok":true,"endpoint":"system/software","result":{"software":"Revit","version":"2026","commands_version":3}}"""),
+            "/api/agent/action" when request.JsonBody?.Contains("command/list", StringComparison.Ordinal) == true =>
+                TestResponses.Json(200, """{"ok":true,"endpoint":"command/list","result":{"total":1,"commands":[{"id":"read-only"}]}}"""),
+            "/api/agent/action" when request.JsonBody?.Contains("command/search", StringComparison.Ordinal) == true =>
+                TestResponses.Json(200, """{"ok":true,"endpoint":"command/search","result":{"total":0,"results":[]}}"""),
+            "/api/agent/action" when request.JsonBody?.Contains("command/schema", StringComparison.Ordinal) == true =>
+                TestResponses.Json(200, $"{{\"ok\":true,\"endpoint\":\"command/schema\",\"result\":{{\"schema\":{{\"type\":\"object\"}},\"command_id\":\"{BlackboxScenarioIds.ReadOnlyCommandId}\"}}}}"),
+            "/revit-command-template.zip" => TestResponses.Installer(bytes: 4096),
+            _ => TestResponses.Json(500, """{"error":"unexpected"}""")
+        };
 
     private static BlackboxResponse ResponseFor(BlackboxRequest request) =>
         request.Path switch

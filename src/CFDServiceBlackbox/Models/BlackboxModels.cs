@@ -25,6 +25,8 @@ public static class BlackboxRunStateExtensions
 public static class BlackboxScenarioIds
 {
     public const string Foundation = "service.blackbox.foundation.v1";
+    public const string ReadOnly = "service.blackbox.readonly.v1";
+    public const string ReadOnlyCommandId = "revit.Copilot.Context.GetCurrentDocumentInfoCommand";
 }
 
 public sealed class BlackboxRunRequest
