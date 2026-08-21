@@ -1,12 +1,12 @@
 # 任务交接文档
 
-更新时间：2026-08-20（Asia/Shanghai）。
+更新时间：2026-08-21（Asia/Shanghai）。
 
 ## 1. 任务目标
 
 维护从 `cfd-proof-runner` 抽离出的独立本机服务黑盒项目 `cfd-service-blackbox`，用固定场景 `service.blackbox.foundation.v1` 串行验证 Foundation P0-01～P0-08，并以脱敏、可复核的本机证据判断整体结果。
 
-当前阶段已完成 P0-08 误判修复和现场复验；最新 Foundation run 已通过。当前正在开发独立的 P1 首批只读场景 `service.blackbox.readonly.v1`（P1-01～P1-05），尚未执行 P1 现场运行。
+当前阶段已完成 P0-08 误判修复和现场复验；最新 Foundation run 已通过。P1 首批只读场景 `service.blackbox.readonly.v1`（P1-01～P1-05）已完成第一次授权态现场运行，但结果为 FAILED，尚未重试。
 
 ## 2. 工作环境
 
@@ -48,6 +48,8 @@
 
 - P1 首批已完成离线实现和回归：P1-01～P1-05 固定请求、独立场景、只读权限门禁、二进制模板正文丢弃；Skills/Plugins 尚未登记。当前只证明本地契约和安全边界，不构成 P1 目标服务业务 PASS。
 
+- 已执行一次授权态 P1 现场运行：`run_id=d623e423-1b93-4e34-a71f-7a4fe7942a6f`，状态 `FAILED / P1_CONTRACT_FAILED`，`target_accessed=true`，最终提交 `e247afa4bbc5410c87b278b70674a261`。证据目录：`runtime/blackbox-runs/runs/d623e423-1b93-4e34-a71f-7a4fe7942a6f/`。P1-03、P1-04、P1-05 通过；P1-01 缺少软件/版本/Command 版本字段；P1-02 返回空 Command 列表。未保存或输出完整响应正文。
+
 ## 4. 当前状态
 
 - 服务当前 PID `3928`；`/api/status` 为 `READY`，`target_access_enabled=true`、`target_service_configured=true`、`active_run_id=null`、阻断原因为空。
@@ -55,6 +57,7 @@
 - P0-01～P0-08：`PASSED`；P0-08 的 `http_400`、`missing_device_error`、`sensitive_key_fields_empty` 均为 `true`。
 - 根 `runtime/blackbox-runs/` 有四次授权态现场运行；前三次失败/诊断 run 和本次通过 run 均保留。`src/CFDServiceBlackbox/runtime/blackbox-runs/` 还保留两个旧的默认阻断历史运行；阻断历史只证明 `BLACKBOX_NOT_ENABLED` 门禁有效，不能当作第三方服务 PASS。
 - 当前没有活动运行，且失败后没有自动重试。
+- P1 现场运行后当前服务为 `READY`，P1 权限门禁仍为启用状态；失败后没有自动重试。
 - 本轮修改了 P0-08 校验器、四项离线回归、网页断言说明和文档结构，并增加了只记录字段路径/类型的 P0-08 脱敏诊断；没有修改配置或运行证据。已明确放行三个登记的布尔状态字段后，最新现场 run 通过。
 
 ## 5. 当前阻塞点
@@ -70,13 +73,13 @@
 
 缺失前提：目标服务正式的 P0-08 缺身份响应 schema，以及“敏感字段必须为空”的精确字段清单和嵌套规则。
 
-解除条件：当前 P0-08 阻塞已解除；后续若目标服务新增敏感字段，必须先更新正式 schema、规则和离线回归，再执行新的唯一现场 run。
+解除条件：P1-01 的正式响应字段口径、P1-02 空列表是否允许，以及对应目标服务连接/Executor 前置状态需由服务契约负责人确认；完成契约更新和离线回归后，才允许新的唯一 P1 run。
 
 ## 6. 下一步计划
 
 ### 立即执行
 
-1. 按 `docs/TESTING.md` 执行并记录 P1 变更的分层验证；完成 Git 分支提交后，再由现场负责人单独授权 P1 唯一 run。
+1. 保留 P1 唯一失败 run，不创建第二个运行；先确认 P1-01/P1-02 正式契约和现场前置状态。
 2. 将本次通过 run 作为当前 Foundation 现场基线；不修改其最终证据。
 3. 若服务契约变化，更新字段清单和离线回归后再执行新的唯一现场 run。
 4. 若继续修改源码，执行 restore、Release build 和当前测试项目报告的全部测试，并把自动化结果与现场业务结论分开记录。
@@ -86,12 +89,14 @@
 - 目标服务负责人提供的 P0-08 正式响应 schema 和敏感字段路径清单。
 - 是否启动私有仓库治理工作：分支保护、CI、Dependabot、CODEOWNERS。
 - P1 现场授权前需确认 system/software、Command Registry 固定响应 schema，以及固定只读 Command ID 在目标服务中已登记。
+- 本次 P1 失败后，必须先确认 P1-01 返回字段和 P1-02 空列表语义，再决定是否收窄断言或修复目标服务。
 
 ### 后续优化
 
 - 增加独立质量门、仓库卫生检查和启动器身份自动测试。
 - 为首页的刷新反馈、失败项展开和中文状态映射增加前端自动化测试；当前 45 项 xUnit 不覆盖浏览器交互。
 - P1 首批只读场景已完成离线验证；Skills/Plugins 列表和详情仍未登记，不能写成已验收能力。
+- 当前 P1 现场结论是 FAILED，不得写成 P1 已验收通过。
 
 ## 7. 绝对不要踩的坑
 
@@ -99,7 +104,7 @@
 - 当前本机配置是授权态；运行启动脚本不会自动变回默认安全态。不得为了“默认烟测”擅自改写或删除配置。
 - 不得重复启动已在监听的服务；不得仅凭端口或旧 PID 停止进程。必须先核对可执行路径和命令行，并取得任务所有者明确授权；未知进程绝不终止。
 - 未发生服务契约变化或新的明确授权时，不重复创建现场 run；项目无自动重试，未知结果必须停止。
-- 不得把 HTTP 200、`202 Accepted`、服务在线、单步通过、`status=completed`、单个 P0 通过或 45/45 离线测试写成整体业务 PASS。
+- 不得把 HTTP 200、`202 Accepted`、服务在线、单步通过、`status=completed`、单个 P0/P1 通过或离线测试通过写成整体业务 PASS。
 - 不得扩展成任意 URL、endpoint、Header 或请求体代理，也不得加入 WebSocket、Command 执行、AI、Skill/Plugin、Provider 或浏览器自动化测试。
 - 不得清理或提交 `runtime/`、`bin/`、`obj/` 和历史证据；不得执行 `git reset --hard`、`git checkout --` 或 `git clean`。
 - 不得从 `bin/` 或其他目录随意直接启动；应用工作目录会决定本机配置与相对 runtime 的归属。
@@ -127,11 +132,11 @@
 ### 未确认事项
 
 - P0-08 正式缺身份响应 schema 和敏感字段精确清单仍可由目标服务负责人补充，当前已用显式字段规则和脱敏诊断完成可复核验收。
-- 后续契约变化时的 schema 更新和回归覆盖。
+- P1-01 正式返回字段及 P1-02 空列表语义尚未确认；P1 最新现场 run 为 FAILED，不能据此判定目标服务整体正常。
 - 私有仓库是否需要增加分支保护、CI、Dependabot、CODEOWNERS，以及独立质量门和停止脚本。
 
 ## 10. 一句话交接摘要
 
-项目已完成 P0-08 脱敏诊断、规则修复、文档归档和修复后现场验证；最新 Foundation run P0-01～P0-08 全部通过，下一 Agent 应保留当前证据并在契约变化时更新 schema 与回归。
+项目已完成 P0-08 脱敏诊断、规则修复、文档归档和修复后现场验证；Foundation 最新基线通过，P1 首次现场 run 失败。下一 Agent 应保留 P1 唯一失败证据，先确认 P1-01/P1-02 契约，不得重试。
 
 Status: complete
