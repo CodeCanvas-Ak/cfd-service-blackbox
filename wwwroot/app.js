@@ -328,6 +328,58 @@ function renderLatestRun(runs) {
   byId("latest-run-json").href = `/api/runs/${encodeURIComponent(run.run_id)}`;
 }
 
+function renderScenarioLatestResults(runs) {
+  const container = byId("scenario-latest-results");
+  const scenarios = [...scenarioCatalog.values()];
+  if (scenarios.length === 0) {
+    container.replaceChildren();
+    return;
+  }
+
+  const latestByScenario = new Map();
+  for (const run of runs) {
+    if (!latestByScenario.has(run.scenario_id)) latestByScenario.set(run.scenario_id, run);
+  }
+
+  container.replaceChildren(...scenarios.map((scenario) => {
+    const run = latestByScenario.get(scenario.id);
+    const card = document.createElement("article");
+    card.className = "scenario-latest-card";
+    const header = document.createElement("div");
+    header.className = "scenario-latest-header";
+    const titleGroup = document.createElement("div");
+    const title = document.createElement("h3");
+    title.textContent = text(scenario.title, "未命名场景");
+    const id = document.createElement("p");
+    id.className = "scenario-id monospace";
+    id.textContent = text(scenario.id);
+    titleGroup.append(title, id);
+    header.append(titleGroup, run ? badge(run.state) : scenarioBadge(scenario));
+    card.append(header);
+
+    if (!run) {
+      const empty = document.createElement("p");
+      empty.className = "scenario-latest-empty";
+      empty.textContent = "该场景还没有现场运行结果；代码和检查范围仍保留在上方。";
+      card.append(empty);
+      return card;
+    }
+
+    const steps = Array.isArray(run.steps) ? run.steps : [];
+    const passedCount = steps.filter((step) => step.state === "PASSED").length;
+    const summary = document.createElement("p");
+    summary.className = "scenario-latest-summary";
+    summary.textContent = `${passedCount}/${steps.length} 项通过 · ${run.target_accessed ? "已访问目标" : "未访问目标"} · run_id ${text(run.run_id)}`;
+    card.append(summary);
+
+    const stepList = document.createElement("div");
+    stepList.className = "scenario-latest-steps";
+    stepList.append(...steps.map(createStepItem));
+    card.append(stepList);
+    return card;
+  }));
+}
+
 function renderRuns(history) {
   const runs = sortedRuns(history);
   const warnings = Array.isArray(history?.warnings) ? history.warnings : [];
@@ -402,6 +454,7 @@ async function refresh() {
     renderStatus(status);
     renderScenarios(scenarios);
     const runs = renderRuns(history);
+    renderScenarioLatestResults(runs);
     const time = new Date().toLocaleTimeString("zh-CN", { hour12: false });
     byId("last-updated").textContent = `更新时间 ${time}`;
     const latest = runs[0];
