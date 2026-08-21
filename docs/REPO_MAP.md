@@ -8,7 +8,7 @@
 C:\Users\w_ankaieryasen\Desktop\cfd-service-blackbox
 ```
 
-这是一个独立的 Windows/.NET 8 ASP.NET Core 本机黑盒验证服务。运行入口是 `src/CFDServiceBlackbox/Program.cs`，本机 API 固定监听 `127.0.0.1:43120`。当前唯一登记场景是 `service.blackbox.foundation.v1`，它串行执行 P0-01～P0-08。
+这是一个独立的 Windows/.NET 8 ASP.NET Core 本机黑盒验证服务。运行入口是 `src/CFDServiceBlackbox/Program.cs`，本机 API 固定监听 `127.0.0.1:43120`。当前登记 Foundation、Executor/Registry、固定只读 Command、AI、会话、浏览器入口和 Agent Bridge 只读等固定场景；所有场景都由代码目录固定请求，不接受任意代理参数。
 
 本项目不是 CFD ProofRunner、UIA Runner、Copilot Executor 或任意 HTTP 代理。它没有引用同级 `cfd-proof-runner` 的源码或项目；不执行 Command、AI、插件安装、浏览器自动化或 Revit 模型操作。默认配置 fail-closed，不满足授权门禁时不访问目标服务。
 
@@ -16,7 +16,7 @@ C:\Users\w_ankaieryasen\Desktop\cfd-service-blackbox
 
 ```text
 本机调用者
-  -> wwwroot 用户结果面板 / Program.cs Minimal API
+  -> frontend React/Vite 用户验收工作区 -> 应用输出 wwwroot / Program.cs Minimal API
   -> BlackboxRunManager
   -> BlackboxScenarioExecutor
   -> BlackboxCaseCatalog + HttpBlackboxTransport
@@ -60,10 +60,16 @@ cfd-service-blackbox/
 │  └─ workflows/
 │     └─ quality.yml
 ├─ blackbox.config.example.json
-├─ wwwroot/
-│  ├─ index.html
-│  ├─ styles.css
-│  └─ app.js
+├─ frontend/
+│  ├─ package.json
+│  ├─ package-lock.json
+│  ├─ vite.config.ts
+│  └─ src/
+│     ├─ api/
+│     ├─ components/
+│     ├─ features/
+│     └─ test/
+├─ wwwroot/ (由 frontend/dist 构建复制到应用输出，不作为前端源码)
 ├─ src/
 │  └─ CFDServiceBlackbox/
 │     ├─ Program.cs
@@ -113,11 +119,12 @@ Program
 ```
 
 - `BlackboxOptions`：读取本机 JSON 配置，规范化监听地址，实施目标 allowlist、设备身份和 runtime 路径门禁。
-- `wwwroot`：仓库根的用户结果面板源码；构建时复制到应用输出目录，通过同源 GET API 读取状态、场景和运行记录，显示最近结论、逐项断言及明确刷新反馈，不创建或取消运行。
-- `BlackboxCaseCatalog`：唯一允许的请求目录，固定定义 P0-01～P0-08；外部 API 不能提交任意 URL、Header 或正文。
+- `frontend`：React + TypeScript + Vite 用户验收工作区源码；开发代理把 `/api` 和 `/runtime/blackbox-runs` 指向本机服务，生产构建输出 `frontend/dist`。通过同源 API 读取状态、场景和运行记录，显示最近结论、逐项断言及明确刷新反馈；运行按钮只向 `/api/runs` 提交已登记的 `scenario_id`，不提供任意请求代理。
+- `wwwroot`：应用输出目录中的生产静态资源，由 `.csproj` 从 `frontend/dist` 复制；不要直接编辑或将构建产物提交到仓库。
+- `BlackboxCaseCatalog`：唯一允许的请求目录，固定定义当前登记的 P0/P1 场景；外部 API 不能提交任意 URL、Header、Prompt、Command 或正文。
 - `HttpBlackboxTransport`：构造固定目标请求，关闭重定向、Cookie、代理和自动重试，并限制响应大小和超时。
 - `BlackboxResponseValidator`：把响应契约映射为 `PASSED/FAILED/INCONCLUSIVE` 等状态和脱敏断言摘要。
-- `BlackboxScenarioExecutor`：检查门禁并串行执行八个 case，聚合步骤状态。
+- `BlackboxScenarioExecutor`：按场景检查门禁并串行执行 Foundation 八个或 P1 五个 case，聚合步骤状态。
 - `BlackboxRunManager`：管理单活动运行、取消、状态生命周期，并仅在最终证据提交成功后发布终态。
 - `BlackboxEvidenceStore`：原子写入结果、追加事件、生成 SHA-256 marker、验证最终提交和隔离被篡改证据。
 - `BlackboxRedactor`：掩码设备 query 和常见 secret 形态。
@@ -130,10 +137,12 @@ Program
 | 路径 | 用途 | 关键入口或符号 | 通常何时修改 | 注意事项 |
 | --- | --- | --- | --- | --- |
 | `src/CFDServiceBlackbox/Program.cs` | 进程入口、DI、API、证据静态路由和页面安全响应头 | `MapGet`、`MapPost`、`RunAsync` | 增加 API、服务依赖或页面资源策略 | 用当前工作目录决定配置和 runtime 根；静态资源保持 `no-store/no-cache`、CSP、Referrer Policy 和 `nosniff` |
+| `frontend/` | React 用户视角的本机服务验收工作区 | `src/App.tsx`、`src/api/`、`src/features/` | 调整结果信息、场景运行、历史筛选和详情反馈 | 使用同源 API 和 TanStack Query；只允许固定场景 POST 和同源 GET，不新增任意 URL/请求体代理；`dist/` 与 `node_modules/` 不提交 |
+| `src/CFDServiceBlackbox/CFDServiceBlackbox.csproj` | 生产静态资源接入 | `FrontendDistDir`、`EnsureFrontendProductionBuild` | 前端产物复制策略变化 | 构建前要求 `frontend/dist/index.html` 存在 |
 | `wwwroot/` | 用户视角的本机服务检查中心 | `index.html`、`app.js`、`styles.css` | 调整结果信息、刷新反馈和样式 | 构建复制到输出 `wwwroot`；只 GET 同源状态、场景和运行数据，不新增执行入口或外部依赖 |
 | `tests/frontend/dashboard.test.mjs` | 前端 DOM 状态回归 | 首页加载、刷新反馈、失败项展开、P0-08 中文说明 | 前端脚本变化 | 不启动服务，不替代真实浏览器布局和现场业务验收 |
 | `src/CFDServiceBlackbox/Configuration/BlackboxOptions.cs` | 配置和访问门禁 | `Load`、`HasFoundationAccess`、`TryParseApprovedTarget` | 配置契约或授权规则变化 | 默认目标必须保持为空且 fail-closed |
-| `src/CFDServiceBlackbox/Execution/BlackboxCaseCatalog.cs` | P0-01～P0-08 固定目录 | `FoundationCases`、`Scenarios` | 已批准的需求契约变化 | 不得扩展成任意请求代理 |
+| `src/CFDServiceBlackbox/Execution/BlackboxCaseCatalog.cs` | P0/P1 固定目录 | `FoundationCases`、`ReadOnlyCases`、`Scenarios` | 已批准的需求契约变化 | 不得扩展成任意请求代理 |
 | `src/CFDServiceBlackbox/Execution/BlackboxScenarioExecutor.cs` | 串行执行和步骤聚合 | `ExecuteAsync` | 生命周期或状态聚合变化 | 无自动重试；阻断时请求数必须为零 |
 | `src/CFDServiceBlackbox/Execution/BlackboxResponseValidator.cs` | 响应断言 | `Validate` | 服务方响应契约明确更新 | P0-04 完整性字段仍为保守名称匹配 |
 | `src/CFDServiceBlackbox/Execution/BlackboxRunManager.cs` | 单运行锁、取消、终态发布 | `StartAsync`、`CancelAsync`、`ExecuteLifecycleAsync` | 状态机变化 | 证据提交失败时不能释放成功终态 |
@@ -163,6 +172,7 @@ Set-Location 'C:\Users\w_ankaieryasen\Desktop\cfd-service-blackbox'
 ### 安装依赖
 
 ```powershell
+npm ci --prefix .\frontend
 dotnet restore .\CFDServiceBlackbox.sln
 ```
 
@@ -195,8 +205,17 @@ http://127.0.0.1:43120/
 ### 构建
 
 ```powershell
+npm run build --prefix .\frontend
 dotnet build .\CFDServiceBlackbox.sln -c Release --no-restore
 ```
+
+前端开发服务器：
+
+```powershell
+npm run dev --prefix .\frontend
+```
+
+Vite 仅代理 `/api` 和 `/runtime/blackbox-runs` 到 `http://127.0.0.1:43120`；生产环境不使用代理，ASP.NET Core 通过同源路径提供 API 和静态页面。
 
 ### 测试
 
@@ -285,7 +304,7 @@ Git 远端、当前分支、未提交改动和未完成工作以实时 `git stat
 ## 10. 常见陷阱
 
 - `Program.cs` 使用 `Directory.GetCurrentDirectory()`；从 `src/`、`bin/` 或其他 cwd 启动会改变配置与 runtime 落点。优先使用根启动脚本。
-- 网页根固定为应用输出目录的 `wwwroot`，项目文件负责从仓库根复制页面源码；新增页面资源时需保持该内容规则有效。
+- 网页根固定为应用输出目录的 `wwwroot`，项目文件负责从 `frontend/dist` 复制生产资源；前端源码只在 `frontend/` 修改。缺少 `frontend/dist/index.html` 时 .NET 构建必须失败并提示前端构建命令。
 - 页面资源必须继续禁用缓存，并保留 CSP、Referrer Policy 和 `nosniff`；否则浏览器可能混用新旧 HTML/JS，造成“点击刷新没有反馈”的假象。
 - `Start-CFDServiceBlackbox.ps1` 先构建 Debug apphost，再以仓库根为工作目录直接启动；成功返回后服务进程仍在后台，不要忘记核对和善后本次启动的进程。
 - 示例配置包含允许值，但示例文件本身不构成联网授权。
@@ -315,8 +334,8 @@ Git 远端、当前分支、未提交改动和未完成工作以实时 `git stat
 - 项目根、独立解决方案、两个 csproj、11 个生产源码文件和 8 个测试辅助/测试源码文件。
 - `Program.cs` 的 Minimal API、DI、工作目录、证据静态路由、页面安全头和禁止缓存策略。
 - `BlackboxOptions.cs` 的配置查找、固定 loopback、目标 allowlist、设备身份和 runtime 路径门禁。
-- `BlackboxCaseCatalog.cs` 的 P0-01～P0-08；Transport、Validator、RunManager 和 EvidenceStore 的主要安全语义。
-- `Start-CFDServiceBlackbox.ps1` 的端口占用检查、Debug apphost 根目录启动和 bounded readiness 行为；用户结果面板已实际启动并返回 200 HTML。
+- `BlackboxCaseCatalog.cs` 的 P0-01～P0-08 与 P1-01～P1-05；Transport、Validator、RunManager 和 EvidenceStore 的主要安全语义。
+- `Start-CFDServiceBlackbox.ps1` 的端口占用检查、Debug apphost 根目录启动和 bounded readiness 行为；用户验收工作区已实际启动并返回 200 HTML。
 - 解决方案的 restore、Release build 和离线测试命令；具体最近结果以 handoff 中的验证记录为准。
 - 独立 Git 仓库的私有 `origin/main`；根目录本机配置存在且被 Git 忽略，具体身份值未读取或记录。
 - 两个历史 run 的 ID、`BLOCKED / BLACKBOX_NOT_ENABLED`、`target_accessed=false` 和 `final.commit` 存在性。

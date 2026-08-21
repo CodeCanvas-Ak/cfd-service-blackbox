@@ -4,7 +4,7 @@
 
 | 文档 | 用途 | 是否易变 |
 | --- | --- | --- |
-| [`BLACKBOX.md`](./BLACKBOX.md) | Foundation P0-01～P0-08 的场景、安全、API、证据和验收契约 | 否，契约变化时更新 |
+| [`BLACKBOX.md`](./BLACKBOX.md) | Foundation P0-01～P0-08 与只读 P1-01～P1-05 的场景、安全、API、证据和验收契约 | 否，契约变化时更新 |
 | [`TESTING.md`](./TESTING.md) | 测试分层、标准质量门、变更验证和现场验收规则 | 否，测试或质量门变化时更新 |
 | 根目录 [`CONTRIBUTING.md`](../CONTRIBUTING.md) | 分支、提交、质量门、文档同步和 PR 检查清单 | 否，协作流程变化时更新 |
 | [`NEXT_SESSION_HANDOFF.md`](./NEXT_SESSION_HANDOFF.md) | 当前 PID、配置门禁、唯一 run、阻塞点和下一步 | 是，每次会话/现场变化时更新 |

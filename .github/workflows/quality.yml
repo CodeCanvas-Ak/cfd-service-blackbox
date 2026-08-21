@@ -32,7 +32,28 @@ jobs:
         with:
           node-version: 22.x
 
-      - name: Restore
+      - name: Install frontend dependencies
+        run: npm ci --prefix ./frontend
+
+      - name: Frontend typecheck
+        run: npm run typecheck --prefix ./frontend
+
+      - name: Frontend lint
+        run: npm run lint --prefix ./frontend
+
+      - name: Frontend tests
+        run: npm run test --prefix ./frontend
+
+      - name: Frontend production build
+        run: npm run build --prefix ./frontend
+
+      - name: Install Playwright Chromium
+        run: npx --prefix ./frontend playwright install chromium
+
+      - name: Frontend browser tests
+        run: npm run test:e2e --prefix ./frontend
+
+      - name: Restore .NET dependencies
         run: dotnet restore ./CFDServiceBlackbox.sln
 
       - name: Release build
