@@ -40,6 +40,9 @@ cfd-service-blackbox/
 │  ├─ TESTING.md
 │  ├─ NEXT_SESSION_HANDOFF.md
 │  ├─ REPO_MAP.md
+│  ├─ adr/
+│  │  ├─ 0001-redact-full-responses.md
+│  │  └─ 0002-no-automatic-retries.md
 │  └─ reference/
 │     └─ ORIGINAL_REQUIREMENTS_V0.1.md
 ├─ LICENSE
@@ -52,6 +55,7 @@ cfd-service-blackbox/
 ├─ scripts/
 │  └─ Test-RepositoryHygiene.ps1
 ├─ .github/
+│  ├─ dependabot.yml
 │  ├─ PULL_REQUEST_TEMPLATE.md
 │  └─ workflows/
 │     └─ quality.yml
@@ -83,6 +87,8 @@ cfd-service-blackbox/
 │     │  └─ BlackboxPublicEvidencePathPolicy.cs
 │     └─ Transport/BlackboxTransport.cs
 └─ tests/
+   ├─ frontend/
+   │  └─ dashboard.test.mjs
    └─ CFDServiceBlackbox.Tests/
       ├─ CFDServiceBlackbox.Tests.csproj
       ├─ BlackboxEvidenceAndRedactionTests.cs
@@ -133,6 +139,8 @@ Program
 | `src/CFDServiceBlackbox/Program.cs` | 进程入口、DI、API、证据静态路由和页面安全响应头 | `MapGet`、`MapPost`、`RunAsync` | 增加 API、服务依赖或页面资源策略 | 用当前工作目录决定配置和 runtime 根；静态资源保持 `no-store/no-cache`、CSP、Referrer Policy 和 `nosniff` |
 | `frontend/` | React 用户视角的本机服务验收工作区 | `src/App.tsx`、`src/api/`、`src/features/` | 调整结果信息、场景运行、历史筛选和详情反馈 | 使用同源 API 和 TanStack Query；只允许固定场景 POST 和同源 GET，不新增任意 URL/请求体代理；`dist/` 与 `node_modules/` 不提交 |
 | `src/CFDServiceBlackbox/CFDServiceBlackbox.csproj` | 生产静态资源接入 | `FrontendDistDir`、`EnsureFrontendProductionBuild` | 前端产物复制策略变化 | 构建前要求 `frontend/dist/index.html` 存在 |
+| `wwwroot/` | 用户视角的本机服务检查中心 | `index.html`、`app.js`、`styles.css` | 调整结果信息、刷新反馈和样式 | 构建复制到输出 `wwwroot`；只 GET 同源状态、场景和运行数据，不新增执行入口或外部依赖 |
+| `tests/frontend/dashboard.test.mjs` | 前端 DOM 状态回归 | 首页加载、刷新反馈、失败项展开、P0-08 中文说明 | 前端脚本变化 | 不启动服务，不替代真实浏览器布局和现场业务验收 |
 | `src/CFDServiceBlackbox/Configuration/BlackboxOptions.cs` | 配置和访问门禁 | `Load`、`HasFoundationAccess`、`TryParseApprovedTarget` | 配置契约或授权规则变化 | 默认目标必须保持为空且 fail-closed |
 | `src/CFDServiceBlackbox/Execution/BlackboxCaseCatalog.cs` | P0/P1 固定目录 | `FoundationCases`、`ReadOnlyCases`、`Scenarios` | 已批准的需求契约变化 | 不得扩展成任意请求代理 |
 | `src/CFDServiceBlackbox/Execution/BlackboxScenarioExecutor.cs` | 串行执行和步骤聚合 | `ExecuteAsync` | 生命周期或状态聚合变化 | 无自动重试；阻断时请求数必须为零 |
@@ -149,6 +157,8 @@ Program
 | `scripts/Test-RepositoryHygiene.ps1` | CI 仓库卫生检查 | 跟踪边界、默认安全值、allowlist、Markdown 链接和明显秘密模式 | 仓库结构、安全默认值或卫生规则变化 | 不读取本机配置，不访问目标，不上传 runtime |
 | `CONTRIBUTING.md` | 分支、提交、质量门和 PR 规范 | 现场保护、文档同步、禁止提交项和 PR 检查清单 | 贡献流程或治理规则变化 | 不记录当前 PID、设备身份或现场结论 |
 | `.github/PULL_REQUEST_TEMPLATE.md` | 默认 PR 模板 | 改动、风险、验证、未测试和现场验收字段 | PR 信息结构变化 | 不要求填写秘密或完整响应 |
+| `.github/dependabot.yml` | 测试依赖更新范围 | 仅 `/tests/CFDServiceBlackbox.Tests` 的 NuGet 依赖 | 测试依赖策略变化 | 不监控生产或现场运行依赖 |
+| `docs/adr/` | 已接受的架构决策 | 完整响应脱敏、现场无自动重试 | 重要架构决策变化 | ADR 不记录现场秘密或某次运行结论 |
 | `tests/CFDServiceBlackbox.Tests/` | 离线契约、安全和证据回归 | 六个测试类 | 每次源码变更 | 离线测试通过不等于现场 PASS，实际通过数只写验证记录和 handoff |
 
 ## 5. 如何运行
@@ -338,11 +348,11 @@ Git 远端、当前分支、未提交改动和未完成工作以实时 `git stat
 
 ### 待确认信息
 
-- 分支保护、CI、Dependabot、CODEOWNERS 和私有仓库治理规则。
+- Dependabot、CODEOWNERS 和其他尚未批准的私有仓库治理规则。
 - P0-08 正式缺身份响应 schema 和敏感字段精确清单，后续可由目标服务负责人补充。
 - 下一次服务契约变化后的现场 Foundation 结果。
 - P0-04 正式完整性字段 schema。
-- 是否需要独立 stop 脚本、质量门、仓库卫生、launcher identity 和前端自动化测试。
+- 是否需要独立 stop 脚本、launcher identity 和前端自动化测试；质量门、仓库卫生、CI 和分支保护已经落地。
 
 Status: complete
 

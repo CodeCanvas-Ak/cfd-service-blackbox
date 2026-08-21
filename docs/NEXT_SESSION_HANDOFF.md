@@ -89,21 +89,22 @@
 
 ### 立即执行
 
-1. 保留最新 P1 失败 run `067f479b-5e73-4538-8d06-8895540a1c9c`，不再创建第二个运行；先确认 P1-01/P1-02 正式契约和目标端身份/Registry 状态。
-2. 将本次通过 run 作为当前 Foundation 现场基线；不修改其最终证据。
-3. 若服务契约变化，更新字段清单和离线回归后再执行新的唯一现场 run。
-4. 若继续修改源码，执行 restore、Release build 和当前测试项目报告的全部测试，并把自动化结果与现场业务结论分开记录。
+1. 按 `docs/TESTING.md` 执行并记录后续变更的分层验证；第三、第四优先级治理已由 CI、贡献规范和仓库卫生检查覆盖。
+2. 保留最新 P1 失败 run `067f479b-5e73-4538-8d06-8895540a1c9c`，不再创建第二个运行；先确认 P1-01/P1-02 正式契约和目标端身份/Registry 状态。
+3. 将本次通过 run 作为当前 Foundation 现场基线；不修改其最终证据。
+4. 若服务契约变化，更新字段清单和离线回归后再执行新的唯一现场 run。
+5. 若继续修改源码，执行 restore、Release build 和当前测试项目报告的全部测试，并把自动化结果与现场业务结论分开记录。
 
 ### 需要用户确认
 
 - 目标服务负责人提供的 P0-08 正式响应 schema 和敏感字段路径清单。
-- 是否启动私有仓库治理工作：分支保护、CI、Dependabot、CODEOWNERS。
 - P1 现场授权前需确认 system/software、Command Registry 固定响应 schema，以及固定只读 Command ID 在目标服务中已登记。
 - 本次 P1 失败后，必须先确认 P1-01 返回字段和 P1-02 空列表语义，再决定是否收窄断言或修复目标服务。
+- 是否继续启用分支保护、Dependabot、CODEOWNERS 等仓库治理能力。
 
 ### 后续优化
 
-- 增加独立质量门、仓库卫生检查和启动器身份自动测试。
+- 增加启动器身份自动测试；前端自动化仍需单独评估。
 - 为首页的刷新反馈、失败项展开和中文状态映射增加前端自动化测试；当前 45 项 xUnit 不覆盖浏览器交互。
 - P1 首批只读场景已完成离线验证；Skills/Plugins 列表和详情仍未登记，不能写成已验收能力。
 - 当前 P1 现场结论是 FAILED，不得写成 P1 已验收通过。
@@ -144,8 +145,9 @@
 - P0-08 正式缺身份响应 schema 和敏感字段精确清单仍可由目标服务负责人补充，当前已用显式字段规则和脱敏诊断完成可复核验收。
 - P1-01/P0-09 正式返回字段、P1/P0-10 空 Registry 语义以及 P0-11 的正式执行入口仍未满足；最新正式前置 run 为 FAILED，不能据此判定目标服务整体正常。当前代码已固定登记 `/api/status/<TEST_DEVICE_ID>`、`/api/capabilities/list` 和 `/api/commands/execute` 场景，现场证据分别显示元数据缺失、空 Registry 和 HTTP 404。
 - AI 场景仍需目标端 Provider Key、`allow_ai_tests=true` 和固定 `test_conversation_id`；Key 不得通过聊天提供或写入证据。浏览器门禁已在本机配置中按用户授权开启，需保留 Playwright 的遮罩交互缺陷作为待修问题。
-- React 重构目前位于独立 `frontend/`，`npm run build` 与 `npm run lint` 已通过；但当前 `App.tsx` 仍是 Vite starter，且 csproj 会把 `frontend/dist` 复制为生产 `wwwroot`，因此会暂时覆盖旧的 ProofBoard 页面。该前端迁移与本轮后端诊断没有文件级冲突，但必须由前端会话先完成 App 接线后再把迁移作为生产首页。
-- 私有仓库是否需要增加分支保护、CI、Dependabot、CODEOWNERS，以及独立质量门和停止脚本。
+- React 前端位于独立 `frontend/`，生产构建输出由 csproj 复制到 `wwwroot`；旧 `wwwroot/index.html` 与 `app.js` 仅作静态 fallback 对照，`styles.css` 仍被 `frontend/src/main.tsx` 直接导入，不能删除。
+- 后续契约变化时的 schema 更新和回归覆盖。
+- Dependabot、CODEOWNERS、启动器身份自动测试和停止脚本仍未完全落地；CI、贡献规范和仓库卫生已完成。
 
 ## 10. 一句话交接摘要
 

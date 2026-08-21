@@ -48,6 +48,13 @@ dotnet build .\CFDServiceBlackbox.sln -c Release --no-restore
 dotnet test .\CFDServiceBlackbox.sln -c Release --no-build --no-restore
 ```
 
+网页 JavaScript 变化还要执行：
+
+```powershell
+node --check .\wwwroot\app.js
+node --test .\tests\frontend\dashboard.test.mjs
+```
+
 React 前端变化还要进行只读首页加载检查；如需检查旧手写页面，仅作迁移对照，不作为生产构建输入。Markdown 或链接变化要检查仓库内本地链接。仓库卫生检查由 `scripts/Test-RepositoryHygiene.ps1` 执行，CI 也会执行同一脚本。
 
 质量门只证明本地构建、测试和安全检查结果。它不启动 Foundation、不访问内网目标、不创建现场运行，也不构成业务 PASS。现场验收必须遵循 [`docs/TESTING.md`](./docs/TESTING.md) 的授权、唯一 `run_id`、串行和无自动重试规则。
