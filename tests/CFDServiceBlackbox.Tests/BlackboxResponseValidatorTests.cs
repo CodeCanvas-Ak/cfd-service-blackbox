@@ -161,6 +161,36 @@ public sealed class BlackboxResponseValidatorTests
     }
 
     [Fact]
+    public void Readonly_p1_diagnoses_missing_executor_metadata_without_relaxing_contract()
+    {
+        var result = BlackboxResponseValidator.Validate(
+            "P1-01",
+            TestResponses.Json(200, """{"ok":true,"endpoint":"system/software","result":{}}"""),
+            "1.0.13");
+
+        Assert.Equal(BlackboxRunState.FAILED, result.State);
+        Assert.Equal("EXECUTOR_METADATA_MISSING", result.Code);
+        Assert.Contains("Executor", result.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(result.Assertions, item => item.Name == "software_present" && !item.Passed);
+        Assert.Contains(result.Assertions, item => item.Name == "version_present" && !item.Passed);
+        Assert.Contains(result.Assertions, item => item.Name == "commands_version_positive" && !item.Passed);
+    }
+
+    [Fact]
+    public void Readonly_p1_diagnoses_empty_command_registry_without_relaxing_contract()
+    {
+        var result = BlackboxResponseValidator.Validate(
+            "P1-02",
+            TestResponses.Json(200, """{"ok":true,"endpoint":"command/list","result":{"total":0,"commands":[]}}"""),
+            "1.0.13");
+
+        Assert.Equal(BlackboxRunState.FAILED, result.State);
+        Assert.Equal("COMMAND_REGISTRY_EMPTY", result.Code);
+        Assert.Contains("Registry", result.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(result.Assertions, item => item.Name == "results_non_empty" && !item.Passed);
+    }
+
+    [Fact]
     public void Readonly_schema_requires_the_fixed_command_id()
     {
         var result = BlackboxResponseValidator.Validate(
@@ -170,5 +200,62 @@ public sealed class BlackboxResponseValidatorTests
 
         Assert.Equal(BlackboxRunState.FAILED, result.State);
         Assert.Contains(result.Assertions, item => item.Name == "command_id_matches_fixed" && !item.Passed);
+    }
+
+    [Fact]
+    public void Executor_status_requires_online_executor_and_versions()
+    {
+        var result = BlackboxResponseValidator.Validate(
+            "P0-09",
+            TestResponses.Json(200, """{"ok":true,"software":"Revit","executors":[{"online":true}],"software_version":"2026","executor_version":"1.0.13","commands_version":3}"""),
+            "1.0.13");
+
+        Assert.Equal(BlackboxRunState.PASSED, result.State);
+    }
+
+    [Fact]
+    public void Capabilities_list_requires_an_online_command()
+    {
+        var result = BlackboxResponseValidator.Validate(
+            "P0-10",
+            TestResponses.Json(200, """{"ok":true,"total":1,"commands":[{"id":"read-only","online":true}]}"""),
+            "1.0.13");
+
+        Assert.Equal(BlackboxRunState.PASSED, result.State);
+    }
+
+    [Fact]
+    public void Capabilities_list_rejects_empty_registry()
+    {
+        var result = BlackboxResponseValidator.Validate(
+            "P0-10",
+            TestResponses.Json(200, """{"ok":true,"total":0,"commands":[]}"""),
+            "1.0.13");
+
+        Assert.Equal(BlackboxRunState.FAILED, result.State);
+        Assert.Contains(result.Assertions, item => item.Name == "online_command_present" && !item.Passed);
+    }
+
+    [Fact]
+    public void Readonly_command_execution_requires_completed_result_summary()
+    {
+        var result = BlackboxResponseValidator.Validate(
+            "P0-11",
+            TestResponses.Json(200, """{"ok":true,"request_id":"req-1","wait":true,"result":{"status":"completed","document":{"name":"copy"},"revit_version":"2026","active_view":"Level 1"}}"""),
+            "1.0.13");
+
+        Assert.Equal(BlackboxRunState.PASSED, result.State);
+    }
+
+    [Fact]
+    public void Readonly_command_execution_diagnoses_missing_target_endpoint()
+    {
+        var result = BlackboxResponseValidator.Validate(
+            "P0-11",
+            TestResponses.Json(404, """{"error":"Not Found"}"""),
+            "1.0.13");
+
+        Assert.Equal(BlackboxRunState.FAILED, result.State);
+        Assert.Equal("COMMAND_EXECUTION_ENDPOINT_MISSING", result.Code);
     }
 }

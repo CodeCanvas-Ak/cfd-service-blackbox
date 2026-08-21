@@ -15,6 +15,7 @@ public sealed class BlackboxOptions
     // internal address and accidentally enable network access.
     public string TargetServiceBaseUrl { get; set; } = string.Empty;
     public string? TestDeviceId { get; set; }
+    public string? TestConversationId { get; set; }
     public bool AllowExecutorObservation { get; set; }
     public bool AllowCommandTests { get; set; }
     public bool AllowAiTests { get; set; }
@@ -62,6 +63,21 @@ public sealed class BlackboxOptions
         }
     }
 
+    public string? AiBlockedReason
+    {
+        get
+        {
+            var foundationReason = FoundationBlockedReason;
+            if (foundationReason is not null) return foundationReason;
+            if (!AllowAiTests) return "AI_TESTS_NOT_ENABLED";
+            if (string.IsNullOrWhiteSpace(TestConversationId)) return "TEST_CONVERSATION_ID_NOT_CONFIGURED";
+            return null;
+        }
+    }
+
+    public string? BrowserBlockedReason =>
+        FoundationBlockedReason ?? (!AllowBrowserTests ? "BROWSER_TESTS_NOT_ENABLED" : null);
+
     public void Normalize()
     {
         ServerUrl = IsApprovedLoopbackServerUrl(ServerUrl)
@@ -80,6 +96,9 @@ public sealed class BlackboxOptions
         TestDeviceId = string.IsNullOrWhiteSpace(TestDeviceId)
             ? null
             : TestDeviceId.Trim();
+        TestConversationId = string.IsNullOrWhiteSpace(TestConversationId)
+            ? null
+            : TestConversationId.Trim();
         TargetServiceBaseUrl = TargetServiceBaseUrl?.Trim() ?? string.Empty;
     }
 
@@ -203,6 +222,7 @@ public sealed class BlackboxOptions
                 case "blackbox_enabled": options.BlackboxEnabled = ReadBool(property.Value, options.BlackboxEnabled); break;
                 case "target_service_base_url": options.TargetServiceBaseUrl = property.Value.ToString(); break;
                 case "test_device_id": options.TestDeviceId = property.Value.ValueKind == JsonValueKind.Null ? null : property.Value.ToString(); break;
+                case "test_conversation_id": options.TestConversationId = property.Value.ValueKind == JsonValueKind.Null ? null : property.Value.ToString(); break;
                 case "allow_executor_observation": options.AllowExecutorObservation = ReadBool(property.Value, options.AllowExecutorObservation); break;
                 case "allow_command_tests": options.AllowCommandTests = ReadBool(property.Value, options.AllowCommandTests); break;
                 case "allow_ai_tests": options.AllowAiTests = ReadBool(property.Value, options.AllowAiTests); break;

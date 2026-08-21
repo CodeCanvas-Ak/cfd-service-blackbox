@@ -26,6 +26,11 @@ public static class BlackboxScenarioIds
 {
     public const string Foundation = "service.blackbox.foundation.v1";
     public const string ReadOnly = "service.blackbox.readonly.v1";
+    public const string ExecutorReadOnly = "service.blackbox.executor-readonly.v1";
+    public const string CommandE2E = "service.blackbox.command-e2e.v1";
+    public const string AiReadOnly = "service.blackbox.ai-readonly.v1";
+    public const string ConversationReadOnly = "service.blackbox.conversation-readonly.v1";
+    public const string BrowserReadOnly = "service.blackbox.browser-readonly.v1";
     public const string ReadOnlyCommandId = "revit.Copilot.Context.GetCurrentDocumentInfoCommand";
 }
 

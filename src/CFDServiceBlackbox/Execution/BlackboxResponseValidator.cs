@@ -90,8 +90,182 @@ public static class BlackboxResponseValidator
             "P1-03" => ValidateCommandSearch(response),
             "P1-04" => ValidateCommandSchema(response),
             "P1-05" => ValidateTemplate(response),
+            "P0-09" => ValidateExecutorStatus(response),
+            "P0-10" => ValidateCapabilitiesList(response),
+            "P0-11" => ValidateReadonlyCommandExecution(response),
+            "P0-12" => ValidateAiSse(response),
+            "P0-13-list" => ValidateConversation(response, requireMessages: false),
+            "P0-13-messages" => ValidateConversation(response, requireMessages: true),
+            "P0-14" => ValidateFloatingBrowserEntry(response),
             _ => Result(BlackboxRunState.ERROR, "CASE_NOT_REGISTERED", "未登记的黑盒用例。", [])
         };
+    }
+
+    private static BlackboxValidationResult ValidateExecutorStatus(BlackboxResponse response)
+    {
+        if (!TryParseObject(response.Body, out var root))
+            return InvalidJson("Executor 在线状态响应不是可解析 JSON。");
+
+        var software = GetString(root, "software");
+        var executors = FindArray(root, "executors");
+        var softwareVersion = GetString(root, "software_version");
+        var executorVersion = GetString(root, "executor_version");
+        var commandsVersion = GetPositiveNumber(root, "commands_version");
+        var executorOnline = executors is { } items && items.EnumerateArray().Any(item =>
+            item.ValueKind == JsonValueKind.Object && GetBool(item, "online") == true);
+        var assertions = new[]
+        {
+            A("http_200", response.StatusCode == 200),
+            A("ok_true", GetBool(root, "ok") == true),
+            A("software_revit", software?.Contains("revit", StringComparison.OrdinalIgnoreCase) == true),
+            A("executors_array_non_empty", executors is { } list && list.GetArrayLength() > 0),
+            A("executor_online", executorOnline),
+            A("software_version_present", !string.IsNullOrWhiteSpace(softwareVersion)),
+            A("executor_version_present", !string.IsNullOrWhiteSpace(executorVersion)),
+            A("commands_version_positive", commandsVersion)
+        };
+        if (response.StatusCode == 200 && GetBool(root, "ok") == true &&
+            string.IsNullOrWhiteSpace(software) && executors is { } emptyExecutors &&
+            emptyExecutors.GetArrayLength() == 0 && string.IsNullOrWhiteSpace(softwareVersion) &&
+            string.IsNullOrWhiteSpace(executorVersion) && !commandsVersion)
+        {
+            return Result(
+                BlackboxRunState.FAILED,
+                "EXECUTOR_METADATA_MISSING",
+                "目标服务返回 Executor 状态，但未提供软件、在线 Executor 或版本元数据。",
+                assertions);
+        }
+        return Contract(
+            response.StatusCode == 200 &&
+            GetBool(root, "ok") == true &&
+            software?.Contains("revit", StringComparison.OrdinalIgnoreCase) == true &&
+            executors is { } executorList && executorList.GetArrayLength() > 0 &&
+            executorOnline &&
+            !string.IsNullOrWhiteSpace(softwareVersion) &&
+            !string.IsNullOrWhiteSpace(executorVersion) &&
+            commandsVersion,
+            "P0-09",
+            "Executor 在线状态返回 Revit、在线 Executor、版本和 Command 版本信息。",
+            assertions);
+    }
+
+    private static BlackboxValidationResult ValidateCapabilitiesList(BlackboxResponse response)
+    {
+        if (!TryParseObject(response.Body, out var root))
+            return InvalidJson("Command Registry 响应不是可解析 JSON。");
+
+        var commands = FindArray(root, "commands");
+        var total = GetPositiveNumber(root, "total");
+        var online = commands is { } items && items.EnumerateArray().Any(item =>
+            item.ValueKind == JsonValueKind.Object && GetBool(item, "online") == true);
+        var assertions = new[]
+        {
+            A("http_200", response.StatusCode == 200),
+            A("ok_true", GetBool(root, "ok") == true),
+            A("total_positive", total),
+            A("commands_array", commands is not null),
+            A("online_command_present", online)
+        };
+        if (response.StatusCode == 200 && GetBool(root, "ok") == true && commands is { } emptyCommands &&
+            emptyCommands.GetArrayLength() == 0 && !total)
+        {
+            return Result(
+                BlackboxRunState.FAILED,
+                "COMMAND_REGISTRY_EMPTY",
+                "目标服务返回了空的正式 Command Registry；请确认 Executor 已注册并完成 Registry 加载。",
+                assertions);
+        }
+        return Contract(
+            response.StatusCode == 200 && GetBool(root, "ok") == true && total &&
+            commands is { } commandList && commandList.GetArrayLength() > 0 && online,
+            "P0-10",
+            "Command Registry 返回非空数组且至少存在一个在线 Command；未保存完整 descriptor。",
+            assertions);
+    }
+
+    private static BlackboxValidationResult ValidateReadonlyCommandExecution(BlackboxResponse response)
+    {
+        if (!TryParseObject(response.Body, out var root))
+            return InvalidJson("只读 Command 执行响应不是可解析 JSON。");
+
+        if (response.StatusCode == 404)
+        {
+            return Result(
+                BlackboxRunState.FAILED,
+                "COMMAND_EXECUTION_ENDPOINT_MISSING",
+                "目标服务未提供固定的 /api/commands/execute 只读执行入口；未尝试替换为其他 Command 或 Agent endpoint。",
+                [A("http_200", false), A("endpoint_available", false)]);
+        }
+
+        var ok = GetBool(root, "ok") == true;
+        var requestId = GetString(root, "request_id");
+        var wait = GetBool(root, "wait") == true;
+        var result = FindObject(root, "result");
+        var status = result is { } resultObject ? GetString(resultObject, "status") : null;
+        var document = result is { } resultData ? FindObject(resultData, "document") : null;
+        var documentPresent = document is { } doc && doc.EnumerateObject().Any();
+        var revitVersion = result is { } resultInfo && !string.IsNullOrWhiteSpace(GetString(resultInfo, "revit_version"));
+        var activeView = result is { } resultView &&
+            (!string.IsNullOrWhiteSpace(GetString(resultView, "active_view")) || FindObject(resultView, "active_view") is not null);
+        var assertions = new[]
+        {
+            A("http_200", response.StatusCode == 200),
+            A("ok_true", ok),
+            A("request_id_present", !string.IsNullOrWhiteSpace(requestId)),
+            A("wait_true", wait),
+            A("result_completed", string.Equals(status, "completed", StringComparison.OrdinalIgnoreCase)),
+            A("document_present", documentPresent),
+            A("revit_version_present", revitVersion),
+            A("active_view_present", activeView)
+        };
+        return Contract(
+            response.StatusCode == 200 && ok && !string.IsNullOrWhiteSpace(requestId) && wait &&
+            string.Equals(status, "completed", StringComparison.OrdinalIgnoreCase) && documentPresent &&
+            revitVersion && activeView,
+            "P0-11",
+            "固定只读 Command 返回 completed、文档、Revit 版本和活动视图摘要。",
+            assertions);
+    }
+
+    private static BlackboxValidationResult ValidateAiSse(BlackboxResponse response)
+    {
+        var contentType = response.ContentType?.StartsWith("text/event-stream", StringComparison.OrdinalIgnoreCase) == true;
+        var textEvent = response.Body.Contains("text", StringComparison.OrdinalIgnoreCase);
+        var doneEvent = response.Body.Contains("done", StringComparison.OrdinalIgnoreCase);
+        return Contract(
+            response.StatusCode == 200 && contentType && textEvent && doneEvent,
+            "P0-12",
+            "AI SSE 返回 text 事件和 done terminal 事件；不保存 Prompt 或回复正文。",
+            [A("http_200", response.StatusCode == 200), A("content_type_sse", contentType),
+             A("text_event_present", textEvent), A("done_event_present", doneEvent)]);
+    }
+
+    private static BlackboxValidationResult ValidateConversation(BlackboxResponse response, bool requireMessages)
+    {
+        var json = response.Body.TrimStart();
+        var jsonShape = json.StartsWith("{", StringComparison.Ordinal) || json.StartsWith("[", StringComparison.Ordinal);
+        var hasMessages = response.Body.Contains("user", StringComparison.OrdinalIgnoreCase) &&
+            response.Body.Contains("assistant", StringComparison.OrdinalIgnoreCase);
+        var valid = response.StatusCode == 200 && jsonShape && (!requireMessages || hasMessages);
+        return Contract(
+            valid,
+            requireMessages ? "P0-13-messages" : "P0-13-list",
+            requireMessages
+                ? "固定测试会话消息查询返回可解析摘要并包含 user/assistant 消息。"
+                : "固定测试会话列表返回可解析 JSON 摘要。",
+            [A("http_200", response.StatusCode == 200), A("json_shape", jsonShape),
+             A("messages_present", !requireMessages || hasMessages)]);
+    }
+
+    private static BlackboxValidationResult ValidateFloatingBrowserEntry(BlackboxResponse response)
+    {
+        var html = IsHtml(response.ContentType);
+        var nonEmpty = response.ResponseBytes > 0 && !string.IsNullOrWhiteSpace(response.Body);
+        return Contract(
+            response.StatusCode == 200 && html && nonEmpty,
+            "P0-14",
+            "Floating 浏览器入口返回非空 HTML；真实交互由独立 Playwright 检查记录。",
+            [A("http_200", response.StatusCode == 200), A("content_type_html", html), A("body_non_empty", nonEmpty)]);
     }
 
     private static BlackboxValidationResult ValidateSystemSoftware(BlackboxResponse response)
@@ -102,14 +276,29 @@ public static class BlackboxResponseValidator
         var software = GetString(result, "software") ?? GetString(root, "software");
         var version = GetString(result, "version") ?? GetString(result, "software_version") ?? GetString(result, "executor_version");
         var commandsVersion = GetPositiveNumber(result, "commands_version") || GetPositiveNumber(root, "commands_version");
-        return Contract(response.StatusCode == 200 && LooksLikeTrue(response.Body, "ok") &&
-            string.Equals(endpoint, "system/software", StringComparison.OrdinalIgnoreCase) &&
-            !string.IsNullOrWhiteSpace(software) && !string.IsNullOrWhiteSpace(version) && commandsVersion,
-            "P1-01", "system/software 返回软件、版本和 Command 版本信息。",
-            [A("http_200", response.StatusCode == 200), A("ok_true", LooksLikeTrue(response.Body, "ok")),
-             A("endpoint_expected", string.Equals(endpoint, "system/software", StringComparison.OrdinalIgnoreCase)),
-             A("software_present", !string.IsNullOrWhiteSpace(software)), A("version_present", !string.IsNullOrWhiteSpace(version)),
-             A("commands_version_positive", commandsVersion)]);
+        var assertions = new[]
+        {
+            A("http_200", response.StatusCode == 200),
+            A("ok_true", LooksLikeTrue(response.Body, "ok")),
+            A("endpoint_expected", string.Equals(endpoint, "system/software", StringComparison.OrdinalIgnoreCase)),
+            A("software_present", !string.IsNullOrWhiteSpace(software)),
+            A("version_present", !string.IsNullOrWhiteSpace(version)),
+            A("commands_version_positive", commandsVersion)
+        };
+        var envelopeValid = response.StatusCode == 200 && LooksLikeTrue(response.Body, "ok") &&
+            string.Equals(endpoint, "system/software", StringComparison.OrdinalIgnoreCase);
+        if (envelopeValid && string.IsNullOrWhiteSpace(software) && string.IsNullOrWhiteSpace(version) && !commandsVersion)
+        {
+            return Result(
+                BlackboxRunState.FAILED,
+                "EXECUTOR_METADATA_MISSING",
+                "目标服务返回 system/software，但未提供 Executor 软件标识、版本或 commands_version；请先确认专用 Revit/Executor 已在线注册，并核对正式响应字段。",
+                assertions);
+        }
+
+        return Contract(
+            envelopeValid && !string.IsNullOrWhiteSpace(software) && !string.IsNullOrWhiteSpace(version) && commandsVersion,
+            "P1-01", "system/software 返回软件、版本和 Command 版本信息。", assertions);
     }
 
     private static BlackboxValidationResult ValidateCommandList(BlackboxResponse response) =>
@@ -125,9 +314,25 @@ public static class BlackboxResponseValidator
         var commands = FindArray(result, "commands") ?? FindArray(result, "results");
         var total = GetNonNegativeNumber(result, "total") || GetNonNegativeNumber(root, "total");
         var valid = response.StatusCode == 200 && LooksLikeTrue(response.Body, "ok") && commands is not null && total && (!requireNonEmpty || commands.Value.GetArrayLength() > 0);
-        return Contract(valid, code, message,
-            [A("http_200", response.StatusCode == 200), A("ok_true", LooksLikeTrue(response.Body, "ok")),
-             A("results_array", commands is not null), A("total_non_negative", total), A("results_non_empty", !requireNonEmpty || commands?.GetArrayLength() > 0)]);
+        var assertions = new[]
+        {
+            A("http_200", response.StatusCode == 200),
+            A("ok_true", LooksLikeTrue(response.Body, "ok")),
+            A("results_array", commands is not null),
+            A("total_non_negative", total),
+            A("results_non_empty", !requireNonEmpty || commands?.GetArrayLength() > 0)
+        };
+        var envelopeAndShapeValid = response.StatusCode == 200 && LooksLikeTrue(response.Body, "ok") && commands is not null && total;
+        if (requireNonEmpty && envelopeAndShapeValid && commands is { } commandArray && commandArray.GetArrayLength() == 0)
+        {
+            return Result(
+                BlackboxRunState.FAILED,
+                "COMMAND_REGISTRY_EMPTY",
+                "目标服务返回了空的 Command Registry；请确认专用 Executor 已在线注册且 Command Registry 已完成加载。",
+                assertions);
+        }
+
+        return Contract(valid, code, message, assertions);
     }
 
     private static BlackboxValidationResult ValidateCommandSchema(BlackboxResponse response)

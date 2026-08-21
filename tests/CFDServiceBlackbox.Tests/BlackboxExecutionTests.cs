@@ -184,6 +184,36 @@ public sealed class BlackboxExecutionTests
     }
 
     [Fact]
+    public async Task Executor_readonly_runs_fixed_status_and_registry_cases()
+    {
+        var root = NewTempRoot();
+        try
+        {
+            var options = EnabledOptions();
+            options.AllowExecutorObservation = true;
+            options.AllowCommandTests = true;
+            var transport = new FakeBlackboxTransport(ExecutorReadOnlyResponseFor);
+            var store = new BlackboxEvidenceStore(root);
+            await store.InitializeAsync();
+            var executor = new BlackboxScenarioExecutor(options, store, transport);
+            var run = NewRun(BlackboxScenarioIds.ExecutorReadOnly);
+
+            var outcome = await executor.ExecuteAsync(run);
+
+            Assert.Equal(BlackboxRunState.PASSED, outcome.State);
+            Assert.Equal(2, run.Steps.Count);
+            Assert.Equal("/api/status/device-for-test", transport.Requests[0].Path);
+            Assert.Equal("/api/capabilities/list", transport.Requests[1].Path);
+            Assert.False(transport.Requests[0].IncludeDeviceIdentity);
+            Assert.True(transport.Requests[1].IncludeDeviceIdentity);
+        }
+        finally
+        {
+            TryDelete(root);
+        }
+    }
+
+    [Fact]
     public async Task Run_manager_commits_terminal_result_and_exposes_public_evidence_paths()
     {
         var root = NewTempRoot();
@@ -243,6 +273,14 @@ public sealed class BlackboxExecutionTests
             "/api/agent/action" when request.JsonBody?.Contains("command/schema", StringComparison.Ordinal) == true =>
                 TestResponses.Json(200, $"{{\"ok\":true,\"endpoint\":\"command/schema\",\"result\":{{\"schema\":{{\"type\":\"object\"}},\"command_id\":\"{BlackboxScenarioIds.ReadOnlyCommandId}\"}}}}"),
             "/revit-command-template.zip" => TestResponses.Installer(bytes: 4096),
+            _ => TestResponses.Json(500, """{"error":"unexpected"}""")
+        };
+
+    private static BlackboxResponse ExecutorReadOnlyResponseFor(BlackboxRequest request) =>
+        request.Path switch
+        {
+            "/api/status/device-for-test" => TestResponses.Json(200, """{"ok":true,"software":"Revit","executors":[{"online":true}],"software_version":"2026","executor_version":"1.0.13","commands_version":3}"""),
+            "/api/capabilities/list" => TestResponses.Json(200, """{"ok":true,"total":1,"commands":[{"id":"read-only","online":true}]}"""),
             _ => TestResponses.Json(500, """{"error":"unexpected"}""")
         };
 

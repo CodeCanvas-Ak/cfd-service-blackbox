@@ -93,6 +93,11 @@ public sealed class BlackboxScenarioExecutor
         {
             var id when id == BlackboxScenarioIds.Foundation => BlackboxCaseCatalog.FoundationCases,
             var id when id == BlackboxScenarioIds.ReadOnly => BlackboxCaseCatalog.ReadOnlyCases,
+            var id when id == BlackboxScenarioIds.ExecutorReadOnly => BlackboxCaseCatalog.ExecutorReadOnlyCases,
+            var id when id == BlackboxScenarioIds.CommandE2E => BlackboxCaseCatalog.CommandE2ECases,
+            var id when id == BlackboxScenarioIds.AiReadOnly => BlackboxCaseCatalog.AiCases,
+            var id when id == BlackboxScenarioIds.ConversationReadOnly => BlackboxCaseCatalog.ConversationCases,
+            var id when id == BlackboxScenarioIds.BrowserReadOnly => BlackboxCaseCatalog.BrowserCases,
             _ => null
         };
 
@@ -172,7 +177,19 @@ public sealed class BlackboxScenarioExecutor
         IReadOnlyList<BlackboxValidationResult> outcomes,
         string scenarioId)
     {
-        var prefix = string.Equals(scenarioId, BlackboxScenarioIds.ReadOnly, StringComparison.OrdinalIgnoreCase) ? "P1" : "Foundation";
+        var prefix = string.Equals(scenarioId, BlackboxScenarioIds.ReadOnly, StringComparison.OrdinalIgnoreCase)
+            ? "P1"
+            : string.Equals(scenarioId, BlackboxScenarioIds.ExecutorReadOnly, StringComparison.OrdinalIgnoreCase)
+                ? "P0 Executor"
+                : string.Equals(scenarioId, BlackboxScenarioIds.CommandE2E, StringComparison.OrdinalIgnoreCase)
+                ? "P0 Command"
+                : string.Equals(scenarioId, BlackboxScenarioIds.AiReadOnly, StringComparison.OrdinalIgnoreCase)
+                    ? "P0 AI"
+                    : string.Equals(scenarioId, BlackboxScenarioIds.ConversationReadOnly, StringComparison.OrdinalIgnoreCase)
+                        ? "P0 Conversation"
+                        : string.Equals(scenarioId, BlackboxScenarioIds.BrowserReadOnly, StringComparison.OrdinalIgnoreCase)
+                            ? "P0 Browser"
+                : "Foundation";
         if (outcomes.Any(item => item.State == BlackboxRunState.ERROR))
             return (BlackboxRunState.ERROR, $"{prefix.ToUpperInvariant()}_RUNNER_ERROR", "黑盒执行器自身发生错误。");
         if (outcomes.Any(item => item.State == BlackboxRunState.INCONCLUSIVE))
@@ -183,6 +200,16 @@ public sealed class BlackboxScenarioExecutor
             return (BlackboxRunState.BLOCKED, $"{prefix.ToUpperInvariant()}_BLOCKED", $"至少一个 {prefix} 用例被安全门阻断。");
         return string.Equals(scenarioId, BlackboxScenarioIds.ReadOnly, StringComparison.OrdinalIgnoreCase)
             ? (BlackboxRunState.PASSED, "P1_READONLY_ALL_PASSED", "P1-01～P1-05 全部满足当前只读黑盒契约。")
+            : string.Equals(scenarioId, BlackboxScenarioIds.ExecutorReadOnly, StringComparison.OrdinalIgnoreCase)
+                ? (BlackboxRunState.PASSED, "P0_EXECUTOR_READONLY_ALL_PASSED", "P0-09～P0-10 全部满足 Executor 与 Command Registry 只读前置契约。")
+            : string.Equals(scenarioId, BlackboxScenarioIds.CommandE2E, StringComparison.OrdinalIgnoreCase)
+                ? (BlackboxRunState.PASSED, "P0_COMMAND_E2E_PASSED", "P0-09～P0-11 前置和固定只读 Command 均满足契约。")
+            : string.Equals(scenarioId, BlackboxScenarioIds.AiReadOnly, StringComparison.OrdinalIgnoreCase)
+                ? (BlackboxRunState.PASSED, "P0_AI_READONLY_PASSED", "P0-12 AI SSE 链路满足固定事件契约。")
+            : string.Equals(scenarioId, BlackboxScenarioIds.ConversationReadOnly, StringComparison.OrdinalIgnoreCase)
+                ? (BlackboxRunState.PASSED, "P0_CONVERSATION_READONLY_PASSED", "P0-13 固定测试会话查询满足只读契约。")
+            : string.Equals(scenarioId, BlackboxScenarioIds.BrowserReadOnly, StringComparison.OrdinalIgnoreCase)
+                ? (BlackboxRunState.PASSED, "P0_BROWSER_READONLY_PASSED", "P0-14 Floating 入口响应满足页面契约。")
             : (BlackboxRunState.PASSED, "FOUNDATION_ALL_PASSED", "P0-01～P0-08 全部满足当前黑盒契约。");
     }
 }
