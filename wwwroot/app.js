@@ -79,6 +79,11 @@ const byId = (id) => document.getElementById(id);
 const text = (value, fallback = "—") => value === null || value === undefined || value === "" ? fallback : String(value);
 let lastResultFingerprint = null;
 let scenarioCatalog = new Map();
+let latestRunsByScenario = new Map();
+let historySnapshot = [];
+let currentStatus = null;
+let activePollTimer = null;
+const terminalStates = new Set(["PASSED", "FAILED", "BLOCKED", "INCONCLUSIVE", "ERROR", "CANCELLED"]);
 
 async function getJson(url) {
   const response = await fetch(url, { headers: { Accept: "application/json" }, cache: "no-store" });
@@ -116,6 +121,7 @@ function setRefreshFeedback(message, tone = "neutral") {
 }
 
 function renderStatus(status) {
+  currentStatus = status;
   const ready = status.state === "READY" && status.service === "online";
   const pill = byId("service-pill");
   pill.className = `pill ${ready ? "ok" : "error"}`;
@@ -126,6 +132,7 @@ function renderStatus(status) {
   setText("target-access", status.target_access_enabled ? "已就绪" : "未就绪");
   setText("target-config", status.target_service_configured ? "测试环境连接正常" : "测试环境尚未配置");
   setText("active-run", status.active_run_id ? "检查中" : "无");
+  setText("active-run-note", status.active_run_id ? `run_id ${status.active_run_id}` : "当前没有活动检查");
 
   const banner = byId("gate-banner");
   const title = banner.querySelector(".gate-title");
@@ -195,6 +202,27 @@ function renderScenarios(scenarios) {
       card.append(cases);
     }
 
+    const latest = latestRunsByScenario.get(scenario.id);
+    const latestMeta = document.createElement("p");
+    latestMeta.className = "scenario-latest-meta";
+    latestMeta.textContent = latest
+      ? `最近运行：${stateLabels[text(latest.state, "UNKNOWN").toUpperCase()] ?? "状态未知"} · ${formatDate(latest.started_at_utc)}`
+      : "尚未有运行记录";
+    card.append(latestMeta);
+
+    const actionRow = document.createElement("div");
+    actionRow.className = "scenario-action-row";
+    const runButton = document.createElement("button");
+    runButton.type = "button";
+    runButton.className = "scenario-run-button";
+    runButton.textContent = scenario.enabled ? "运行此场景" : "当前不可运行";
+    runButton.disabled = !scenario.enabled || Boolean(currentStatus?.active_run_id);
+    if (currentStatus?.active_run_id && scenario.enabled) runButton.title = `已有活动运行：${currentStatus.active_run_id}`;
+    if (!scenario.enabled) runButton.title = blockedReasonLabels[scenario.blocked_reason] ?? "当前场景被安全门阻断。";
+    if (scenario.enabled) runButton.addEventListener("click", () => startScenario(scenario.id, runButton));
+    actionRow.append(runButton);
+    card.append(actionRow);
+
     if (!scenario.enabled) {
       const reason = document.createElement("p");
       reason.className = "scenario-reason";
@@ -248,10 +276,11 @@ function createAssertionItem(assertion) {
 function createStepItem(step) {
   const assertions = Array.isArray(step.assertions) ? step.assertions : [];
   const passedAssertions = assertions.filter((item) => item.passed).length;
-  const passed = step.state === "PASSED";
+  const normalizedState = text(step.state, "UNKNOWN").toUpperCase();
+  const passed = normalizedState === "PASSED";
   const details = document.createElement("details");
-  details.className = `step-item ${passed ? "passed" : "failed"}`;
-  details.open = !passed;
+  details.className = `step-item state-${normalizedState.toLowerCase()}`;
+  details.open = !passed && normalizedState !== "BLOCKED";
 
   const summary = document.createElement("summary");
   const identity = document.createElement("div");
@@ -299,6 +328,7 @@ function renderLatestRun(runs) {
     empty.textContent = "暂无结果";
     byId("step-results").replaceChildren(empty);
     byId("latest-run-json").href = "/api/runs";
+    byId("latest-run-json").onclick = null;
     return;
   }
 
@@ -306,30 +336,49 @@ function renderLatestRun(runs) {
   const scenario = scenarioCatalog.get(run.scenario_id);
   const scenarioTitle = text(scenario?.title, text(run.scenario_id, "未命名场景"));
   const steps = Array.isArray(run.steps) ? run.steps : [];
-  const passedCount = steps.filter((step) => step.state === "PASSED").length;
-  const attentionCount = Math.max(0, steps.length - passedCount);
-  panel.className = `result-panel state-${text(run.state, "UNKNOWN").toLowerCase()}`;
-  setText("latest-run-title", `${scenarioTitle} · ${run.state === "PASSED" ? "全部检查通过" : `${attentionCount} 项需要关注`}`);
+  const counts = steps.reduce((result, step) => {
+    const state = text(step.state, "UNKNOWN").toUpperCase();
+    result[state] = (result[state] ?? 0) + 1;
+    return result;
+  }, {});
+  const passedCount = counts.PASSED ?? 0;
+  const failedCount = counts.FAILED ?? 0;
+  const blockedCount = counts.BLOCKED ?? 0;
+  const inconclusiveCount = counts.INCONCLUSIVE ?? 0;
+  const errorCount = counts.ERROR ?? 0;
+  const nonPassedCount = steps.length - passedCount;
+  const runState = text(run.state, "UNKNOWN").toUpperCase();
+  const stateSummary = [
+    failedCount ? `${failedCount} 项失败` : "",
+    blockedCount ? `${blockedCount} 项被阻断` : "",
+    inconclusiveCount ? `${inconclusiveCount} 项待确认` : "",
+    errorCount ? `${errorCount} 项执行异常` : ""
+  ].filter(Boolean).join("、");
+  panel.className = `result-panel state-${runState.toLowerCase()}`;
+  setText("latest-run-title", `${scenarioTitle} · ${runState === "PASSED" ? "全部检查通过" : stateSummary || `${nonPassedCount} 项未形成通过结论`}`);
   setText("latest-run-id", `检查编号 ${text(run.run_id)}`);
   setText(
     "latest-run-message",
-    run.state === "PASSED"
+    runState === "PASSED"
       ? `已完成 ${steps.length} 项检查，所有结果均符合预期。`
-      : `已完成 ${steps.length} 项检查，其中 ${passedCount} 项通过。展开标红项目可查看具体原因。`
+      : `已完成 ${steps.length} 项检查，其中 ${passedCount} 项通过${stateSummary ? `；${stateSummary}` : ""}。展开对应状态项目查看原因。`
   );
   setText("latest-passed-count", `${passedCount}/${steps.length}`);
-  setText("latest-failed-count", attentionCount);
+  setText("latest-failed-count", nonPassedCount);
   setText("latest-target-accessed", run.target_accessed ? "已连接" : "未连接");
   setText("latest-duration", formatDuration(run.duration_ms));
   setText("overview-latest", `${passedCount}/${steps.length}`);
-  setText("overview-latest-note", run.state === "PASSED" ? "全部通过" : `${attentionCount} 项需要关注`);
+  setText("overview-latest-note", runState === "PASSED" ? "全部通过" : stateSummary || `${nonPassedCount} 项未通过`);
   badgeContainer.replaceChildren(badge(run.state));
   byId("step-results").replaceChildren(...steps.map(createStepItem));
-  byId("latest-run-json").href = `/api/runs/${encodeURIComponent(run.run_id)}`;
+  const latestLink = byId("latest-run-json");
+  latestLink.href = `/api/runs/${encodeURIComponent(run.run_id)}`;
+  latestLink.onclick = (event) => { event.preventDefault(); openRunDetails(run); };
 }
 
 function renderScenarioLatestResults(runs) {
   const container = byId("scenario-latest-results");
+  if (!container) return;
   const scenarios = [...scenarioCatalog.values()];
   if (scenarios.length === 0) {
     container.replaceChildren();
@@ -382,20 +431,25 @@ function renderScenarioLatestResults(runs) {
 
 function renderRuns(history) {
   const runs = sortedRuns(history);
+  historySnapshot = runs;
+  latestRunsByScenario = new Map();
+  for (const run of runs) if (!latestRunsByScenario.has(run.scenario_id)) latestRunsByScenario.set(run.scenario_id, run);
   const warnings = Array.isArray(history?.warnings) ? history.warnings : [];
   renderLatestRun(runs);
   const body = byId("run-list");
+  const filteredRuns = applyHistoryFilters(runs);
+  setText("history-count", `${filteredRuns.length}/${runs.length} 条运行记录`);
 
-  if (runs.length === 0) {
+  if (filteredRuns.length === 0) {
     const row = document.createElement("tr");
     const cell = document.createElement("td");
     cell.colSpan = 6;
     cell.className = "empty-cell";
-    cell.textContent = "暂无检查历史。";
+    cell.textContent = runs.length === 0 ? "暂无检查历史。" : "当前筛选条件下没有运行记录。";
     row.append(cell);
     body.replaceChildren(row);
   } else {
-    body.replaceChildren(...runs.map((run) => {
+    body.replaceChildren(...filteredRuns.map((run) => {
       const steps = Array.isArray(run.steps) ? run.steps : [];
       const passedCount = steps.filter((step) => step.state === "PASSED").length;
       const row = document.createElement("tr");
@@ -407,9 +461,8 @@ function renderRuns(history) {
       const link = document.createElement("a");
       link.className = "run-link";
       link.href = `/api/runs/${encodeURIComponent(run.run_id)}`;
-      link.target = "_blank";
-      link.rel = "noreferrer";
       link.textContent = text(run.run_id);
+      link.addEventListener("click", (event) => { event.preventDefault(); openRunDetails(run); });
       idCell.append(link);
       const scoreCell = document.createElement("td");
       scoreCell.textContent = steps.length ? `${passedCount}/${steps.length}` : "—";
@@ -426,6 +479,151 @@ function renderRuns(history) {
   warning.hidden = warnings.length === 0;
   warning.textContent = warnings.length ? `有 ${warnings.length} 条历史记录需要检查数据完整性。` : "";
   return runs;
+}
+
+function applyHistoryFilters(runs) {
+  const scenario = byId("history-scenario-filter")?.value ?? "ALL";
+  const state = byId("history-state-filter")?.value ?? "ALL";
+  const search = (byId("history-run-search")?.value ?? "").trim().toLowerCase();
+  return runs.filter((run) => {
+    if (scenario !== "ALL" && run.scenario_id !== scenario) return false;
+    if (state !== "ALL" && text(run.state, "UNKNOWN").toUpperCase() !== state) return false;
+    return !search || text(run.run_id, "").toLowerCase().includes(search);
+  });
+}
+
+function populateHistoryScenarioFilter() {
+  const select = byId("history-scenario-filter");
+  if (!select) return;
+  const selected = select.value || "ALL";
+  const options = [new Option("全部场景", "ALL")];
+  for (const scenario of scenarioCatalog.values()) options.push(new Option(text(scenario.title, scenario.id), scenario.id));
+  select.replaceChildren(...options);
+  select.value = [...options].some((option) => option.value === selected) ? selected : "ALL";
+}
+
+function refreshHistoryTable() {
+  renderRuns({ runs: historySnapshot });
+}
+
+function detailSummaryItem(label, value, extraClass = "") {
+  const item = document.createElement("div");
+  item.className = `detail-summary-item ${extraClass}`;
+  const name = document.createElement("span");
+  name.textContent = label;
+  const content = document.createElement("strong");
+  content.textContent = text(value);
+  item.append(name, content);
+  return item;
+}
+
+function openRunDetails(run) {
+  const dialog = byId("run-detail-dialog");
+  if (!dialog) return;
+  const state = text(run.state, "UNKNOWN").toUpperCase();
+  const steps = Array.isArray(run.steps) ? run.steps : [];
+  setText("run-detail-title", stateLabels[state] ? `${stateLabels[state]} · 运行详情` : "运行详情");
+  setText("run-detail-id", `run_id ${text(run.run_id)}`);
+  byId("run-detail-summary").replaceChildren(
+    detailSummaryItem("场景", scenarioCatalog.get(run.scenario_id)?.title ?? run.scenario_id),
+    detailSummaryItem("状态", stateLabels[state] ?? state, `state-${state.toLowerCase()}`),
+    detailSummaryItem("开始时间", formatDate(run.started_at_utc)),
+    detailSummaryItem("结束时间", formatDate(run.ended_at_utc)),
+    detailSummaryItem("目标访问", run.target_accessed ? "已访问" : "未访问")
+  );
+
+  const timeline = byId("run-detail-timeline");
+  timeline.replaceChildren();
+  const timelineItems = [
+    [run.started_at_utc, "运行已创建", "已进入串行执行队列"],
+    [run.ended_at_utc, stateLabels[state] ?? state, text(run.message, "当前运行已形成状态摘要")]
+  ].filter(([time]) => time);
+  timeline.append(...timelineItems.map(([time, title, message]) => {
+    const item = document.createElement("li");
+    item.innerHTML = `<span class="timeline-time"></span><div><strong></strong><p></p></div>`;
+    item.querySelector(".timeline-time").textContent = formatDate(time);
+    item.querySelector("strong").textContent = title;
+    item.querySelector("p").textContent = message;
+    return item;
+  }));
+
+  const stepContainer = byId("run-detail-steps");
+  stepContainer.replaceChildren(...(steps.length ? steps.map(createStepItem) : [Object.assign(document.createElement("p"), { className: "step-message", textContent: "暂无步骤摘要。" })]));
+  const evidence = byId("run-detail-evidence");
+  const evidenceStatus = run.final_commit_id ? "最终证据已提交" : "尚未形成最终证据提交";
+  evidence.replaceChildren(
+    detailSummaryItem("提交状态", evidenceStatus, run.final_commit_id ? "evidence-ok" : "evidence-pending"),
+    detailSummaryItem("提交编号", run.final_commit_id ?? "—", "monospace"),
+    detailSummaryItem("响应正文", "不在页面展示"),
+    detailSummaryItem("秘密字段", "已脱敏/不记录")
+  );
+  byId("run-detail-raw").href = `/api/runs/${encodeURIComponent(run.run_id)}`;
+  if (!dialog.open) dialog.showModal();
+}
+
+async function getRun(runId) {
+  return getJson(`/api/runs/${encodeURIComponent(runId)}`);
+}
+
+function stopRunPolling() {
+  if (activePollTimer) window.clearTimeout(activePollTimer);
+  activePollTimer = null;
+}
+
+function pollRun(runId, startedAt = Date.now()) {
+  stopRunPolling();
+  const poll = async () => {
+    try {
+      const run = await getRun(runId);
+      openRunDetails(run);
+      if (terminalStates.has(text(run.state, "UNKNOWN").toUpperCase())) {
+        await refresh();
+        return;
+      }
+      if (Date.now() - startedAt > 120000) {
+        setRefreshFeedback("运行仍在处理中 · 页面停止轮询，未创建新的运行", "warning");
+        return;
+      }
+      activePollTimer = window.setTimeout(poll, 800);
+    } catch (error) {
+      setRefreshFeedback("运行状态暂时无法读取 · 未创建新的运行", "warning");
+    }
+  };
+  activePollTimer = window.setTimeout(poll, 350);
+}
+
+async function startScenario(scenarioId, button) {
+  if (!scenarioCatalog.has(scenarioId) || currentStatus?.active_run_id) return;
+  let started = false;
+  button.disabled = true;
+  button.setAttribute("aria-busy", "true");
+  button.textContent = "正在创建运行…";
+  setRefreshFeedback("正在提交固定场景，未发送自定义请求…", "neutral");
+  try {
+    const response = await fetch("/api/runs", {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify({ scenario_id: scenarioId })
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const message = response.status === 409 ? "已有活动运行，请等待它形成终态。" : text(payload.message, `创建运行失败（HTTP ${response.status}）。`);
+      throw new Error(message);
+    }
+    const run = payload.run ?? payload;
+    started = true;
+    currentStatus = { ...(currentStatus ?? {}), active_run_id: run.run_id };
+    renderScenarios([...scenarioCatalog.values()]);
+    openRunDetails(run);
+    setRefreshFeedback("运行已排队 · 正在读取同一 run 的状态…", "success");
+    pollRun(run.run_id);
+  } catch (error) {
+    setRefreshFeedback(error instanceof Error ? error.message : "创建运行失败。", "error");
+  } finally {
+    button.removeAttribute("aria-busy");
+    button.textContent = "运行此场景";
+    if (!started && !currentStatus?.active_run_id) button.disabled = false;
+  }
 }
 
 function renderFailure(error) {
@@ -454,7 +652,8 @@ async function refresh() {
     renderStatus(status);
     renderScenarios(scenarios);
     const runs = renderRuns(history);
-    renderScenarioLatestResults(runs);
+    populateHistoryScenarioFilter();
+    renderScenarios(scenarios);
     const time = new Date().toLocaleTimeString("zh-CN", { hour12: false });
     byId("last-updated").textContent = `更新时间 ${time}`;
     const latest = runs[0];
@@ -482,5 +681,21 @@ async function refresh() {
   }
 }
 
+function setupHistoryFilters() {
+  for (const id of ["history-scenario-filter", "history-state-filter", "history-run-search"]) {
+    byId(id)?.addEventListener("input", refreshHistoryTable);
+    byId(id)?.addEventListener("change", refreshHistoryTable);
+  }
+  byId("clear-history-filters")?.addEventListener("click", () => {
+    byId("history-scenario-filter").value = "ALL";
+    byId("history-state-filter").value = "ALL";
+    byId("history-run-search").value = "";
+    refreshHistoryTable();
+  });
+  for (const id of ["close-run-detail", "close-run-detail-bottom"]) byId(id)?.addEventListener("click", () => byId("run-detail-dialog")?.close());
+  byId("run-detail-dialog")?.addEventListener("close", stopRunPolling);
+}
+
+setupHistoryFilters();
 byId("refresh-button").addEventListener("click", refresh);
 refresh();
