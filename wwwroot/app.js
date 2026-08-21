@@ -24,7 +24,12 @@ const stepTitles = {
   "P0-05": "Agent 运行状态",
   "P0-06": "系统连通性",
   "P0-07": "未知操作安全处理",
-  "P0-08": "用户设置身份保护"
+  "P0-08": "用户设置身份保护",
+  "P1-01": "Executor 软件状态",
+  "P1-02": "Command 列表",
+  "P1-03": "Command 搜索",
+  "P1-04": "Command schema",
+  "P1-05": "Revit Command 模板"
 };
 
 const assertionLabels = {
@@ -49,12 +54,31 @@ const assertionLabels = {
   ok_false_or_absent: "未知操作未被误判为成功",
   unknown_endpoint_error: "正确识别未知操作",
   missing_device_error: "正确识别缺少设备身份",
-  sensitive_key_fields_empty: "敏感配置字段必须为空"
+  sensitive_key_fields_empty: "敏感配置字段必须为空",
+  content_type_zip_or_binary: "模板类型为 ZIP 或二进制",
+  commands_version_positive: "Command 版本号有效",
+  software_present: "软件标识存在",
+  version_present: "软件版本存在",
+  results_array: "返回结果数组",
+  total_non_negative: "结果总数有效",
+  results_non_empty: "至少返回一项结果",
+  schema_object: "schema 对象存在",
+  command_id_matches_fixed: "Command ID 符合登记值"
+};
+
+const blockedReasonLabels = {
+  EXECUTOR_OBSERVATION_NOT_ENABLED: "P1 代码已登记；当前未授权读取 Executor 软件状态。",
+  COMMAND_TESTS_NOT_ENABLED: "P1 代码已登记；当前未授权读取 Command Registry。",
+  BLACKBOX_NOT_ENABLED: "代码已登记，但黑盒总开关未开启。",
+  TARGET_URL_NOT_ALLOWED: "代码已登记，但目标地址未命中固定 allowlist。",
+  TEST_DEVICE_ID_NOT_CONFIGURED: "代码已登记，但尚未配置专用测试设备身份。",
+  TEST_DEVICE_ID_INVALID: "代码已登记，但专用测试设备身份格式不符合门禁。"
 };
 
 const byId = (id) => document.getElementById(id);
 const text = (value, fallback = "—") => value === null || value === undefined || value === "" ? fallback : String(value);
 let lastResultFingerprint = null;
+let scenarioCatalog = new Map();
 
 async function getJson(url) {
   const response = await fetch(url, { headers: { Accept: "application/json" }, cache: "no-store" });
@@ -72,6 +96,17 @@ function badge(state) {
   element.className = `state-badge state-${value.toLowerCase()}`;
   element.textContent = stateLabels[value] ?? "状态未知";
   return element;
+}
+
+function scenarioBadge(scenario) {
+  if (scenario.enabled) return badge("READY");
+  if (scenario.id === "service.blackbox.readonly.v1") {
+    const element = document.createElement("span");
+    element.className = "state-badge state-pending";
+    element.textContent = "已实现 · 待授权";
+    return element;
+  }
+  return badge("BLOCKED");
 }
 
 function setRefreshFeedback(message, tone = "neutral") {
@@ -94,10 +129,14 @@ function renderStatus(status) {
 
   const banner = byId("gate-banner");
   const title = banner.querySelector(".gate-title");
-  if (status.target_access_enabled) {
+  if (status.target_access_enabled && status.readonly_access_enabled) {
     banner.className = "gate-banner safe";
     title.textContent = "测试环境已就绪";
     setText("gate-message", status.active_run_id ? "当前有一项检查正在进行。" : "可以查看最近结果和历史检查记录。");
+  } else if (status.target_access_enabled) {
+    banner.className = "gate-banner enabled";
+    title.textContent = "P1 已实现，现场检查暂未授权";
+    setText("gate-message", blockedReasonLabels[status.readonly_access_blocked_reason] ?? "P1 首批代码已登记并可做离线验证；当前现场权限未开启，不会访问目标服务。");
   } else {
     banner.className = "gate-banner enabled";
     title.textContent = "测试环境暂未就绪";
@@ -115,6 +154,8 @@ function renderScenarios(scenarios) {
     return;
   }
 
+  scenarioCatalog = new Map(scenarios.map((scenario) => [scenario.id, scenario]));
+
   container.replaceChildren(...scenarios.map((scenario) => {
     const card = document.createElement("article");
     card.className = "scenario-card";
@@ -122,17 +163,25 @@ function renderScenarios(scenarios) {
     top.className = "scenario-top";
     const titleGroup = document.createElement("div");
     const title = document.createElement("h3");
-    title.textContent = "基础服务检查";
+    title.textContent = text(scenario.title, "未命名检查场景");
     const summary = document.createElement("p");
     summary.className = "scenario-id";
-    summary.textContent = `共 ${Array.isArray(scenario.case_ids) ? scenario.case_ids.length : 0} 项`;
+    const caseCount = Array.isArray(scenario.case_ids) ? scenario.case_ids.length : 0;
+    summary.textContent = `${text(scenario.id)} · ${caseCount} 项 · ${text(scenario.risk, "未标注风险")}`;
     titleGroup.append(title, summary);
-    top.append(titleGroup, badge(scenario.enabled ? "READY" : "BLOCKED"));
+    top.append(titleGroup, scenarioBadge(scenario));
 
     const description = document.createElement("p");
     description.className = "scenario-description";
-    description.textContent = "检查产品页面、更新信息、服务状态、基础请求和身份保护。";
+    description.textContent = text(scenario.description, "当前没有提供场景说明。");
     card.append(top, description);
+
+    if (scenario.detail) {
+      const detail = document.createElement("p");
+      detail.className = "scenario-detail";
+      detail.textContent = scenario.detail;
+      card.append(detail);
+    }
 
     if (Array.isArray(scenario.case_ids)) {
       const cases = document.createElement("div");
@@ -149,7 +198,7 @@ function renderScenarios(scenarios) {
     if (!scenario.enabled) {
       const reason = document.createElement("p");
       reason.className = "scenario-reason";
-      reason.textContent = "测试环境就绪后即可进行检查。";
+      reason.textContent = blockedReasonLabels[scenario.blocked_reason] ?? "代码已登记；现场门禁满足后即可进行目标服务检查。";
       card.append(reason);
     }
     return card;
@@ -254,11 +303,13 @@ function renderLatestRun(runs) {
   }
 
   const run = runs[0];
+  const scenario = scenarioCatalog.get(run.scenario_id);
+  const scenarioTitle = text(scenario?.title, text(run.scenario_id, "未命名场景"));
   const steps = Array.isArray(run.steps) ? run.steps : [];
   const passedCount = steps.filter((step) => step.state === "PASSED").length;
   const attentionCount = Math.max(0, steps.length - passedCount);
   panel.className = `result-panel state-${text(run.state, "UNKNOWN").toLowerCase()}`;
-  setText("latest-run-title", run.state === "PASSED" ? "全部检查通过" : `${attentionCount} 项需要关注`);
+  setText("latest-run-title", `${scenarioTitle} · ${run.state === "PASSED" ? "全部检查通过" : `${attentionCount} 项需要关注`}`);
   setText("latest-run-id", `检查编号 ${text(run.run_id)}`);
   setText(
     "latest-run-message",
@@ -286,7 +337,7 @@ function renderRuns(history) {
   if (runs.length === 0) {
     const row = document.createElement("tr");
     const cell = document.createElement("td");
-    cell.colSpan = 5;
+    cell.colSpan = 6;
     cell.className = "empty-cell";
     cell.textContent = "暂无检查历史。";
     row.append(cell);
@@ -298,6 +349,8 @@ function renderRuns(history) {
       const row = document.createElement("tr");
       const stateCell = document.createElement("td");
       stateCell.append(badge(run.state));
+      const scenarioCell = document.createElement("td");
+      scenarioCell.textContent = text(scenarioCatalog.get(run.scenario_id)?.title, text(run.scenario_id, "未命名场景"));
       const idCell = document.createElement("td");
       const link = document.createElement("a");
       link.className = "run-link";
@@ -312,7 +365,7 @@ function renderRuns(history) {
       dateCell.textContent = formatDate(run.started_at_utc);
       const targetCell = document.createElement("td");
       targetCell.textContent = run.target_accessed ? "已连接" : "未连接";
-      row.append(stateCell, idCell, scoreCell, dateCell, targetCell);
+      row.append(stateCell, scenarioCell, idCell, scoreCell, dateCell, targetCell);
       return row;
     }));
   }
