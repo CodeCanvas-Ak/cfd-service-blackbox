@@ -2,7 +2,7 @@
 
 本文档规定 `cfd-service-blackbox` 的测试分层、标准质量门、变更验证范围和现场黑盒验收规则。场景、安全、API 与证据字段的权威契约见 [`BLACKBOX.md`](./BLACKBOX.md)；当前 PID、配置门禁、最近一次运行和现场阻塞只记录在 [`NEXT_SESSION_HANDOFF.md`](./NEXT_SESSION_HANDOFF.md)。
 
-本项目当前支持 `service.blackbox.foundation.v1` 的 P0-01～P0-08，以及独立只读场景 `service.blackbox.readonly.v1` 的 P1-01～P1-05。原始清单中的 Skills/Plugins 查询仍未登记。测试结论必须写清楚“本次检查能证明什么、不能证明什么”，不得把本地测试、默认阻断、页面可见或历史运行外推为当前目标服务业务 PASS。
+本项目当前登记 Foundation `service.blackbox.foundation.v1`（P0-01～P0-08）、Executor/Registry 前置 `service.blackbox.executor-readonly.v1`（P0-09～P0-10）、固定只读 Command `service.blackbox.command-e2e.v1`（P0-09～P0-11）、AI `service.blackbox.ai-readonly.v1`（P0-12）、会话 `service.blackbox.conversation-readonly.v1`（P0-13）、浏览器入口 `service.blackbox.browser-readonly.v1`（P0-14）和 Agent Bridge 只读 `service.blackbox.readonly.v1`（P1-01～P1-05）。Skills/Plugins 查询仍未登记。测试结论必须写清楚“本次检查能证明什么、不能证明什么”，不得把本地测试、默认阻断、页面可见或历史运行外推为当前目标服务业务 PASS。
 
 ## 1. 基本原则
 
@@ -18,7 +18,7 @@
 | 层级 | 当前示例 | 能证明 | 不能证明 |
 | --- | --- | --- | --- |
 | 单元测试 | `BlackboxResponseValidator`、`BlackboxOptions`、`BlackboxRedactor`、证据路径策略 | 单个本地规则、边界值和脱敏逻辑符合代码契约 | 目标服务实现正确、内网可达或业务长期稳定 |
-| 集成测试 | `BlackboxScenarioExecutor`、`BlackboxRunManager`、`BlackboxEvidenceStore`、假 Transport | P0-01～P0-08 与 P1-01～P1-05 串行生命周期、状态映射、零自动重试、证据写入与读取链路正确 | 真实目标响应符合契约或现场网络可靠 |
+| 集成测试 | `BlackboxScenarioExecutor`、`BlackboxRunManager`、`BlackboxEvidenceStore`、假 Transport | 已登记 P0/P1 场景的串行生命周期、状态映射、零自动重试、证据写入与读取链路正确 | 真实目标响应符合契约或现场网络可靠 |
 | 默认阻断烟测 | `blackbox_enabled=false`、目标地址为空或设备身份缺失 | 门禁 fail-closed，Foundation 8 个或 P1 5 个步骤均为 `BLOCKED`，且目标请求数为 0 | 目标服务业务 PASS、授权态配置正确或现场接口可用 |
 | 现场黑盒验收 | 固定场景、唯一 `run_id`、P0 或 P1 首批用例 | 本次批准目标的实际响应符合对应契约，并形成可复核的最终证据 | 长期稳定性、未登记接口、WebSocket、AI、Skills/Plugins 或其他场景正确 |
 | 人工网页检查 | 本机首页、结果面板、刷新反馈、失败项展开和中文说明 | 页面能够加载、读取同源 API 并正确展示已有结果 | 后端业务正确、目标服务正确或现场运行已经执行 |
@@ -35,10 +35,18 @@
 `global.json` 声明 .NET SDK `8.0.423`，并允许同一功能带的最新 patch。先执行 `dotnet --version` 确认当前解析出的 SDK。源码、测试或稳定安全边界发生变化后，至少从仓库根目录执行：
 
 ```powershell
+npm ci --prefix .\frontend
+npm run typecheck --prefix .\frontend
+npm run lint --prefix .\frontend
+npm run test --prefix .\frontend
+npm run build --prefix .\frontend
+
 dotnet restore .\CFDServiceBlackbox.sln
 dotnet build .\CFDServiceBlackbox.sln -c Release --no-restore
 dotnet test .\CFDServiceBlackbox.sln -c Release --no-build --no-restore
 ```
+
+前端质量门使用 Vitest/React Testing Library 覆盖纯函数和组件行为；Playwright（如启用）必须使用固定模拟 API 或默认阻断态，不得访问真实目标。前端生产构建输出 `frontend/dist/`，该目录和 `frontend/node_modules/` 不提交。ASP.NET Core 构建会检查 `frontend/dist/index.html`，避免静默发布空白页面。前端自动化通过不等于现场业务验收，API 和安全边界保持不变。
 
 `dotnet restore` 可能访问 NuGet。已具备完整缓存且本次无需还原时可以跳过，但验证记录必须明确写出“未执行 restore”及原因。构建成功、测试通过和现场业务结论必须分别记录，不得合并成一句“全部通过”。
 
@@ -60,7 +68,8 @@ dotnet test .\CFDServiceBlackbox.sln -c Release --no-build --no-restore
 | 修改 Options、allowlist、监听地址、门禁、Transport 或 Execution | 执行 Options、Transport、Execution 相关测试；验证禁用态零目标请求、固定目标、固定 Header、串行和无自动重试；执行全量离线测试 | 同步 [`AGENTS.md`](../AGENTS.md)、[`BLACKBOX.md`](./BLACKBOX.md) 和相关启动说明 |
 | 修改 `BlackboxRunManager` 或运行状态映射 | 覆盖单活动运行、取消、各终态及最终提交；执行全量离线测试 | 状态或 API 契约变化时同步 [`BLACKBOX.md`](./BLACKBOX.md) |
 | 修改证据格式、EvidenceStore、路径或脱敏 | 覆盖创建、追加、最终写入、读取、两份 SHA-256 绑定、提交后不可写、重复提交、篡改隔离、秘密脱敏；执行全量离线测试 | 同步证据字段、目录和 fail-closed 规则 |
-| 修改网页 HTML/CSS/JavaScript | 执行 `node --check .\wwwroot\app.js`；检查首页可加载、同源 API 可读取、刷新反馈、失败项展开和 P0-08 中文说明；执行后端全量离线测试 | 页面文案若改变状态含义，必须同步契约文档；页面检查不能写成后端 PASS |
+| 修改旧 `wwwroot` 页面（仅迁移对照） | 保留现有未提交修改并与 React 页面逐项对照；生产质量门以 `frontend/` 类型检查、Lint、测试和构建为准 | 旧页面不再作为生产构建输入；页面检查不能写成后端 PASS |
+| 修改 `frontend/` React 页面、API 类型或查询逻辑 | 执行 `npm run typecheck --prefix .\frontend`、`npm run lint --prefix .\frontend`、`npm run test --prefix .\frontend`、`npm run build --prefix .\frontend`；必要时执行使用模拟数据的 Playwright 测试 | 不访问真实目标，不把前端测试或页面显示写成现场业务 PASS；API 路径和字段语义不得改变 |
 | 修改本机 API 路由或响应模型 | 覆盖允许与拒绝路径、请求体只接受登记 `scenario_id`、查询和取消行为；执行全量离线测试 | 同步 [`README.md`](../README.md)、[`BLACKBOX.md`](./BLACKBOX.md) 和 [`REPO_MAP.md`](./REPO_MAP.md) |
 | 修改配置示例、配置键或 `runtime_root` | 执行 Options 和路径策略测试；确认源码默认 `blackbox_enabled=false`、默认目标地址为空、越界路径回退或拒绝 | 配置变化后必须重启已确认属于本项目且获准重启的进程，再读取 `/api/status` 和 `/api/scenarios`；不得输出本机秘密 |
 | 修改启动脚本、工作目录或监听方式 | 先检查 `43120` 监听进程归属；验证从仓库根启动、工作目录、`127.0.0.1:43120`、配置读取和 runtime 归属 | 同步 [`README.md`](../README.md)、[`REPO_MAP.md`](./REPO_MAP.md) 和 handoff |
@@ -95,7 +104,7 @@ dotnet test .\CFDServiceBlackbox.sln -c Release --no-build --no-restore
 - 任务所有者或现场负责人已明确授权本次目标访问；
 - 目标仍为 [`BLACKBOX.md`](./BLACKBOX.md) 登记的唯一批准地址；
 - 已提供合法、专用且不得外泄的测试设备身份；
-- 场景必须是已登记的 Foundation 或 P1 只读场景，范围分别为 P0-01～P0-08 或 P1-01～P1-05；
+- 场景必须是当前代码已登记的固定场景；外部调用者只能提交 `scenario_id`，不能提交任意 URL、Header、Prompt、Command 或请求体；
 - Release 质量门已通过，或验证记录已明确说明未执行项及风险；
 - `43120` 的监听进程已核对可执行路径和命令行。未知进程不得终止，已有本项目进程不得重复启动；
 - `/api/status`、`/api/scenarios` 显示的门禁、场景和当前活动运行符合预期。

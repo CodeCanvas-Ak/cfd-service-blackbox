@@ -5,6 +5,9 @@ artifacts/
 publish/
 TestResults/
 coverage/
+frontend/node_modules/
+frontend/dist/
+frontend/test-results/
 *.trx
 *.nupkg
 *.dll
@@ -41,5 +44,6 @@ id_rsa.*
 *.log
 *.tmp
 *.bak
+.playwright-cli/
 Thumbs.db
 .DS_Store

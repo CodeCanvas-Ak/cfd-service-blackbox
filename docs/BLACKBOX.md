@@ -9,7 +9,8 @@
 - 黑盒目标只允许 http://10.30.1.106:8000；协议、主机、端口、查询串和片段都必须匹配固定 allowlist。
 - 黑盒默认关闭目标访问。/api/status、/api/scenarios、启动和查询运行都不会因为配置存在而访问目标。
 - 外部请求只有 scenario_id；没有任意 URL、endpoint、请求体或 Header 代理。
-- Foundation 只执行 P0-01～P0-08。独立只读场景 `service.blackbox.readonly.v1` 执行 P1-01～P1-05；不执行 Command、AI、Skill/Plugin 安装删除、会话删除、Provider 配置或浏览器自动化。
+- Foundation 只执行 P0-01～P0-08。`service.blackbox.executor-readonly.v1` 执行正式 Executor/Registry 前置只读 P0-09～P0-10；独立只读场景 `service.blackbox.readonly.v1` 执行 P1-01～P1-05。AI、Skill/Plugin 安装删除、会话删除、Provider 配置仍不属于这些固定场景。
+- `service.blackbox.command-e2e.v1` 先执行固定 P0-09/P0-10，再尝试固定只读 Command P0-11；本轮授权允许继续观察 P0-11，前置结果与执行结果分别记录，不能把 P0-11 单步成功外推为前置通过。
 - 请求串行发送，自动重试次数为 0；跳转、Cookie、代理和完整响应输出均被禁用或不持久化。
 
 ## 配置
@@ -22,7 +23,7 @@
 2. target_service_base_url 精确为 http://10.30.1.106:8000；
 3. test_device_id 非空，长度不超过 128，且不含控制字符。
 
-缺一项时 Foundation 场景返回 BLOCKED，8 个用例步骤都标记为阻断，且目标请求数为零。P1 场景还要求 `allow_executor_observation=true` 和 `allow_command_tests=true`；任一缺失则 5 个步骤全部 BLOCKED 且目标请求数为零。设备身份不会出现在 API、result.json、events.jsonl、异常摘要或测试报告中。`request_timeout_seconds` 和 `agent_state_timeout_seconds` 分别控制普通请求与 Agent 状态请求，都会被限制在 1～300 秒；`runtime_root` 只能解析到仓库内容根目录以内，越界配置回退到默认目录。
+缺一项时 Foundation 场景返回 BLOCKED，8 个用例步骤都标记为阻断，且目标请求数为零。Executor/Registry 与 P1 场景还要求 `allow_executor_observation=true` 和 `allow_command_tests=true`；任一缺失则对应步骤全部 BLOCKED 且目标请求数为零。设备身份不会出现在 API、result.json、events.jsonl、异常摘要或测试报告中。`request_timeout_seconds` 和 `agent_state_timeout_seconds` 分别控制普通请求与 Agent 状态请求，都会被限制在 1～300 秒；`runtime_root` 只能解析到仓库内容根目录以内，越界配置回退到默认目录。
 
 ## 本机 API
 
@@ -73,7 +74,22 @@ P0-04 的完整性字段名在交接清单中尚未固定，当前实现只检�
 | P1-04 | POST `/api/agent/action`，固定只读 Command schema 查询 | 200、`ok=true`、schema/result 为非空对象；不执行 Command |
 | P1-05 | GET `/revit-command-template.zip` | 200、ZIP/二进制 Content-Type、大小大于 0；只读取元数据，不保存包正文 |
 
+P1-01 若响应外层 `200/ok/endpoint` 均正确但三项 Executor 元数据全部缺失，结果码为 `EXECUTOR_METADATA_MISSING`；P1-02 若返回合法但空的 Command Registry，结果码为 `COMMAND_REGISTRY_EMPTY`。这两种结果仍是 FAILED，不会把目标端前置状态问题误判为 PASS。
+
 P1 请求路径、endpoint、query 和 command id 均由代码目录固定，外部调用者只能提交登记的场景 ID。P1-03 不接受任意搜索词，P1-04 不接受任意 command id。P1-05 使用丢弃正文的受控读取，超过响应上限时记为 `INCONCLUSIVE`。原始清单中的 Skills/Plugins 列表和详情尚未登记，需先取得稳定名称、ID 和响应 schema。
+
+## Executor/Registry 前置只读场景
+
+| 用例 | 固定请求 | 主要断言 |
+|---|---|---|
+| P0-09 | GET `/api/status/<TEST_DEVICE_ID>` | 200、`ok=true`、软件包含 Revit、至少一个 Executor 在线、软件/Executor 版本非空、`commands_version>0` |
+| P0-10 | POST `/api/capabilities/list`，`{}` | 200、`ok=true`、`total>0`、commands 数组非空、至少一个 Command 在线；不保存完整 descriptor |
+
+该场景只读取正式在线状态和 Registry 摘要，不执行 Command。P0-11 必须在 P0-09/P0-10 通过且固定只读 Command 被确认 online、registered、non-destructive 后另行登记；不能因为 P1-03 搜索有结果而跳过正式 Registry 前置。
+
+## P0-11 只读 Command 端到端
+
+`service.blackbox.command-e2e.v1` 的 P0-11 固定 POST `/api/commands/execute`，请求体只包含登记的 `revit.Copilot.Context.GetCurrentDocumentInfoCommand` 和空 `args`。验证器只保留 HTTP/状态、非空 request_id、`wait=true`、`result.status=completed` 以及文档/Revit 版本/活动视图字段是否存在；不记录完整结果正文。外部等待上限为 90 秒，不自动重试，不替换 Command。
 
 ## 状态映射
 

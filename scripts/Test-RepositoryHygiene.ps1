@@ -57,11 +57,11 @@ Assert-Contains $options 'public string TargetServiceBaseUrl \{ get; set; \} = s
 Assert-Contains $options 'DefaultServerUrl = "http://127\.0\.0\.1:43120"' 'default listener must remain 127.0.0.1:43120'
 
 $catalog = Read-RequiredFile 'src/CFDServiceBlackbox/Execution/BlackboxCaseCatalog.cs'
-if (([regex]::Matches($catalog, 'new\(\s*"P0-\d{2}"')).Count -ne 8) {
+if (([regex]::Matches($catalog, 'new\(\s*"P0-0[1-8]"')).Count -ne 8) {
     Fail 'Foundation scenario must contain exactly eight registered P0 cases'
 }
-if (([regex]::Matches($catalog, 'new BlackboxScenarioDefinition')).Count -ne 2) {
-    Fail 'scenario catalog must contain exactly two registered scenarios'
+if (([regex]::Matches($catalog, 'new BlackboxScenarioDefinition')).Count -ne 7) {
+    Fail 'scenario catalog must contain exactly seven registered scenarios'
 }
 if (([regex]::Matches($catalog, 'new\(\s*"P1-\d{2}"')).Count -ne 5) {
     Fail 'read-only scenario must contain exactly five registered P1 cases'
@@ -69,9 +69,14 @@ if (([regex]::Matches($catalog, 'new\(\s*"P1-\d{2}"')).Count -ne 5) {
 $models = Read-RequiredFile 'src/CFDServiceBlackbox/Models/BlackboxModels.cs'
 Assert-Contains $models 'service\.blackbox\.foundation\.v1' 'registered Foundation scenario id is missing'
 Assert-Contains $models 'service\.blackbox\.readonly\.v1' 'registered read-only scenario id is missing'
+Assert-Contains $models 'service\.blackbox\.executor-readonly\.v1' 'registered Executor read-only scenario id is missing'
+Assert-Contains $models 'service\.blackbox\.command-e2e\.v1' 'registered Command E2E scenario id is missing'
+Assert-Contains $models 'service\.blackbox\.ai-readonly\.v1' 'registered AI read-only scenario id is missing'
+Assert-Contains $models 'service\.blackbox\.conversation-readonly\.v1' 'registered conversation read-only scenario id is missing'
+Assert-Contains $models 'service\.blackbox\.browser-readonly\.v1' 'registered browser read-only scenario id is missing'
 
 $markdownFiles = Get-ChildItem -LiteralPath $repoRoot -Recurse -File -Filter '*.md' |
-    Where-Object { $_.FullName -notmatch '[\\/](bin|obj|runtime)[\\/]' }
+    Where-Object { $_.FullName -notmatch '[\\/](bin|obj|runtime|node_modules|dist)[\\/]' }
 $missingLinks = [System.Collections.Generic.List[string]]::new()
 $obsoletePathHits = [System.Collections.Generic.List[string]]::new()
 foreach ($file in $markdownFiles) {
