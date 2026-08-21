@@ -9,10 +9,13 @@ public sealed record BlackboxValidationResult(
     BlackboxRunState State,
     string Code,
     string Message,
-    IReadOnlyList<BlackboxAssertionSummary> Assertions);
+    IReadOnlyList<BlackboxAssertionSummary> Assertions,
+    IReadOnlyList<string>? Evidence = null);
 
 public static class BlackboxResponseValidator
 {
+    private const int MaxSensitiveFieldDiagnostics = 20;
+
     private static readonly string[] ExecutableContentTypes =
     [
         "application/octet-stream",
@@ -27,6 +30,32 @@ public static class BlackboxResponseValidator
         "internal server error",
         "page not found",
         "404 not found"
+    ];
+
+    // P0-08 checks secret-bearing fields, not ordinary metadata such as "provider".
+    // Suffixes cover common API naming variants while keeping the old provider heuristic out.
+    private static readonly HashSet<string> SensitiveFieldNames =
+    [
+        "key",
+        "api_key",
+        "provider_key",
+        "access_token",
+        "refresh_token",
+        "id_token",
+        "client_secret",
+        "secret",
+        "password",
+        "credential",
+        "credentials"
+    ];
+
+    // These are boolean presence/status flags, not credential values.
+    // Keep this allowlist explicit so arbitrary *_key fields remain fail-closed.
+    private static readonly HashSet<string> NonSecretKeyMetadataFields =
+    [
+        "has_deepseek_key",
+        "has_jez_key",
+        "needs_key"
     ];
 
     public static BlackboxValidationResult Validate(string caseId, BlackboxResponse response, string expectedStableVersion)
@@ -207,26 +236,29 @@ public static class BlackboxResponseValidator
             return InvalidJson("缺失设备身份响应不是可解析 JSON。");
         var error = GetString(root, "error");
         var keysEmpty = SensitiveKeyValuesEmpty(root);
+        var diagnostics = keysEmpty ? [] : CollectSensitiveFieldDiagnostics(root);
         return Contract(
             response.StatusCode == 400 &&
             string.Equals(error, "missing X-Device-MAC", StringComparison.OrdinalIgnoreCase) &&
             keysEmpty,
             "P0-08",
-            "缺失 X-Device-MAC 时返回 400，且响应未暴露其他身份的 Key 字段。",
+            "缺失 X-Device-MAC 时返回 400，且响应未暴露敏感配置字段。",
             new[]
             {
                 A("http_400", response.StatusCode == 400),
                 A("missing_device_error", string.Equals(error, "missing X-Device-MAC", StringComparison.OrdinalIgnoreCase)),
                 A("sensitive_key_fields_empty", keysEmpty)
-            });
+            },
+            diagnostics);
     }
 
     private static BlackboxValidationResult Contract(
         bool passed,
         string code,
         string message,
-        IReadOnlyList<BlackboxAssertionSummary> assertions) =>
-        Result(passed ? BlackboxRunState.PASSED : BlackboxRunState.FAILED, passed ? code : "CONTRACT_ASSERTION_FAILED", message, assertions);
+        IReadOnlyList<BlackboxAssertionSummary> assertions,
+        IReadOnlyList<string>? evidence = null) =>
+        Result(passed ? BlackboxRunState.PASSED : BlackboxRunState.FAILED, passed ? code : "CONTRACT_ASSERTION_FAILED", message, assertions, evidence);
 
     private static BlackboxValidationResult InvalidJson(string message) =>
         Result(BlackboxRunState.FAILED, "RESPONSE_JSON_INVALID", message, [A("json_object", false)]);
@@ -235,8 +267,9 @@ public static class BlackboxResponseValidator
         BlackboxRunState state,
         string code,
         string message,
-        IReadOnlyList<BlackboxAssertionSummary> assertions) =>
-        new(state, code, message, assertions);
+        IReadOnlyList<BlackboxAssertionSummary> assertions,
+        IReadOnlyList<string>? evidence = null) =>
+        new(state, code, message, assertions, evidence);
 
     private static BlackboxAssertionSummary A(string name, bool passed) =>
         new() { Name = name, Passed = passed };
@@ -326,17 +359,138 @@ public static class BlackboxResponseValidator
 
     private static bool SensitiveKeyValuesEmpty(JsonElement root)
     {
-        foreach (var property in root.EnumerateObject())
+        return SensitiveKeyValuesEmptyInElement(root);
+    }
+
+    private static bool SensitiveKeyValuesEmptyInElement(JsonElement element)
+    {
+        if (element.ValueKind == JsonValueKind.Object)
         {
-            if (!Regex.IsMatch(property.Name, "(key|token|secret|credential|password|provider)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
-                continue;
-            if (property.Value.ValueKind is not JsonValueKind.Null &&
-                property.Value.ValueKind is not JsonValueKind.String)
-                return false;
-            if (property.Value.ValueKind == JsonValueKind.String &&
-                !string.IsNullOrWhiteSpace(property.Value.GetString()))
-                return false;
+            foreach (var property in element.EnumerateObject())
+            {
+                if (IsNonSecretKeyMetadataField(property.Name))
+                    continue;
+
+                if (IsSensitiveFieldName(property.Name))
+                {
+                    if (property.Value.ValueKind is not JsonValueKind.Null &&
+                        property.Value.ValueKind is not JsonValueKind.String)
+                        return false;
+                    if (property.Value.ValueKind == JsonValueKind.String &&
+                        !string.IsNullOrWhiteSpace(property.Value.GetString()))
+                        return false;
+                    continue;
+                }
+
+                if (!SensitiveKeyValuesEmptyInElement(property.Value))
+                    return false;
+            }
         }
+        else if (element.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in element.EnumerateArray())
+            {
+                if (!SensitiveKeyValuesEmptyInElement(item))
+                    return false;
+            }
+        }
+
         return true;
+    }
+
+    private static bool IsSensitiveFieldName(string name)
+    {
+        var normalized = Regex.Replace(name, "([a-z0-9])([A-Z])", "$1_$2")
+            .Replace('-', '_')
+            .ToLowerInvariant();
+
+        return SensitiveFieldNames.Contains(normalized) ||
+               normalized.EndsWith("_key", StringComparison.Ordinal) ||
+               normalized.EndsWith("_token", StringComparison.Ordinal) ||
+               normalized.EndsWith("_secret", StringComparison.Ordinal) ||
+               normalized.EndsWith("_password", StringComparison.Ordinal) ||
+               normalized.EndsWith("_credential", StringComparison.Ordinal);
+    }
+
+    private static bool IsNonSecretKeyMetadataField(string name)
+    {
+        var normalized = Regex.Replace(name, "([a-z0-9])([A-Z])", "$1_$2")
+            .Replace('-', '_')
+            .ToLowerInvariant();
+        return NonSecretKeyMetadataFields.Contains(normalized);
+    }
+
+    private static List<string> CollectSensitiveFieldDiagnostics(JsonElement root)
+    {
+        var diagnostics = new List<string>();
+        CollectSensitiveFieldDiagnostics(root, "$", diagnostics);
+        return diagnostics;
+    }
+
+    private static void CollectSensitiveFieldDiagnostics(
+        JsonElement element,
+        string path,
+        List<string> diagnostics)
+    {
+        if (diagnostics.Count >= MaxSensitiveFieldDiagnostics)
+            return;
+
+        if (element.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var property in element.EnumerateObject())
+            {
+                var propertyPath = $"{path}.{SafeFieldName(property.Name)}";
+                if (IsNonSecretKeyMetadataField(property.Name))
+                    continue;
+
+                if (IsSensitiveFieldName(property.Name))
+                {
+                    if (!IsEmptySensitiveValue(property.Value))
+                    {
+                        diagnostics.Add($"sensitive_field:{propertyPath};kind={DescribeValueKind(property.Value)}");
+                        if (diagnostics.Count >= MaxSensitiveFieldDiagnostics)
+                            return;
+                    }
+                    continue;
+                }
+
+                CollectSensitiveFieldDiagnostics(property.Value, propertyPath, diagnostics);
+                if (diagnostics.Count >= MaxSensitiveFieldDiagnostics)
+                    return;
+            }
+        }
+        else if (element.ValueKind == JsonValueKind.Array)
+        {
+            var index = 0;
+            foreach (var item in element.EnumerateArray())
+            {
+                CollectSensitiveFieldDiagnostics(item, $"{path}[{index}]", diagnostics);
+                if (diagnostics.Count >= MaxSensitiveFieldDiagnostics)
+                    return;
+                index++;
+            }
+        }
+    }
+
+    private static bool IsEmptySensitiveValue(JsonElement value) =>
+        value.ValueKind == JsonValueKind.Null ||
+        (value.ValueKind == JsonValueKind.String && string.IsNullOrWhiteSpace(value.GetString()));
+
+    private static string DescribeValueKind(JsonElement value) =>
+        value.ValueKind switch
+        {
+            JsonValueKind.String => string.IsNullOrWhiteSpace(value.GetString()) ? "empty_string" : "non_empty_string",
+            JsonValueKind.Null => "null",
+            JsonValueKind.Object => "object",
+            JsonValueKind.Array => "array",
+            JsonValueKind.Number => "number",
+            JsonValueKind.True or JsonValueKind.False => "boolean",
+            _ => "unknown"
+        };
+
+    private static string SafeFieldName(string name)
+    {
+        var safe = Regex.Replace(name, "[^A-Za-z0-9_.-]", "_");
+        return safe.Length <= 64 ? safe : safe[..64];
     }
 }

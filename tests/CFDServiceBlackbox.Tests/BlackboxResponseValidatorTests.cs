@@ -80,5 +80,55 @@ public sealed class BlackboxResponseValidatorTests
             "1.0.13");
 
         Assert.Equal(BlackboxRunState.FAILED, result.State);
+        Assert.Contains(result.Evidence!, item => item.Contains("sensitive_field:$.provider_key;kind=non_empty_string", StringComparison.Ordinal));
+        Assert.DoesNotContain("leaked", string.Join("\n", result.Evidence!), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Missing_device_response_allows_non_secret_provider_metadata()
+    {
+        var result = BlackboxResponseValidator.Validate(
+            "P0-08",
+            TestResponses.Json(400, """{"error":"missing X-Device-MAC","provider":"default","provider_key":null}"""),
+            "1.0.13");
+
+        Assert.Equal(BlackboxRunState.PASSED, result.State);
+    }
+
+    [Fact]
+    public void Missing_device_response_checks_nested_secret_fields()
+    {
+        var result = BlackboxResponseValidator.Validate(
+            "P0-08",
+            TestResponses.Json(400, """{"error":"missing X-Device-MAC","settings":{"apiKey":"leaked"}}"""),
+            "1.0.13");
+
+        Assert.Equal(BlackboxRunState.FAILED, result.State);
+        Assert.Contains(result.Evidence!, item => item.Contains("sensitive_field:$.settings.apiKey;kind=non_empty_string", StringComparison.Ordinal));
+        Assert.DoesNotContain("leaked", string.Join("\n", result.Evidence!), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Missing_device_response_allows_known_boolean_key_metadata_flags()
+    {
+        var result = BlackboxResponseValidator.Validate(
+            "P0-08",
+            TestResponses.Json(400, """{"error":"missing X-Device-MAC","has_deepseek_key":true,"has_jez_key":false,"needs_key":true}"""),
+            "1.0.13");
+
+        Assert.Equal(BlackboxRunState.PASSED, result.State);
+        Assert.Empty(result.Evidence!);
+    }
+
+    [Fact]
+    public void Missing_device_response_does_not_allow_arbitrary_boolean_key_fields()
+    {
+        var result = BlackboxResponseValidator.Validate(
+            "P0-08",
+            TestResponses.Json(400, """{"error":"missing X-Device-MAC","unknown_key":true}"""),
+            "1.0.13");
+
+        Assert.Equal(BlackboxRunState.FAILED, result.State);
+        Assert.Contains(result.Evidence!, item => item.Contains("sensitive_field:$.unknown_key;kind=boolean", StringComparison.Ordinal));
     }
 }

@@ -121,7 +121,8 @@ public sealed class BlackboxScenarioExecutor
             ResponseBytes = response?.ResponseBytes,
             ObservedCode = validation.Code,
             Message = validation.Message,
-            Assertions = validation.Assertions.ToList()
+            Assertions = validation.Assertions.ToList(),
+            Evidence = validation.Evidence?.ToList() ?? []
         };
         run.Steps.Add(step);
         run.ObservedCode = validation.Code;
