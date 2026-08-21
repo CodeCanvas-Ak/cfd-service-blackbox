@@ -44,6 +44,7 @@ button {
 .run-detail-dialog {
   position: fixed;
   inset: 0;
+  box-sizing: border-box;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   width: min(800px, calc(100vw - 48px));
@@ -267,6 +268,28 @@ button {
 .query-stale-warning .button-quiet {
   margin-left: auto;
   flex: none;
+}
+
+.unknown-run-state {
+  display: grid;
+  gap: 8px;
+  padding: 18px;
+  border: 1px solid #efd79f;
+  border-radius: 8px;
+  color: #805f1e;
+  background: #fffdf6;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.unknown-run-state strong {
+  color: #6f5019;
+  font-size: 14px;
+}
+
+.unknown-run-state .button-quiet {
+  justify-self: start;
+  margin-top: 2px;
 }
 
 .run-detail-steps {

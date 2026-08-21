@@ -6,6 +6,8 @@ describe("state helpers", () => {
     expect(getStateLabel("PASSED")).toBe("通过");
     expect(getStateLabel("future_state")).toBe("状态未知");
     expect(getBlockedReasonLabel("BLACKBOX_NOT_ENABLED")).toContain("总开关");
+    expect(getBlockedReasonLabel("AI_TESTS_NOT_ENABLED")).toContain("AI");
+    expect(getBlockedReasonLabel("BROWSER_TESTS_NOT_ENABLED")).toContain("浏览器");
   });
   it("identifies terminal states and formats duration", () => {
     expect(isTerminalState("FAILED")).toBe(true);
