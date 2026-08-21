@@ -1,0 +1,15 @@
+export const stepTitles: Record<string, string> = {
+  "P0-01": "产品首页",
+  "P0-02": "Floating 页面",
+  "P0-03": "安装包可用性",
+  "P0-04": "稳定版更新信息",
+  "P0-05": "Agent 运行状态",
+  "P0-06": "系统连通性",
+  "P0-07": "未知操作安全处理",
+  "P0-08": "用户设置身份保护",
+  "P1-01": "Executor 软件状态",
+  "P1-02": "Command 列表",
+  "P1-03": "Command 搜索",
+  "P1-04": "Command schema",
+  "P1-05": "Revit Command 模板",
+};

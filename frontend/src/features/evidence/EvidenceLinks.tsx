@@ -1,0 +1,1 @@
+export function EvidenceLinks() { return <section id="evidence" className="evidence-strip"><div><span className="eyebrow">EVIDENCE</span><h2>证据索引</h2><p>结果、事件和最终提交文件由本机黑盒服务管理；本页面不展示完整响应正文或秘密。</p></div><a className="secondary-link" href="/api/runs" target="_blank" rel="noreferrer">打开运行 API ↗</a></section>; }
