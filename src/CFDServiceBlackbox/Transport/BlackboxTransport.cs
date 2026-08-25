@@ -11,7 +11,8 @@ public sealed record BlackboxRequest(
     string? JsonBody,
     bool IncludeDeviceIdentity,
     int TimeoutSeconds,
-    bool CaptureBody = true);
+    bool CaptureBody = true,
+    bool IncludeFloatingClientHeader = false);
 
 public sealed record BlackboxResponse(
     bool TransportSucceeded,
@@ -21,7 +22,12 @@ public sealed record BlackboxResponse(
     string Body,
     string? FailureCode = null,
     string? FailureType = null,
-    bool BodyTruncated = false)
+    bool BodyTruncated = false,
+    bool ContentDispositionAttachment = false,
+    string? ContentDispositionFileName = null,
+    bool HasNoSniff = false,
+    bool HasNoReferrer = false,
+    bool HasImmutableCache = false)
 {
     public bool IsTimeout => string.Equals(FailureCode, "TARGET_TIMEOUT", StringComparison.Ordinal);
     public bool IsConnectionFailure => string.Equals(FailureCode, "TARGET_CONNECTION_FAILED", StringComparison.Ordinal);
@@ -52,7 +58,8 @@ public sealed class HttpBlackboxTransport : IBlackboxTransport
             return Failure("TARGET_PATH_NOT_ALLOWED", "InvalidPath");
 
         using var message = new HttpRequestMessage(request.Method, uri);
-        message.Headers.TryAddWithoutValidation("X-CFD-Client", "floating-ui");
+        if (request.IncludeFloatingClientHeader)
+            message.Headers.TryAddWithoutValidation("X-CFD-Client", "floating-ui");
         if (request.IncludeDeviceIdentity)
         {
             // This value is used only for the outbound call and is never copied
@@ -87,7 +94,15 @@ public sealed class HttpBlackboxTransport : IBlackboxTransport
                 NormalizeContentType(response.Content.Headers.ContentType),
                 observedBytes,
                 body.Text,
-                BodyTruncated: body.Truncated);
+                BodyTruncated: body.Truncated,
+                ContentDispositionAttachment: response.Content.Headers.ContentDisposition?.DispositionType
+                    ?.Equals("attachment", StringComparison.OrdinalIgnoreCase) == true,
+                ContentDispositionFileName: NormalizeFileName(
+                    response.Content.Headers.ContentDisposition?.FileNameStar ??
+                    response.Content.Headers.ContentDisposition?.FileName),
+                HasNoSniff: HeaderContains(response, "X-Content-Type-Options", "nosniff"),
+                HasNoReferrer: HeaderContains(response, "Referrer-Policy", "no-referrer"),
+                HasImmutableCache: HeaderContains(response, "Cache-Control", "immutable"));
         }
         catch (OperationCanceledException) when (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
@@ -125,9 +140,9 @@ public sealed class HttpBlackboxTransport : IBlackboxTransport
         if (!Uri.TryCreate(target, path.TrimStart('/'), out var candidate) || candidate is null)
             return false;
         uri = candidate;
-        return string.Equals(uri.Host, "10.30.1.106", StringComparison.Ordinal) &&
-               uri.Port == 8000 &&
-               string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase);
+        return string.Equals(uri.Host, target.Host, StringComparison.OrdinalIgnoreCase) &&
+               uri.Port == target.Port &&
+               string.Equals(uri.Scheme, target.Scheme, StringComparison.OrdinalIgnoreCase);
     }
 
     private static HttpClient CreateClient()
@@ -144,12 +159,28 @@ public sealed class HttpBlackboxTransport : IBlackboxTransport
     private static string? NormalizeContentType(MediaTypeHeaderValue? header) =>
         header is null ? null : header.MediaType;
 
+    private static string? NormalizeFileName(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim().Trim('"');
+
+    private static bool HeaderContains(HttpResponseMessage response, string name, string expected)
+    {
+        var values = response.Headers.TryGetValues(name, out var responseValues)
+            ? responseValues
+            : response.Content.Headers.TryGetValues(name, out var contentValues)
+                ? contentValues
+                : [];
+        return values.Any(value => value.Contains(expected, StringComparison.OrdinalIgnoreCase));
+    }
+
     private static async Task<(long Bytes, string Text, bool Truncated)> ReadBodyWithLimitAsync(
         HttpResponseMessage response,
         int maxBytes,
         CancellationToken cancellationToken,
         bool captureBody)
     {
+        if (!captureBody && response.Content.Headers.ContentLength is long declaredLength)
+            return (declaredLength, string.Empty, false);
+
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
         await using var memory = captureBody ? new MemoryStream() : null;
         var buffer = new byte[8192];

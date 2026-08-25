@@ -1,38 +1,36 @@
-# 测试规范
+# 测试与切流验收规范
 
-本文档规定 `cfd-service-blackbox` 的测试分层、标准质量门、变更验证范围和现场黑盒验收规则。场景、安全、API 与证据字段的权威契约见 [`BLACKBOX.md`](./BLACKBOX.md)；当前 PID、配置门禁、最近一次运行和现场阻塞只记录在 [`NEXT_SESSION_HANDOFF.md`](./NEXT_SESSION_HANDOFF.md)。
+本文档规定离线质量门、分轨现场验收、停止规则和最终切流判断。当前接口与总验收标准来自 [`reference/revit-executor-test-plan.md`](./reference/revit-executor-test-plan.md)；本项目的固定场景和证据字段见 [`BLACKBOX.md`](./BLACKBOX.md)；当前监听、Git 和迁移状态只写入 [`NEXT_SESSION_HANDOFF.md`](./NEXT_SESSION_HANDOFF.md)。
 
-本项目当前登记 Foundation `service.blackbox.foundation.v1`（P0-01～P0-08）、Executor/Registry 前置 `service.blackbox.executor-readonly.v1`（P0-09～P0-10）、固定只读 Command `service.blackbox.command-e2e.v1`（P0-09～P0-11）、AI `service.blackbox.ai-readonly.v1`（P0-12）、会话 `service.blackbox.conversation-readonly.v1`（P0-13）、浏览器入口 `service.blackbox.browser-readonly.v1`（P0-14）和 Agent Bridge 只读 `service.blackbox.readonly.v1`（P1-01～P1-05）。Skills/Plugins 查询仍未登记。测试结论必须写清楚“本次检查能证明什么、不能证明什么”，不得把本地测试、默认阻断、页面可见或历史运行外推为当前目标服务业务 PASS。
+## 1. 总原则
 
-## 1. 基本原则
+- 新用户完整黑盒实操和 Agent 外部接口行为两条主线必须同时通过。
+- 默认只执行离线回归。没有本次明确授权、批准目标和专用测试身份，不访问正式目标。
+- 测试编排串行且零自动重试。产品按设计断线重连是被测行为，不等于测试者可以重新创建 run。
+- 每个自动化现场场景使用唯一 `run_id`；上一阶段出现 Sev-0/Sev-1、未知终态或证据不完整时停止后续阶段。
+- HTTP 200、202、服务 healthy/online、`completed`、页面可见或开发人员能够操作，都不能单独形成完整 PASS。
+- 不保存完整响应、完整设备身份、Credential、Token、Prompt、Provider Key、安装包完整 hash、完整 Registry 或内部堆栈。
+- 正式方案中的 P0/P1/P2/P3 表示缺陷严重度。新自动化 case 使用 F2/E2/C2/S1 前缀，避免与旧环境的 P0-01/P1-01 混淆。
 
-- 从仓库根目录执行构建、测试和启动命令，避免相对 `runtime_root`、本机配置和证据归属发生偏移。
-- 默认离线验证。单元测试和集成测试使用假 `HttpMessageHandler` 或假 Transport，不访问内网目标。
-- 未获得明确现场授权、批准目标和合法专用测试设备身份时，不得启用目标访问或创建现场运行。
-- 现场请求必须串行，自动重试次数为 0。出现未知结果时停止，不通过再次运行掩盖第一次结果。
-- 每次现场验收只以本次唯一 `run_id` 及其最终提交证据形成结论；历史 PASS 只能作为历史基线。
-- 不记录或输出完整响应正文、设备身份、Prompt、Token、Provider Key、安装包完整 hash 或其他秘密。
+## 2. 测试分轨
 
-## 2. 测试分层
-
-| 层级 | 当前示例 | 能证明 | 不能证明 |
+| 轨道 | 执行方式 | 能证明 | 不能证明 |
 | --- | --- | --- | --- |
-| 单元测试 | `BlackboxResponseValidator`、`BlackboxOptions`、`BlackboxRedactor`、证据路径策略 | 单个本地规则、边界值和脱敏逻辑符合代码契约 | 目标服务实现正确、内网可达或业务长期稳定 |
-| 集成测试 | `BlackboxScenarioExecutor`、`BlackboxRunManager`、`BlackboxEvidenceStore`、假 Transport | 已登记 P0/P1 场景的串行生命周期、状态映射、零自动重试、证据写入与读取链路正确 | 真实目标响应符合契约或现场网络可靠 |
-| 默认阻断烟测 | `blackbox_enabled=false`、目标地址为空或设备身份缺失 | 门禁 fail-closed，Foundation 8 个或 P1 5 个步骤均为 `BLOCKED`，且目标请求数为 0 | 目标服务业务 PASS、授权态配置正确或现场接口可用 |
-| 现场黑盒验收 | 固定场景、唯一 `run_id`、P0 或 P1 首批用例 | 本次批准目标的实际响应符合对应契约，并形成可复核的最终证据 | 长期稳定性、未登记接口、WebSocket、AI、Skills/Plugins 或其他场景正确 |
-| 人工网页检查 | 本机首页、结果面板、刷新反馈、失败项展开和中文说明 | 页面能够加载、读取同源 API 并正确展示已有结果 | 后端业务正确、目标服务正确或现场运行已经执行 |
+| 离线代码回归 | 单元测试、假 Transport、前端模拟 API | allowlist、固定请求、门禁、断言、串行零重试和证据实现符合代码契约 | 正式目标可达或业务正确 |
+| Foundation v2 HTTP | 本项目固定场景 | 入口、下载响应、Agent HTTP 成功/失败行为在本次 run 符合契约 | 安装包可正常安装、Executor 在线、切流可用 |
+| Executor/Registry | 本项目固定场景 + 人工 UI 对照 | 正式 API 的版本、在线状态、Registry 摘要符合契约 | UI 汇总一致、Command 业务正确 |
+| 固定只读 Command | 本项目固定场景 + 独立 Revit Oracle | 固定请求的外部生命周期和结构化结果符合契约 | 仅凭 completed 证明结果正确或模型未修改 |
+| SSE 安全负例 | 本项目固定场景 | OPTIONS、空对象、非法 JSON 安全终止且不发送 Prompt | 正常 AI、模型回复或工具调用 |
+| 人工客户端链路 | 新测试人员在批准的 Windows/Revit 环境实操 | 下载、安装、首次连接、页面可理解、失败提示、退出重启 | 服务端全部接口长期稳定 |
+| WebSocket 协议 | 真实 Executor/Floating 或批准工具 | 升级、认证、上下线、重连和身份隔离 | Command 业务结果正确 |
+| 多设备与恢复 | 两台专用设备 + 负责人安排 | 身份不串联、断线可见、恢复正常 | 其他设备和长期容量表现 |
+| 切流汇总 | 汇总上述全部轨道和问题关闭证据 | 是否具备切流基础 | 自动取得切流授权 |
 
-测试层级不能互相替代。尤其是：
+各轨道不能互相替代。Runner 的 `PASSED` 只代表该固定场景，不代表完整切流 PASS。
 
-- Release 构建和全量离线测试通过，不等于现场 PASS；
-- 默认阻断烟测通过，只证明目标没有被访问；
-- HTTP 200、`202 Accepted`、服务在线、单个步骤成功或 `status=completed`，都不能单独形成整体 PASS；
-- 页面展示 `PASSED`，只代表页面读取到了该结果，最终仍应回到同一 `run_id` 的不可变证据复核。
+## 3. 标准离线质量门
 
-## 3. 标准质量门
-
-`global.json` 声明 .NET SDK `8.0.423`，并允许同一功能带的最新 patch。先执行 `dotnet --version` 确认当前解析出的 SDK。源码、测试或稳定安全边界发生变化后，至少从仓库根目录执行：
+项目固定使用 .NET SDK `8.0.423`。源码、测试、安全边界或稳定文档变化后，从仓库根目录执行：
 
 ```powershell
 npm ci --prefix .\frontend
@@ -44,162 +42,158 @@ npm run build --prefix .\frontend
 dotnet restore .\CFDServiceBlackbox.sln
 dotnet build .\CFDServiceBlackbox.sln -c Release --no-restore
 dotnet test .\CFDServiceBlackbox.sln -c Release --no-build --no-restore
-```
 
-前端质量门使用 Vitest/React Testing Library 覆盖纯函数和组件行为；Playwright（如启用）必须使用固定模拟 API 或默认阻断态，不得访问真实目标。前端生产构建输出 `frontend/dist/`，该目录和 `frontend/node_modules/` 不提交。ASP.NET Core 构建会检查 `frontend/dist/index.html`，避免静默发布空白页面。前端自动化通过不等于现场业务验收，API 和安全边界保持不变。
-
-`dotnet restore` 可能访问 NuGet。已具备完整缓存且本次无需还原时可以跳过，但验证记录必须明确写出“未执行 restore”及原因。构建成功、测试通过和现场业务结论必须分别记录，不得合并成一句“全部通过”。
-
-标准质量门不得启动 Foundation、创建现场运行、访问内网目标、上传 `runtime/`，也不得读取或输出 `blackbox.config.local.json` 中的设备身份和现场值。
-
-每次验证记录至少包含：
-
-- 改了什么，以及为什么改；
-- 执行了哪些命令，结果是通过、失败还是未执行；
-- 哪些内容没有测试，以及原因；
-- 是否影响目标访问、设备身份、场景 allowlist、重试和证据边界；
-- 若执行现场验收，唯一 `run_id`、终态和证据目录是什么。
-
-## 4. 变更与必做验证
-
-| 变更类型 | 必做验证 | 还需同步 |
-| --- | --- | --- |
-| 修改 Validator 或 P0 断言 | 增加或更新对应正常、失败和边界单元测试；执行全量离线测试 | 契约变化时同步 [`BLACKBOX.md`](./BLACKBOX.md)；易变现场状态只同步 handoff |
-| 修改 Options、allowlist、监听地址、门禁、Transport 或 Execution | 执行 Options、Transport、Execution 相关测试；验证禁用态零目标请求、固定目标、固定 Header、串行和无自动重试；执行全量离线测试 | 同步 [`AGENTS.md`](../AGENTS.md)、[`BLACKBOX.md`](./BLACKBOX.md) 和相关启动说明 |
-| 修改 `BlackboxRunManager` 或运行状态映射 | 覆盖单活动运行、取消、各终态及最终提交；执行全量离线测试 | 状态或 API 契约变化时同步 [`BLACKBOX.md`](./BLACKBOX.md) |
-| 修改证据格式、EvidenceStore、路径或脱敏 | 覆盖创建、追加、最终写入、读取、两份 SHA-256 绑定、提交后不可写、重复提交、篡改隔离、秘密脱敏；执行全量离线测试 | 同步证据字段、目录和 fail-closed 规则 |
-| 修改旧 `wwwroot` 页面（仅迁移对照） | 保留现有未提交修改并与 React 页面逐项对照；生产质量门以 `frontend/` 类型检查、Lint、测试和构建为准 | 旧页面不再作为生产构建输入；页面检查不能写成后端 PASS |
-| 修改 `frontend/` React 页面、API 类型或查询逻辑 | 执行 `npm run typecheck --prefix .\frontend`、`npm run lint --prefix .\frontend`、`npm run test --prefix .\frontend`、`npm run build --prefix .\frontend`；必要时执行使用模拟数据的 Playwright 测试 | 不访问真实目标，不把前端测试或页面显示写成现场业务 PASS；API 路径和字段语义不得改变 |
-| 修改本机 API 路由或响应模型 | 覆盖允许与拒绝路径、请求体只接受登记 `scenario_id`、查询和取消行为；执行全量离线测试 | 同步 [`README.md`](../README.md)、[`BLACKBOX.md`](./BLACKBOX.md) 和 [`REPO_MAP.md`](./REPO_MAP.md) |
-| 修改配置示例、配置键或 `runtime_root` | 执行 Options 和路径策略测试；确认源码默认 `blackbox_enabled=false`、默认目标地址为空、越界路径回退或拒绝 | 配置变化后必须重启已确认属于本项目且获准重启的进程，再读取 `/api/status` 和 `/api/scenarios`；不得输出本机秘密 |
-| 修改启动脚本、工作目录或监听方式 | 先检查 `43120` 监听进程归属；验证从仓库根启动、工作目录、`127.0.0.1:43120`、配置读取和 runtime 归属 | 同步 [`README.md`](../README.md)、[`REPO_MAP.md`](./REPO_MAP.md) 和 handoff |
-| 只修改文档 | 检查 Markdown 本地链接、命令、路径、术语和事实优先级；确认没有写入秘密或把历史结果写成当前结论 | 若当前状态变化，只改 handoff；稳定规则变化才改稳定文档 |
-
-仓库卫生脚本为 `scripts/Test-RepositoryHygiene.ps1`，CI 会执行它。脚本只检查 Git 跟踪文件、源码默认值、登记场景、批准 remote、SDK 声明、Markdown 本地链接和明显秘密模式；不会读取 `blackbox.config.local.json`，不会访问目标服务，也不会扫描或上传 `runtime/`。
-
-网页加载检查必须保持只读，不创建或取消运行。浏览器自动化不属于当前 Foundation 范围；人工页面检查或同源 GET 检查也不能替代后端证据复核。
-
-测试数量会随覆盖变化。验证记录应写实际通过、失败和跳过数，不把某个固定数字当作永久质量门。
-
-`.github/workflows/quality.yml` 在每次 `push` 和 `pull_request` 上执行同一质量门，并把 `quality` 作为合并前检查名。工作流只申请 `contents: read`，不读取本机配置、不启动服务、不访问目标、不上传 `runtime/`，Actions 依赖使用完整 commit SHA 固定。
-
-前端回归测试使用 Node 内置 `node:test` 和本地 DOM 测试替身，不启动服务或浏览器，不访问目标：
-
-```powershell
+node --check .\wwwroot\app.js
 node --test .\tests\frontend\dashboard.test.mjs
+& .\scripts\Test-RepositoryHygiene.ps1
+git diff --check
 ```
 
-当前覆盖首页加载、刷新反馈的首次/无变化/新结果状态、失败项默认展开，以及 P0-08 中文安全说明。它证明页面脚本的 DOM 状态流，不替代真实浏览器的布局、字体、网络或后端业务验收。
+`npm ci` 和 `dotnet restore` 可能访问依赖源；仅在完整缓存可用且无需还原时跳过，并在验证记录中写明原因。质量门不得启动服务、读取本机秘密配置、访问正式目标或上传 `runtime/`。
 
-## 5. 默认阻断烟测
+每次验证记录至少写明：改动、原因、执行命令及结果、未测试内容、allowlist/门禁/证据影响，以及现场验收为“未执行”或具体唯一 `run_id`。
 
-默认阻断烟测用于证明安全门禁有效，不是现场验收。它至少应确认：
+## 4. 变更验证矩阵
 
-1. `blackbox_enabled=false`，或其他必要门禁不满足；
-2. Foundation 的 8 个步骤或 P1 只读场景的 5 个步骤全部为 `BLOCKED`；
-3. `target_accessed=false`；
-4. Transport 或记录器观察到的目标请求数为 0；
-5. 阻断原因明确且不包含设备身份或其他秘密。
+| 变更 | 必做验证 | 文档同步 |
+| --- | --- | --- |
+| allowlist、Options、Transport、Header | 允许/拒绝目标、默认零请求、无代理/重定向、固定 Header、超时和不重试测试 | `AGENTS.md`、`BLACKBOX.md`、README、REPO_MAP |
+| CaseCatalog、Validator、请求体或断言 | 每个正常/失败/边界 fixture、串行顺序、前置失败后续零请求、全量测试 | `BLACKBOX.md`、TESTING、handoff |
+| 场景 ID | 新 ID 可运行、旧 ID 不再新建、历史旧 ID 仍可读取 | README、BLACKBOX、前端显示说明 |
+| 证据格式或 EvidenceStore | 最终提交、两份 SHA 绑定、提交后不可写、篡改隔离、脱敏 | BLACKBOX、ADR、handoff |
+| 本机 API 或响应模型 | 允许/拒绝路由、只接受登记 `scenario_id`、查询和取消 | README、BLACKBOX、REPO_MAP |
+| React 前端 | typecheck、lint、Vitest、build；Playwright 只用模拟 API 或默认阻断态 | 不把页面测试写成现场 PASS |
+| 启动脚本或工作目录 | 先核对 43120；验证根目录启动、loopback、配置/runtime 归属 | README、REPO_MAP、handoff |
+| 纯 Markdown | 本地链接、命令、路径、术语、秘密与过期事实检查 | 当前状态变化只改 handoff |
 
-如果本机现有 `blackbox.config.local.json` 已处于授权态，不得为了执行默认阻断烟测擅自改写、删除或回显该文件。优先通过离线测试中的临时 Options 实例验证默认门禁。
+## 5. 现场执行前提
 
-## 6. 现场黑盒验收
+每条现场轨道开始前同时满足：
 
-### 6.1 授权前提
+- 负责人明确授权本次轨道、目标、时间和设备；
+- 目标精确为 `http://XZA000766616.lhwork.net:18000/`；
+- 使用 Windows 64 位、Revit 2019、WebView2、公司内网和非生产项目或副本；
+- 安装轨道具有管理员权限，且 Revit/Revit.exe 已退出；
+- 身份来自本设备首次安装或批准的一次性测试身份，不复制生产身份；
+- 本地质量门已通过，或未执行项和风险已经书面记录；
+- `43120` 监听进程归属已核对；未知进程不终止，本项目已有进程不重复启动；
+- `/api/status` 和 `/api/scenarios` 与预期门禁、版本化场景一致；
+- 上一阶段没有未解决 Sev-0/Sev-1，也没有未归属的未知结果。
 
-开始前必须同时满足：
+用户已确认新入口可用于迁移测试，只确定 allowlist；这不自动授权安装、Command、WebSocket 认证或正式切流。
 
-- 任务所有者或现场负责人已明确授权本次目标访问；
-- 目标仍为 [`BLACKBOX.md`](./BLACKBOX.md) 登记的唯一批准地址；
-- 已提供合法、专用且不得外泄的测试设备身份；
-- 场景必须是当前代码已登记的固定场景；外部调用者只能提交 `scenario_id`，不能提交任意 URL、Header、Prompt、Command 或请求体；
-- Release 质量门已通过，或验证记录已明确说明未执行项及风险；
-- `43120` 的监听进程已核对可执行路径和命令行。未知进程不得终止，已有本项目进程不得重复启动；
-- `/api/status`、`/api/scenarios` 显示的门禁、场景和当前活动运行符合预期。
+## 6. 分阶段执行顺序
 
-配置文件、原始需求清单、历史 run、服务在线或之前的授权都不能自动构成本次执行授权。
+1. **入口可用**：内网/DNS、页面、下载页、固定安装包响应和 404/405。
+2. **客户端可用**：人工完整下载、签名/PE、安装、首次启动、连接、About、Commands。
+3. **用户链路可用**：固定只读 Command、结构化结果、刷新后可读、独立 Oracle。
+4. **异常可恢复**：错误输入、Executor 离线、断线、重连、再次启动。
+5. **设备隔离**：两台独立 Windows 设备身份和状态不串联。
+6. **外部接口可用**：HTTP、WebSocket、SSE 安全负例、结果持久化。
+7. **切流前复核**：问题关闭、证据归档和直接切流授权。
 
-### 6.2 执行规则
+前一阶段出现 Sev-0/Sev-1、未知终态或证据归属不明时，立即停止，不进入下一阶段。
 
-1. 配置变化后，按授权重启已确认属于本项目的进程，并重新读取 `/api/status` 和 `/api/scenarios`。
-2. 只提交登记场景 `{ "scenario_id": "service.blackbox.foundation.v1" }`，不得扩展成任意 URL、endpoint、Header 或请求体代理。
-3. 本次只创建一个新的 `run_id`。P0-01～P0-08 由执行器串行运行，自动重试次数保持为 0。
-4. `202 Accepted` 只表示已入队。等待并读取终态，但不得用轮询结果覆盖或改写最终证据。
-5. 只审阅脱敏摘要和最终提交文件，不输出完整响应正文、设备身份或秘密。
-6. 任何未知结果、目标地址不符、运行归属不明或证据链不完整都必须停止，不得自动或手工重试。
+## 7. 固定场景执行规则
 
-### 6.3 PASS 判定
+1. 配置变化后，只在确认监听属于本项目并获准后重启；重新读取本机 `/api/status` 和 `/api/scenarios`。
+2. 一次只提交一个登记场景，例如 `{"scenario_id":"service.blackbox.foundation.v2"}`。
+3. 一次现场场景只创建一个新 `run_id`；步骤由执行器串行运行，自动重试为 0。
+4. `202 Accepted` 后只查询同一 run，不能用旧历史替代当前状态。
+5. 任一前置失败时，Command 后续步骤必须 `BLOCKED` 且不发送请求。
+6. 只审阅脱敏摘要和最终提交，不输出原始身份或正文。
+7. 超时、断连、响应过大、没有终态、目标不符、证据不完整或执行器异常时停止。
 
-一次现场 Foundation 运行只有同时满足以下条件，才可记录为本次业务 PASS：
+原因确认、契约或实现修复、离线回归和新的明确授权都完成后，才能在新的测试时点创建新的唯一 run。该规则不是自动重试。
 
-- 场景 ID 是 `service.blackbox.foundation.v1`；
-- 运行已进入明确终态 `PASSED`，并有完整结束时间和非空 `final_commit_id`；
-- P0-01～P0-08 八个步骤全部为 `PASSED`，每个登记断言均满足；
-- `target_accessed=true`，证明该结论不是默认阻断或纯本地模拟结果；
-- `result.json`、`events.jsonl` 和 `final.commit` 都属于同一 `run_id`；
-- `final.commit` 绑定的 `result.json` 与 `events.jsonl` SHA-256 与实际文件一致；
-- `run.completed` 的 `final_commit_id` 与最终提交一致，读取时没有篡改或隔离告警；
-- 证据中没有完整响应正文、设备身份或其他秘密。
+## 8. 人工与协议轨道
 
-P0-08 是故意不带 `X-Device-MAC` 的安全负例。它收到 HTTP 400 是预期现象，但只有“HTTP 400”“明确缺少设备身份错误”“敏感配置字段为空”三项断言全部满足时，P0-08 才应为 `PASSED`。
+### 客户端和 Revit
 
-任一 P0 步骤为 `FAILED`、`BLOCKED`、`INCONCLUSIVE`、`ERROR` 或 `CANCELLED` 时，整体不得写成 PASS。单个 HTTP 200、预期的 HTTP 400、页面显示、服务 `READY` 或历史 PASS 均不足以改变这一规则。
+- 完整下载和安装包验证由人工完成；Runner 的 F2-04 不保存 EXE，也不证明签名或安装成功。
+- About 页面记录 Revit/Executor 版本、Registry 版本、插件数和在线 Command 数；仓库报告只写设备别名或脱敏指纹。
+- About、Commands 面板和 `/api/capabilities/list` 三方计数必须一致。
+- 错误输入需要选择一个确有必填参数且仍为只读的已批准 Command；如果当前固定 Command 仅接受空对象，不能伪造该负例。
+- 正常退出不得强制结束 Revit；再次启动不重装、不重新生成身份。
 
-### 6.4 证据路径
+### 固定只读 Command
 
-从仓库根启动时，默认物理证据目录为：
+- Command ID 必须来自当前在线 Registry，并为 registered、online、non-destructive。
+- 只使用 `revit.Copilot.Context.GetCurrentDocumentInfoCommand`；若不可用，当前场景失败/阻断，不替换其他 Command。
+- 使用固定测试模型；执行前后由独立 Revit Oracle 读取预期字段和模型指纹。
+- 返回 request_id、200 或 completed 只证明生命周期片段；结果字段正确、刷新可读且模型未修改后才可形成业务 PASS。
+
+### WebSocket
+
+- `/ws/executor/` 和 `/ws/client/` 分开验证入口升级与协议认证。
+- 不发送真实身份时，101 后按协议关闭只证明入口可升级。
+- 认证只能使用批准测试身份；重复设备连接测试必须由负责人安排，避免干扰现网 Executor。
+- 固定记录 protocol version、关闭码、错误码、事件顺序和恢复时限；这些字段未确认前不能编写宽松自动化断言。
+
+### SSE
+
+- 只执行 OPTIONS、空对象和非法 JSON，不发送 Prompt。
+- 空请求不得创建正常会话或无限等待；非法 JSON 不得泄露内部堆栈、Token 或 Credential。
+- 正常 SSE、模型回复和工具调用属于另行授权的 AI 验收，不在本方案内。
+
+## 9. 证据和问题等级
+
+自动化证据目录：
 
 ```text
 runtime/blackbox-runs/runs/<run_id>/
 ```
 
-一次最终提交公开的文件只有：
+`result.json`、`events.jsonl`、`final.commit` 必须属于同一 run；最终 marker 绑定前两份文件 SHA-256，提交后不可写。任何缺失、ID/SHA 不一致或篡改均为 `ERROR / FINAL_EVIDENCE_NOT_COMMITTED`。
 
-- `result.json`：运行、步骤、断言和脱敏观察摘要；
-- `events.jsonl`：按时间追加的脱敏生命周期事件；
-- `final.commit`：绑定前两份文件 SHA-256 的最终提交 marker。
+人工/协议记录至少包含测试编号、人员和设备别名、Windows/Revit/Executor 版本、时间、预期、实际、Pass/Fail、受控截图或日志引用以及是否阻塞后续测试。完整身份和原始响应只能保存在批准的企业内部证据区。
 
-最终提交顺序是先写结果，再追加 `run.completed`，最后写 `final.commit`。最终提交完成后文件不可变；缺少 marker、ID 不匹配、SHA 不匹配或提交后被篡改时，应 fail-closed 为 `ERROR / FINAL_EVIDENCE_NOT_COMMITTED`，不能继续沿用原 PASS。
+问题等级：
 
-当前或最近一次现场 `run_id`、绝对证据路径和复核结果写入 [`NEXT_SESSION_HANDOFF.md`](./NEXT_SESSION_HANDOFF.md)，不要固化在本文档中。`runtime/` 必须保留在本机且不得提交到 Git。
+- **Sev-0（方案 P0）**：无法安装/连接、身份混用或错误执行风险；
+- **Sev-1（方案 P1）**：核心流程失败、结果错误、无法恢复或无法正常退出；
+- **Sev-2（方案 P2）**：非核心功能失败，主要流程可继续；
+- **Sev-3（方案 P3）**：文案、界面或体验问题。
 
-### 6.5 未知结果处理
+## 10. 完整切流 PASS
 
-下列情况至少属于未知或不可接受结果：超时、连接中断、响应过大、没有明确终态、目标地址不符、运行归属不明、缺少最终提交、SHA 不一致、读取被隔离或执行器异常。
+只有以下条件全部满足，才能写“具备切入正式流量的基础”：
 
-处理顺序：
+- 新用户独立完成下载、安装、首次启动和连接；
+- 至少一个批准的只读操作完成、结果正确、可重新读取且模型未修改；
+- 失败提示可理解，断线后可恢复；
+- 至少两台设备身份隔离；
+- Revit 正常退出并再次启动；
+- HTTP、WebSocket、SSE 安全负例、Command 和结果恢复符合正式契约；
+- 破坏性操作保持 fail-closed；
+- 没有未解决 Sev-0/Sev-1；
+- 自动化和人工证据完整；
+- 已取得直接切流授权。
 
-1. 立即停止本次验收，不创建第二个运行；
-2. 保留当前 `run_id`、现有证据文件和服务日志，不清理或改写；
-3. 按契约记录实际终态：通常为 `INCONCLUSIVE` 或 `ERROR`，目标明确响应但断言不符时为 `FAILED`；
-4. 在 handoff 中记录已知事实、未确认事项、证据路径和解除条件，不把推测写成根因；
-5. 完成原因确认、契约或实现修复、离线回归并获得新的现场授权后，才允许创建新的唯一运行。
-
-无自动重试是证据边界的一部分。重复运行可能掩盖瞬时失败、改变服务状态或造成证据归属混乱，不能被当作恢复手段。
-
-## 7. 本地验证与现场结论分离
-
-验证报告应把结果至少分成以下两栏：
-
-| 结论类别 | 推荐写法 | 禁止写法 |
-| --- | --- | --- |
-| 本地质量门 | “Release 构建通过；全量离线测试通过；假 Transport 未访问目标。” | “系统已验收通过。” |
-| 默认阻断烟测 | “禁用态 8 个步骤均 BLOCKED，目标请求数为 0。” | “Foundation 接口正常。” |
-| 人工网页检查 | “首页可加载并能展示已有运行摘要。” | “后端业务 PASS。” |
-| 现场黑盒验收 | “唯一 `run_id=<id>` 为 PASSED，P0-01～P0-08 全部满足，最终证据链一致。” | “之前跑通过，所以当前仍然通过。” |
-
-现场 PASS 只描述该 `run_id`、该时间、该批准目标和当前契约下的结果，不承诺长期稳定性。服务契约、目标版本、配置、校验器或证据规则发生变化后，应先更新离线回归，再根据授权决定是否执行新的现场验收。
-
-推荐记录模板：
+推荐结论模板：
 
 ```text
-改动：
-原因：
-离线验证：Release build <结果>；xUnit <通过>/<总数>
-网页检查：已执行 / 未执行（原因）
-默认阻断烟测：已执行 / 未执行（原因）
-现场验收：未执行 / run_id=<唯一 ID>，状态=<终态>
-证据：<本机相对路径或受控内部位置>
-未测试：
-安全边界影响：无 / <说明>
+正式方案版本/来源：
+正式服务器部署提交：
+测试入口：
+Revit / Executor 版本：
+测试时间、人员和设备别名：
+
+离线质量门：Pass / Fail / 未执行
+Foundation v2 HTTP：Pass / Fail / 未执行；run_id=
+Executor / Registry：Pass / Fail / 未执行；run_id=
+固定只读 Command：Pass / Fail / 未执行；run_id=
+SSE 安全负例：Pass / Fail / 未执行；run_id=
+客户端安装与连接：Pass / Fail / 未执行
+错误与断线恢复：Pass / Fail / 未执行
+多设备身份隔离：Pass / Fail / 未执行
+WebSocket：Pass / Fail / 未执行
+正常退出与再次启动：Pass / Fail / 未执行
+
+Sev-0 / Sev-1：
+Sev-2 / Sev-3：
+受控证据位置：
+最终结论：
+是否具备切入正式流量的基础：是 / 否
+切流直接授权：已取得 / 未取得
 ```

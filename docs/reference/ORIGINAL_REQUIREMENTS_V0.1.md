@@ -1,5 +1,7 @@
 # Copilot 本机服务第三方黑盒测试基础清单 v0.1
 
+> **历史资料：** 本文件描述旧 `10.30.1.106:8000`、Stable Executor 1.x 基线，已由 [`revit-executor-test-plan.md`](./revit-executor-test-plan.md) 取代。不得据此判断当前正式服务器接口、执行授权或切流状态。
+
 > 用途：验证第三方测试平台能否把当前 Windows 本机服务当作真实产品入口，通过公司内网完成页面、更新、设备状态、Command Registry、AI SSE 和会话查询等基础链路。
 >
 > 范围：当前本机服务黑盒测试；不访问正式服务器，不使用 localhost、数据库、Docker API、服务端源码或服务端日志作为测试结论。

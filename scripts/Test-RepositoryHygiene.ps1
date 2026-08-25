@@ -62,25 +62,29 @@ $options = Read-RequiredFile 'src/CFDServiceBlackbox/Configuration/BlackboxOptio
 Assert-Contains $options 'public bool BlackboxEnabled \{ get; set; \}(?!\s*=)' 'source default blackbox_enabled must be false'
 Assert-Contains $options 'public string TargetServiceBaseUrl \{ get; set; \} = string\.Empty;' 'source default target address must be empty'
 Assert-Contains $options 'DefaultServerUrl = "http://127\.0\.0\.1:43120"' 'default listener must remain 127.0.0.1:43120'
+Assert-Contains $options 'ApprovedTargetUrl = "http://XZA000766616\.lhwork\.net:18000"' 'approved target must match the formal server entry'
+if ($options -match '10\.30\.1\.106|AllowAiTests|AllowBrowserTests|TestConversationId') {
+    Fail 'obsolete target or AI/conversation/browser execution controls remain in active options'
+}
 
 $catalog = Read-RequiredFile 'src/CFDServiceBlackbox/Execution/BlackboxCaseCatalog.cs'
-if (([regex]::Matches($catalog, 'new\(\s*"P0-0[1-8]"')).Count -ne 8) {
-    Fail 'Foundation scenario must contain exactly eight registered P0 cases'
+if (([regex]::Matches($catalog, 'new\(\s*"F2-\d{2}"')).Count -ne 12) {
+    Fail 'Foundation v2 scenario must contain exactly twelve registered cases'
 }
-if (([regex]::Matches($catalog, 'new BlackboxScenarioDefinition')).Count -ne 7) {
-    Fail 'scenario catalog must contain exactly seven registered scenarios'
+if (([regex]::Matches($catalog, 'new BlackboxScenarioDefinition')).Count -ne 4) {
+    Fail 'scenario catalog must contain exactly four registered scenarios'
 }
-if (([regex]::Matches($catalog, 'new\(\s*"P1-\d{2}"')).Count -ne 5) {
-    Fail 'read-only scenario must contain exactly five registered P1 cases'
+Assert-Contains $catalog '\{"software":"Revit"\}' 'Registry request must keep the fixed Revit request body'
+Assert-Contains $catalog '"endpoint":"command/list","params":\{"software":"Revit"\}' 'command/list must keep the fixed Revit request body'
+if ($catalog -match '请只回复|/api/conversations|AllowBrowserTests|blackbox/unknown|static/updates|api/update/check') {
+    Fail 'obsolete Prompt, conversation, browser, or legacy Foundation endpoint remains active'
 }
 $models = Read-RequiredFile 'src/CFDServiceBlackbox/Models/BlackboxModels.cs'
-Assert-Contains $models 'service\.blackbox\.foundation\.v1' 'registered Foundation scenario id is missing'
-Assert-Contains $models 'service\.blackbox\.readonly\.v1' 'registered read-only scenario id is missing'
-Assert-Contains $models 'service\.blackbox\.executor-readonly\.v1' 'registered Executor read-only scenario id is missing'
-Assert-Contains $models 'service\.blackbox\.command-e2e\.v1' 'registered Command E2E scenario id is missing'
-Assert-Contains $models 'service\.blackbox\.ai-readonly\.v1' 'registered AI read-only scenario id is missing'
-Assert-Contains $models 'service\.blackbox\.conversation-readonly\.v1' 'registered conversation read-only scenario id is missing'
-Assert-Contains $models 'service\.blackbox\.browser-readonly\.v1' 'registered browser read-only scenario id is missing'
+Assert-Contains $models 'HistoricalFoundationV1 = "service\.blackbox\.foundation\.v1"' 'historical Foundation v1 evidence id must remain identifiable'
+Assert-Contains $models 'service\.blackbox\.foundation\.v2' 'registered Foundation v2 scenario id is missing'
+Assert-Contains $models 'service\.blackbox\.executor-readonly\.v2' 'registered Executor read-only v2 scenario id is missing'
+Assert-Contains $models 'service\.blackbox\.command-readonly\.v2' 'registered Command read-only v2 scenario id is missing'
+Assert-Contains $models 'service\.blackbox\.sse-negative\.v1' 'registered SSE negative scenario id is missing'
 
 $markdownFiles = Get-ChildItem -LiteralPath $repoRoot -Recurse -File -Filter '*.md' |
     Where-Object { $_.FullName -notmatch '[\\/](bin|obj|runtime|node_modules|dist)[\\/]' }

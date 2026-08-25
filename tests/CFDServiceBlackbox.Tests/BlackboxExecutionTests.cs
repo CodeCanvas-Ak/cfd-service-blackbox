@@ -1,18 +1,16 @@
-using System.Text;
-
 namespace CFDServiceBlackbox.Tests;
 
 public sealed class BlackboxExecutionTests
 {
     [Fact]
-    public async Task Foundation_executor_runs_eight_cases_serially_and_persists_only_summaries()
+    public async Task Foundation_v2_runs_twelve_fixed_cases_serially()
     {
-        var root = NewTempRoot();
+        var testRoot = NewTempRoot();
         try
         {
             var options = EnabledOptions();
-            var transport = new FakeBlackboxTransport(ResponseFor);
-            var store = new BlackboxEvidenceStore(root, "runtime/blackbox-runs");
+            var transport = new FakeBlackboxTransport(FoundationResponseFor);
+            var store = new BlackboxEvidenceStore(testRoot);
             await store.InitializeAsync();
             var executor = new BlackboxScenarioExecutor(options, store, transport);
             var run = NewRun();
@@ -20,67 +18,39 @@ public sealed class BlackboxExecutionTests
             var outcome = await executor.ExecuteAsync(run);
 
             Assert.Equal(BlackboxRunState.PASSED, outcome.State);
-            Assert.Equal(8, run.Steps.Count);
-            Assert.Equal(8, transport.Requests.Count);
-            Assert.All(run.Steps, step => Assert.Equal(BlackboxRunState.PASSED, step.State));
-            Assert.True(run.TargetAccessed);
-            Assert.False(transport.Requests.Single(request => request.Path == "/").IncludeDeviceIdentity);
-            Assert.False(transport.Requests.Single(request => request.Path.StartsWith("/floating.html", StringComparison.Ordinal)).IncludeDeviceIdentity);
-            Assert.False(transport.Requests.Single(request => request.Path.EndsWith("CopilotForDesign-Setup.exe", StringComparison.Ordinal)).IncludeDeviceIdentity);
-            Assert.False(transport.Requests.Single(request => request.Path == "/api/user/settings").IncludeDeviceIdentity);
-            Assert.All(
-                transport.Requests.Where(request => request.Path is "/api/update/check?software=revit&current_version=1.0.12&channel=stable" or "/api/agent/state" or "/api/agent/action"),
-                request => Assert.True(request.IncludeDeviceIdentity));
-
-            var resultText = await File.ReadAllTextAsync(Path.Combine(store.RootDirectory, "runs", run.RunId, "result.json"));
-            var eventsText = await File.ReadAllTextAsync(Path.Combine(store.RootDirectory, "runs", run.RunId, "events.jsonl"));
-            Assert.DoesNotContain("provider-secret", resultText, StringComparison.Ordinal);
-            Assert.DoesNotContain("provider-secret", eventsText, StringComparison.Ordinal);
-            Assert.DoesNotContain("<html>", resultText, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(12, run.Steps.Count);
+            Assert.Equal(12, transport.Requests.Count);
+            Assert.Equal(
+                ["GET", "GET", "GET", "GET", "GET", "GET", "POST", "POST", "POST", "POST", "POST", "POST"],
+                transport.Requests.Select(request => request.Method.Method).ToArray());
+            Assert.Equal(
+                ["/", "/floating.html", "/downloads/revit/production-next/"],
+                transport.Requests.Take(3).Select(request => request.Path).ToArray());
+            Assert.Equal("{}", transport.Requests[8].JsonBody);
+            Assert.Equal("""{"endpoint":"system/ping","params":{}}""", transport.Requests[9].JsonBody);
+            Assert.Equal("""{"endpoint":"unknown/test","params":{}}""", transport.Requests[10].JsonBody);
+            Assert.Equal("{bad-json", transport.Requests[11].JsonBody);
+            Assert.All(transport.Requests.Take(8), request => Assert.False(request.IncludeDeviceIdentity));
+            Assert.All(transport.Requests.Skip(8), request => Assert.True(request.IncludeDeviceIdentity));
+            Assert.All(transport.Requests, request => Assert.False(request.IncludeFloatingClientHeader));
+            Assert.False(transport.Requests[3].CaptureBody);
         }
         finally
         {
-            TryDelete(root);
+            TryDelete(testRoot);
         }
     }
 
     [Fact]
-    public async Task Foundation_requests_use_configured_timeouts()
+    public async Task Disabled_foundation_v2_is_blocked_without_requests()
     {
-        var root = NewTempRoot();
-        try
-        {
-            var options = EnabledOptions();
-            options.RequestTimeoutSeconds = 17;
-            options.AgentStateTimeoutSeconds = 9;
-            var transport = new FakeBlackboxTransport(ResponseFor);
-            var store = new BlackboxEvidenceStore(root);
-            await store.InitializeAsync();
-            var executor = new BlackboxScenarioExecutor(options, store, transport);
-
-            await executor.ExecuteAsync(NewRun());
-
-            Assert.Equal(9, transport.Requests.Single(request => request.Path == "/api/agent/state").TimeoutSeconds);
-            Assert.All(
-                transport.Requests.Where(request => request.Path != "/api/agent/state"),
-                request => Assert.Equal(17, request.TimeoutSeconds));
-        }
-        finally
-        {
-            TryDelete(root);
-        }
-    }
-
-    [Fact]
-    public async Task Disabled_foundation_is_blocked_and_makes_zero_requests()
-    {
-        var root = NewTempRoot();
+        var testRoot = NewTempRoot();
         try
         {
             var options = new BlackboxOptions();
             options.Normalize();
             var transport = new FakeBlackboxTransport(_ => throw new InvalidOperationException("no request expected"));
-            var store = new BlackboxEvidenceStore(root);
+            var store = new BlackboxEvidenceStore(testRoot);
             await store.InitializeAsync();
             var executor = new BlackboxScenarioExecutor(options, store, transport);
             var run = NewRun();
@@ -88,156 +58,192 @@ public sealed class BlackboxExecutionTests
             var outcome = await executor.ExecuteAsync(run);
 
             Assert.Equal(BlackboxRunState.BLOCKED, outcome.State);
-            Assert.Equal(8, run.Steps.Count);
-            Assert.All(run.Steps, step => Assert.Equal(BlackboxRunState.BLOCKED, step.State));
+            Assert.Equal(12, run.Steps.Count);
             Assert.Empty(transport.Requests);
             Assert.False(run.TargetAccessed);
         }
         finally
         {
-            TryDelete(root);
+            TryDelete(testRoot);
         }
     }
 
     [Fact]
-    public async Task Readonly_p1_runs_fixed_cases_serially_when_explicit_gates_are_enabled()
+    public async Task Unknown_result_stops_the_remaining_scenario_requests()
     {
-        var root = NewTempRoot();
+        var testRoot = NewTempRoot();
+        try
+        {
+            var options = EnabledOptions();
+            var transport = new FakeBlackboxTransport(_ => TestResponses.Timeout());
+            var store = new BlackboxEvidenceStore(testRoot);
+            await store.InitializeAsync();
+            var executor = new BlackboxScenarioExecutor(options, store, transport);
+            var run = NewRun();
+
+            var outcome = await executor.ExecuteAsync(run);
+
+            Assert.Equal(BlackboxRunState.INCONCLUSIVE, outcome.State);
+            Assert.Single(transport.Requests);
+            Assert.Equal(12, run.Steps.Count);
+            Assert.Equal(BlackboxRunState.INCONCLUSIVE, run.Steps[0].State);
+            Assert.All(run.Steps.Skip(1), step =>
+            {
+                Assert.Equal(BlackboxRunState.BLOCKED, step.State);
+                Assert.Equal("PREVIOUS_RESULT_UNKNOWN", step.ObservedCode);
+            });
+        }
+        finally
+        {
+            TryDelete(testRoot);
+        }
+    }
+
+    [Fact]
+    public async Task Executor_v2_uses_device_and_floating_headers_and_fixed_registry_body()
+    {
+        var testRoot = NewTempRoot();
+        try
+        {
+            var options = EnabledOptions();
+            options.AllowExecutorObservation = true;
+            var transport = new FakeBlackboxTransport(ExecutorResponseFor);
+            var store = new BlackboxEvidenceStore(testRoot);
+            await store.InitializeAsync();
+            var executor = new BlackboxScenarioExecutor(options, store, transport);
+
+            var outcome = await executor.ExecuteAsync(NewRun(BlackboxScenarioIds.ExecutorReadOnly));
+
+            Assert.Equal(BlackboxRunState.PASSED, outcome.State);
+            Assert.Equal(2, transport.Requests.Count);
+            Assert.Equal("/api/status/device-for-test", transport.Requests[0].Path);
+            Assert.Equal("/api/capabilities/list", transport.Requests[1].Path);
+            Assert.Equal("""{"software":"Revit"}""", transport.Requests[1].JsonBody);
+            Assert.All(transport.Requests, request => Assert.True(request.IncludeDeviceIdentity));
+            Assert.All(transport.Requests, request => Assert.True(request.IncludeFloatingClientHeader));
+        }
+        finally
+        {
+            TryDelete(testRoot);
+        }
+    }
+
+    [Fact]
+    public async Task Command_v2_does_not_send_command_requests_when_executor_precondition_fails()
+    {
+        var testRoot = NewTempRoot();
         try
         {
             var options = EnabledOptions();
             options.AllowExecutorObservation = true;
             options.AllowCommandTests = true;
-            var transport = new FakeBlackboxTransport(ReadOnlyResponseFor);
-            var store = new BlackboxEvidenceStore(root);
+            var transport = new FakeBlackboxTransport(request => request.Path.StartsWith("/api/status", StringComparison.Ordinal)
+                ? TestResponses.Json(200, """{"ok":true,"software":"Revit","executors":[],"software_version":"2019","executor_version":"2.0.3","last_seen_at":"2026-08-24T00:00:00Z","commands_version":3}""")
+                : ExecutorResponseFor(request));
+            var store = new BlackboxEvidenceStore(testRoot);
             await store.InitializeAsync();
             var executor = new BlackboxScenarioExecutor(options, store, transport);
-            var run = NewRun(BlackboxScenarioIds.ReadOnly);
+            var run = NewRun(BlackboxScenarioIds.CommandReadOnly);
 
             var outcome = await executor.ExecuteAsync(run);
 
-            Assert.Equal(BlackboxRunState.PASSED, outcome.State);
+            Assert.Equal(BlackboxRunState.FAILED, outcome.State);
+            Assert.Equal(2, transport.Requests.Count);
             Assert.Equal(5, run.Steps.Count);
-            Assert.Equal(5, transport.Requests.Count);
-            Assert.Equal("context", System.Text.Json.JsonDocument.Parse(transport.Requests[2].JsonBody!).RootElement.GetProperty("params").GetProperty("query").GetString());
-            Assert.False(transport.Requests.Single(request => request.Path == "/revit-command-template.zip").CaptureBody);
+            Assert.All(run.Steps.Skip(2), step => Assert.Equal(BlackboxRunState.BLOCKED, step.State));
+            Assert.DoesNotContain(transport.Requests, request => request.Path == "/api/commands/execute");
         }
         finally
         {
-            TryDelete(root);
+            TryDelete(testRoot);
         }
     }
 
     [Fact]
-    public async Task Readonly_p1_without_explicit_gates_is_blocked_without_requests()
+    public async Task Command_v2_uses_fixed_software_command_id_and_empty_args()
     {
-        var root = NewTempRoot();
+        var testRoot = NewTempRoot();
+        try
+        {
+            var options = EnabledOptions();
+            options.AllowExecutorObservation = true;
+            options.AllowCommandTests = true;
+            var transport = new FakeBlackboxTransport(CommandResponseFor);
+            var store = new BlackboxEvidenceStore(testRoot);
+            await store.InitializeAsync();
+            var executor = new BlackboxScenarioExecutor(options, store, transport);
+
+            var outcome = await executor.ExecuteAsync(NewRun(BlackboxScenarioIds.CommandReadOnly));
+
+            Assert.Equal(BlackboxRunState.PASSED, outcome.State);
+            Assert.Equal(5, transport.Requests.Count);
+            Assert.Equal("""{"endpoint":"command/list","params":{"software":"Revit"}}""", transport.Requests[2].JsonBody);
+            Assert.Contains(BlackboxScenarioIds.ReadOnlyCommandId, transport.Requests[3].JsonBody, StringComparison.Ordinal);
+            Assert.Equal(
+                $"{{\"command_id\":\"{BlackboxScenarioIds.ReadOnlyCommandId}\",\"args\":{{}}}}",
+                transport.Requests[4].JsonBody);
+        }
+        finally
+        {
+            TryDelete(testRoot);
+        }
+    }
+
+    [Fact]
+    public async Task Sse_negative_v1_sends_no_prompt_and_requires_explicit_gate()
+    {
+        var testRoot = NewTempRoot();
         try
         {
             var options = EnabledOptions();
             var transport = new FakeBlackboxTransport(_ => throw new InvalidOperationException("no request expected"));
-            var store = new BlackboxEvidenceStore(root);
+            var store = new BlackboxEvidenceStore(testRoot);
             await store.InitializeAsync();
             var executor = new BlackboxScenarioExecutor(options, store, transport);
 
-            var run = NewRun(BlackboxScenarioIds.ReadOnly);
-            var outcome = await executor.ExecuteAsync(run);
+            var blocked = await executor.ExecuteAsync(NewRun(BlackboxScenarioIds.SseNegative));
 
-            Assert.Equal(BlackboxRunState.BLOCKED, outcome.State);
-            Assert.Equal(5, run.Steps.Count);
+            Assert.Equal(BlackboxRunState.BLOCKED, blocked.State);
             Assert.Empty(transport.Requests);
+
+            options.AllowSseNegativeTests = true;
+            transport = new FakeBlackboxTransport(SseResponseFor);
+            executor = new BlackboxScenarioExecutor(options, store, transport);
+            var passed = await executor.ExecuteAsync(NewRun(BlackboxScenarioIds.SseNegative));
+
+            Assert.Equal(BlackboxRunState.PASSED, passed.State);
+            Assert.Equal(new string?[] { null, "{}", "{bad-json" }, transport.Requests.Select(request => request.JsonBody).ToArray());
+            Assert.DoesNotContain(transport.Requests, request => request.JsonBody?.Contains("message", StringComparison.OrdinalIgnoreCase) == true);
+            Assert.All(transport.Requests, request => Assert.False(request.IncludeDeviceIdentity));
         }
         finally
         {
-            TryDelete(root);
+            TryDelete(testRoot);
         }
     }
 
     [Fact]
-    public async Task Readonly_template_request_discards_binary_body()
+    public async Task Run_manager_commits_terminal_foundation_v2_result()
     {
-        var options = EnabledOptions();
-        options.AllowExecutorObservation = true;
-        options.AllowCommandTests = true;
-        var handler = new RecordingHandler(_ =>
-        {
-            var content = new ByteArrayContent(new byte[] { 0x50, 0x4b, 0x03, 0x04 });
-            content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/zip");
-            return new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = content };
-        });
-        using var client = new HttpClient(handler);
-        var transport = new HttpBlackboxTransport(options, client);
-
-        var response = await transport.SendAsync(new BlackboxRequest(
-            HttpMethod.Get,
-            "/revit-command-template.zip",
-            null,
-            false,
-            3,
-            CaptureBody: false));
-
-        Assert.True(response.TransportSucceeded);
-        Assert.Equal(string.Empty, response.Body);
-        Assert.Equal(4, response.ResponseBytes);
-        Assert.Single(handler.Requests);
-        Assert.False(handler.Requests[0].Headers.Contains("X-Device-MAC"));
-    }
-
-    [Fact]
-    public async Task Executor_readonly_runs_fixed_status_and_registry_cases()
-    {
-        var root = NewTempRoot();
+        var testRoot = NewTempRoot();
         try
         {
             var options = EnabledOptions();
-            options.AllowExecutorObservation = true;
-            options.AllowCommandTests = true;
-            var transport = new FakeBlackboxTransport(ExecutorReadOnlyResponseFor);
-            var store = new BlackboxEvidenceStore(root);
-            await store.InitializeAsync();
-            var executor = new BlackboxScenarioExecutor(options, store, transport);
-            var run = NewRun(BlackboxScenarioIds.ExecutorReadOnly);
-
-            var outcome = await executor.ExecuteAsync(run);
-
-            Assert.Equal(BlackboxRunState.PASSED, outcome.State);
-            Assert.Equal(2, run.Steps.Count);
-            Assert.Equal("/api/status/device-for-test", transport.Requests[0].Path);
-            Assert.Equal("/api/capabilities/list", transport.Requests[1].Path);
-            Assert.False(transport.Requests[0].IncludeDeviceIdentity);
-            Assert.True(transport.Requests[1].IncludeDeviceIdentity);
-        }
-        finally
-        {
-            TryDelete(root);
-        }
-    }
-
-    [Fact]
-    public async Task Run_manager_commits_terminal_result_and_exposes_public_evidence_paths()
-    {
-        var root = NewTempRoot();
-        try
-        {
-            var options = EnabledOptions();
-            var transport = new FakeBlackboxTransport(ResponseFor);
-            var store = new BlackboxEvidenceStore(root);
-            var executor = new BlackboxScenarioExecutor(options, store, transport);
+            var store = new BlackboxEvidenceStore(testRoot);
+            var executor = new BlackboxScenarioExecutor(options, store, new FakeBlackboxTransport(FoundationResponseFor));
             await using var manager = new BlackboxRunManager(store, executor);
             await manager.InitializeAsync();
 
             var started = await manager.StartAsync(BlackboxScenarioIds.Foundation);
-            Assert.True(started.Started);
             var terminal = await TestWait.UntilTerminalAsync(manager, started.Run!.RunId);
 
             Assert.Equal(BlackboxRunState.PASSED, terminal.State);
             Assert.False(string.IsNullOrWhiteSpace(terminal.FinalCommitId));
-            Assert.Contains("/runtime/blackbox-runs/runs/", terminal.Evidence.ResultPath, StringComparison.Ordinal);
             Assert.True(File.Exists(Path.Combine(store.RootDirectory, "runs", terminal.RunId, "final.commit")));
         }
         finally
         {
-            TryDelete(root);
+            TryDelete(testRoot);
         }
     }
 
@@ -261,48 +267,50 @@ public sealed class BlackboxExecutionTests
         return options;
     }
 
-    private static BlackboxResponse ReadOnlyResponseFor(BlackboxRequest request) =>
-        request.Path switch
-        {
-            "/api/agent/action" when request.JsonBody?.Contains("system/software", StringComparison.Ordinal) == true =>
-                TestResponses.Json(200, """{"ok":true,"endpoint":"system/software","result":{"software":"Revit","version":"2026","commands_version":3}}"""),
-            "/api/agent/action" when request.JsonBody?.Contains("command/list", StringComparison.Ordinal) == true =>
-                TestResponses.Json(200, """{"ok":true,"endpoint":"command/list","result":{"total":1,"commands":[{"id":"read-only"}]}}"""),
-            "/api/agent/action" when request.JsonBody?.Contains("command/search", StringComparison.Ordinal) == true =>
-                TestResponses.Json(200, """{"ok":true,"endpoint":"command/search","result":{"total":0,"results":[]}}"""),
-            "/api/agent/action" when request.JsonBody?.Contains("command/schema", StringComparison.Ordinal) == true =>
-                TestResponses.Json(200, $"{{\"ok\":true,\"endpoint\":\"command/schema\",\"result\":{{\"schema\":{{\"type\":\"object\"}},\"command_id\":\"{BlackboxScenarioIds.ReadOnlyCommandId}\"}}}}"),
-            "/revit-command-template.zip" => TestResponses.Installer(bytes: 4096),
-            _ => TestResponses.Json(500, """{"error":"unexpected"}""")
-        };
+    private static BlackboxResponse FoundationResponseFor(BlackboxRequest request) => request.Path switch
+    {
+        "/downloads/revit/production-next/" when request.Method == HttpMethod.Post => TestResponses.Json(405, """{"error":"method not allowed"}"""),
+        "/downloads/revit/production-next/" => TestResponses.Html(200, "<html>Revit 2019 Executor 2.0.3 CopilotForDesign-ProductionNext-Setup.exe</html>"),
+        "/" or "/floating.html" => TestResponses.Html(200),
+        "/downloads/revit/production-next/2.0.3/CopilotForDesign-ProductionNext-Setup.exe" when request.Method == HttpMethod.Get => TestResponses.Installer(),
+        "/downloads/revit/production-next/2.0.4/CopilotForDesign-ProductionNext-Setup.exe" => TestResponses.Json(404, """{"error":"not found"}"""),
+        "/downloads/revit/production-next/2.0.3/other.exe" => TestResponses.Json(404, """{"error":"not found"}"""),
+        "/downloads/revit/production-next/2.0.3/CopilotForDesign-ProductionNext-Setup.exe" => TestResponses.Json(405, """{"error":"method not allowed"}"""),
+        "/api/agent/state" => TestResponses.Json(200, """{"status":"running","active_agents":0}"""),
+        "/api/agent/action" when request.JsonBody == "{bad-json" => TestResponses.Json(400, """{"error":"invalid JSON"}"""),
+        "/api/agent/action" when request.JsonBody?.Contains("unknown/test", StringComparison.Ordinal) == true => TestResponses.Json(404, """{"ok":false,"error":"unknown endpoint"}"""),
+        "/api/agent/action" => TestResponses.Json(200, """{"ok":true,"endpoint":"system/ping","result":{"status":"ok"}}"""),
+        _ => TestResponses.Json(500, """{"error":"unexpected"}""")
+    };
 
-    private static BlackboxResponse ExecutorReadOnlyResponseFor(BlackboxRequest request) =>
-        request.Path switch
-        {
-            "/api/status/device-for-test" => TestResponses.Json(200, """{"ok":true,"software":"Revit","executors":[{"online":true}],"software_version":"2026","executor_version":"1.0.13","commands_version":3}"""),
-            "/api/capabilities/list" => TestResponses.Json(200, """{"ok":true,"total":1,"commands":[{"id":"read-only","online":true}]}"""),
-            _ => TestResponses.Json(500, """{"error":"unexpected"}""")
-        };
+    private static BlackboxResponse ExecutorResponseFor(BlackboxRequest request) => request.Path switch
+    {
+        "/api/status/device-for-test" => TestResponses.Json(200, """{"ok":true,"software":"Revit","executors":[{"online":true}],"software_version":"2019","executor_version":"2.0.3","last_seen_at":"2026-08-24T00:00:00Z","commands_version":3}"""),
+        "/api/capabilities/list" => TestResponses.Json(200, $"{{\"ok\":true,\"total\":1,\"commands\":[{{\"command_id\":\"{BlackboxScenarioIds.ReadOnlyCommandId}\",\"name\":\"Get document info\",\"software\":\"Revit\",\"availability\":\"online\",\"plugin_name\":\"Copilot.Context\",\"plugin_display_name\":\"Context\",\"plugin_version\":\"2.0.3\",\"plugin_is_built_in\":true,\"registration_status\":\"registered\",\"is_destructive\":false,\"input_schema\":{{}},\"output_schema\":{{}}}}]}}"),
+        _ => TestResponses.Json(500, """{"error":"unexpected"}""")
+    };
 
-    private static BlackboxResponse ResponseFor(BlackboxRequest request) =>
-        request.Path switch
-        {
-            "/" => TestResponses.Html(200, "<html><body>Copilot provider-secret</body></html>"),
-            var p when p.StartsWith("/floating.html", StringComparison.Ordinal) =>
-                TestResponses.Html(200, "<html><body>Floating</body></html>"),
-            "/static/updates/CopilotForDesign-Setup.exe" => TestResponses.Installer(),
-            "/api/update/check?software=revit&current_version=1.0.12&channel=stable" =>
-                TestResponses.Json(200, """{"latest_version":"1.0.13","update_available":true,"package_url":"/static/setup.exe","package_size":100,"integrity":{"sha256":"not-persisted"}}"""),
-            "/api/agent/state" => TestResponses.Json(200, """{"status":"running","active_agents":0}"""),
-            "/api/agent/action" when request.JsonBody?.Contains("blackbox/unknown", StringComparison.Ordinal) == true =>
-                TestResponses.Json(404, """{"ok":false,"error":"unknown endpoint"}"""),
-            "/api/agent/action" => TestResponses.Json(200, """{"ok":true,"endpoint":"system/ping","result":{"status":"ok"}}"""),
-            "/api/user/settings" => TestResponses.Json(400, """{"error":"missing X-Device-MAC","provider_key":null}"""),
-            _ => TestResponses.Json(500, """{"error":"unexpected"}""")
-        };
+    private static BlackboxResponse CommandResponseFor(BlackboxRequest request)
+    {
+        if (request.Path.StartsWith("/api/status/", StringComparison.Ordinal) || request.Path == "/api/capabilities/list")
+            return ExecutorResponseFor(request);
+        if (request.JsonBody?.Contains("command/list", StringComparison.Ordinal) == true)
+            return TestResponses.Json(200, $"{{\"ok\":true,\"endpoint\":\"command/list\",\"result\":{{\"commands\":[{{\"command_id\":\"{BlackboxScenarioIds.ReadOnlyCommandId}\",\"name\":\"Get document info\"}}]}}}}");
+        if (request.JsonBody?.Contains("command/schema", StringComparison.Ordinal) == true)
+            return TestResponses.Json(200, """{"ok":true,"endpoint":"command/schema","result":{"available":true,"input_schema":{},"output_schema":{}}}""");
+        if (request.Path == "/api/commands/execute")
+            return TestResponses.Json(200, """{"request_id":"request-1","status":"completed","result":{"document":{"title":"test"}}}""");
+        return TestResponses.Json(500, """{"error":"unexpected"}""");
+    }
+
+    private static BlackboxResponse SseResponseFor(BlackboxRequest request) => request.Method == HttpMethod.Options
+        ? new BlackboxResponse(true, 204, null, 0, string.Empty)
+        : request.JsonBody == "{}"
+            ? TestResponses.Json(400, """{"error":"validation required"}""")
+            : new BlackboxResponse(true, 400, "text/event-stream", 32, "event:error\ndata:invalid json\n\nevent:done\n\n");
 
     private static string NewTempRoot() =>
-        Path.Combine(Path.GetTempPath(), "cfd-proof-runner-blackbox-tests", Guid.NewGuid().ToString("N"));
+        Path.Combine(Path.GetTempPath(), "cfd-service-blackbox-tests", Guid.NewGuid().ToString("N"));
 
     private static void TryDelete(string path)
     {

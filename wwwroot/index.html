@@ -23,10 +23,10 @@
       </nav>
       <div class="sidebar-note">
         <span class="eyebrow">运行边界</span>
-        <p>只展示本机黑盒服务产生的脱敏摘要，不创建目标请求。</p>
+        <p>仅展示已登记场景的脱敏摘要；单个场景通过不等于完整切流通过。</p>
         <span class="boundary-tag">FIXED SCENARIO ONLY</span>
       </div>
-      <div class="sidebar-footer">Service Blackbox · v1</div>
+      <div class="sidebar-footer">Formal Server Contract · v2</div>
     </aside>
 
     <div class="content-shell">
@@ -43,8 +43,8 @@
 
       <main>
         <section id="overview" class="page-intro" aria-labelledby="page-title">
-          <div><span class="eyebrow">QUALITY OVERVIEW</span><h1 id="page-title">质量总览</h1><p>从固定场景、运行状态和最终证据三个角度，确认当前 CFD 服务是否形成可复核结论。</p></div>
-          <div class="intro-meta"><span class="read-only-tag"><span class="status-dot"></span>只读视图</span><span id="last-updated" class="timestamp" aria-live="polite">尚未更新</span></div>
+          <div><span class="eyebrow">QUALITY OVERVIEW</span><h1 id="page-title">质量总览</h1><p>查看正式服务器自动化子场景的局部结论；完整切流仍需人工实操与协议验收。</p></div>
+          <div class="intro-meta"><span class="read-only-tag"><span class="status-dot"></span>局部验收</span><span id="last-updated" class="timestamp" aria-live="polite">尚未更新</span></div>
         </section>
 
         <section id="gate-banner" class="gate-banner neutral" aria-live="polite"><div class="gate-icon" aria-hidden="true">●</div><div><p class="gate-title">正在确认检查环境</p><p id="gate-message" class="gate-message">正在读取当前连接状态…</p></div></section>
@@ -63,10 +63,10 @@
             <div class="result-metrics"><div><span id="latest-passed-count" class="result-number">—</span><span>通过项目</span></div><div><span id="latest-failed-count" class="result-number">—</span><span>需关注</span></div><div><span id="latest-target-accessed" class="result-number">—</span><span>目标访问</span></div><div><span id="latest-duration" class="result-number">—</span><span>总耗时</span></div></div>
             <div id="step-results" class="step-results"><div class="loading-state">正在读取各项结果…</div></div>
           </article>
-          <aside class="context-card" aria-label="运行上下文"><div class="section-heading"><div><span class="eyebrow">RUN CONTEXT</span><h2>运行上下文</h2></div></div><dl class="context-list"><div><dt>监听地址</dt><dd class="monospace">127.0.0.1:43120</dd></div><div><dt>场景策略</dt><dd>固定登记场景</dd></div><div><dt>请求策略</dt><dd>串行 · 无自动重试</dd></div><div><dt>证据策略</dt><dd>最终提交后发布结论</dd></div></dl><div class="context-divider"></div><p class="context-note">页面只读取同源状态、场景和运行历史。运行结论仍以黑盒服务的最终证据提交为准。</p></aside>
+          <aside class="context-card" aria-label="运行上下文"><div class="section-heading"><div><span class="eyebrow">RUN CONTEXT</span><h2>运行上下文</h2></div></div><dl class="context-list"><div><dt>监听地址</dt><dd class="monospace">127.0.0.1:43120</dd></div><div><dt>正式契约</dt><dd>Revit 2019 · Executor 2.0.3</dd></div><div><dt>场景策略</dt><dd>固定登记场景</dd></div><div><dt>请求策略</dt><dd>串行 · 无自动重试</dd></div><div><dt>证据策略</dt><dd>最终提交后发布结论</dd></div></dl><div class="context-divider"></div><p class="context-note">页面展示同源状态、场景和运行历史；单个场景通过不等于完整切流通过。</p></aside>
         </section>
 
-        <section id="scenarios" aria-labelledby="scenario-heading"><div class="section-heading section-heading-spaced"><div><span class="eyebrow">TEST CATALOG</span><h2 id="scenario-heading">检查场景</h2></div><p class="timestamp">P0 与 P1 分开保留，场景目录为只读</p></div><div id="scenario-list" class="scenario-list"><div class="loading-state">正在读取检查范围…</div></div></section>
+        <section id="scenarios" aria-labelledby="scenario-heading"><div class="section-heading section-heading-spaced"><div><span class="eyebrow">TEST CATALOG</span><h2 id="scenario-heading">检查场景</h2></div><p class="timestamp">F2 / E2 / C2 / S1 均为局部自动化结论</p></div><div id="scenario-list" class="scenario-list"><div class="loading-state">正在读取检查范围…</div></div></section>
 
         <section id="runs" aria-labelledby="runs-heading"><div class="section-heading section-heading-spaced"><div><span class="eyebrow">EXECUTION HISTORY</span><h2 id="runs-heading">运行历史</h2></div><p id="history-count" class="timestamp">终态和证据摘要</p></div><div class="history-filters" aria-label="运行历史筛选"><label>场景<select id="history-scenario-filter"><option value="ALL">全部场景</option></select></label><label>结论<select id="history-state-filter"><option value="ALL">全部状态</option><option value="PASSED">通过</option><option value="FAILED">未通过</option><option value="BLOCKED">暂不可检查</option><option value="INCONCLUSIVE">待确认</option><option value="ERROR">读取异常</option><option value="CANCELLED">已停止</option></select></label><label class="history-search">运行编号<input id="history-run-search" type="search" placeholder="搜索 run_id" autocomplete="off"></label><button id="clear-history-filters" class="button-quiet" type="button">清除筛选</button></div><div class="table-wrap"><table><thead><tr><th>结论</th><th>场景</th><th>运行编号</th><th>通过情况</th><th>开始时间</th><th>目标访问</th></tr></thead><tbody id="run-list"><tr><td colspan="6" class="loading-cell">正在读取运行历史…</td></tr></tbody></table></div><p id="history-warning" class="history-warning" hidden></p></section>
 

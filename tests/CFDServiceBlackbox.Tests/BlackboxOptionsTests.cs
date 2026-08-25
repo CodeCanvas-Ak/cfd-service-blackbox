@@ -14,6 +14,11 @@ public sealed class BlackboxOptionsTests
         Assert.Equal(string.Empty, options.TargetServiceBaseUrl);
         Assert.False(options.IsApprovedTarget);
         Assert.True(BlackboxOptions.IsApprovedLoopbackServerUrl(options.ServerUrl));
+        Assert.Equal("2019", options.ExpectedRevitVersion);
+        Assert.Equal("2.0.3", options.ExpectedExecutorVersion);
+        Assert.False(options.AllowExecutorObservation);
+        Assert.False(options.AllowCommandTests);
+        Assert.False(options.AllowSseNegativeTests);
     }
 
     [Theory]
@@ -30,13 +35,15 @@ public sealed class BlackboxOptionsTests
     }
 
     [Theory]
-    [InlineData("http://10.30.1.106:8000", true)]
-    [InlineData("http://10.30.1.106:8000/", true)]
-    [InlineData("https://10.30.1.106:8000", false)]
-    [InlineData("http://10.30.1.106:8001", false)]
-    [InlineData("http://127.0.0.1:8000", false)]
-    [InlineData("http://10.30.1.107:8000", false)]
-    [InlineData("http://10.30.1.106:8000/?x=1", false)]
+    [InlineData("http://XZA000766616.lhwork.net:18000", true)]
+    [InlineData("http://xza000766616.lhwork.net:18000/", true)]
+    [InlineData("http://10.30.1.106:8000", false)]
+    [InlineData("https://XZA000766616.lhwork.net:18000", false)]
+    [InlineData("http://XZA000766616.lhwork.net:18001", false)]
+    [InlineData("http://127.0.0.1:18000", false)]
+    [InlineData("http://user@XZA000766616.lhwork.net:18000", false)]
+    [InlineData("http://XZA000766616.lhwork.net:18000/other", false)]
+    [InlineData("http://XZA000766616.lhwork.net:18000/?x=1", false)]
     public void Target_allowlist_is_exact(string value, bool expected)
     {
         Assert.Equal(expected, BlackboxOptions.TryParseApprovedTarget(value, out _));

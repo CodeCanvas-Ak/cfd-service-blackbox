@@ -1,10 +1,23 @@
 # CFD Service Blackbox
 
-这是从 `cfd-proof-runner` 抽离出的独立 Windows/.NET 8 本机服务黑盒测试项目。它在 `127.0.0.1:43120` 提供最小 API，当前登记 Foundation P0-01～P0-08、Executor/Registry 前置只读 P0-09～P0-10、固定只读 Command 端到端 P0-09～P0-11 和 Agent Bridge 只读 P1-01～P1-05 四个固定场景。
+这是独立的 Windows/.NET 8 本机黑盒与证据服务，监听 `127.0.0.1:43120`。它承担 Revit Executor 正式服务器切流验收中的固定 HTTP 自动化，不单独替代客户端安装、真实 Revit UI、WebSocket 协议、多设备、断线恢复或独立业务 Oracle。
 
-项目默认 fail-closed：未创建本机配置、未启用开关或缺少授权的专用测试设备身份时，只能得到 `BLOCKED`，不会访问目标服务。完整安全、API、证据和现场顺序见 [`docs/BLACKBOX.md`](./docs/BLACKBOX.md)。
+当前迁移期批准入口是 `http://XZA000766616.lhwork.net:18000/`，目标版本为 Autodesk Revit 2019、Executor 2.0.3。正式接口与总标准见 [`docs/reference/revit-executor-test-plan.md`](./docs/reference/revit-executor-test-plan.md)，Runner 固定契约见 [`docs/BLACKBOX.md`](./docs/BLACKBOX.md)。
 
-## 最短开始路径
+项目默认 fail-closed：源码默认目标为空且 `blackbox_enabled=false`；未获得本次授权、未配置精确目标或缺少专用测试设备身份时，只返回 `BLOCKED`，不会访问正式服务器。
+
+## 当前固定场景
+
+- `service.blackbox.foundation.v2`：入口、Floating、2.0.3 下载路径、404/405、Agent state/ping/错误负例。
+- `service.blackbox.executor-readonly.v2`：Revit 2019、Executor 2.0.3 和 `software=Revit` 在线 Registry。
+- `service.blackbox.command-readonly.v2`：前置、Command list/schema 和固定 `GetCurrentDocumentInfoCommand` 只读执行；需要独立 Oracle 才能判定业务正确。
+- `service.blackbox.sse-negative.v1`：OPTIONS、空对象、非法 JSON；不发送真实 Prompt。
+
+旧 `service.blackbox.foundation.v1` 等场景 ID 只保留在历史证据中，不再登记为新运行。历史结果不能外推为新入口 PASS。
+
+## 离线构建与测试
+
+从项目根目录执行：
 
 ```powershell
 Set-Location 'C:\Users\w_ankaieryasen\Desktop\cfd-service-blackbox'
@@ -20,49 +33,51 @@ dotnet build .\CFDServiceBlackbox.sln -c Release --no-restore
 dotnet test .\CFDServiceBlackbox.sln -c Release --no-build --no-restore
 ```
 
-前端源码位于 `frontend/`，使用 React、TypeScript 和 Vite。开发时可在 `frontend/` 执行 `npm run dev`，Vite 会把 `/api` 和 `/runtime/blackbox-runs` 代理到本机 `127.0.0.1:43120`；前端代码始终使用同源相对路径。生产构建输出到 `frontend/dist/`，由 ASP.NET Core 项目复制到应用输出目录的 `wwwroot/`。`frontend/node_modules/` 和 `frontend/dist/` 是构建产物，不得提交。
+前端源码位于 `frontend/`，使用 React、TypeScript 和 Vite。生产构建输出 `frontend/dist/`，由 ASP.NET Core 项目复制到输出目录的 `wwwroot/`；`node_modules/`、`dist/`、`bin/`、`obj/` 均不得提交。
 
-`.NET` 构建要求先存在 `frontend/dist/index.html`；缺少产物时会明确提示先执行上述前端安装和构建命令，不会静默发布空白页面。
+这些命令只做离线质量验证，不启动服务、不创建 run、不访问正式入口，也不构成现场 PASS。
 
-未创建或未启用 `blackbox.config.local.json` 时，以默认安全态启动：
+## 默认安全态启动
+
+启动前先检查 `43120`。已有监听时必须核对 PID、可执行路径和命令行；未知进程不得终止，本项目已有进程不得重复启动。
 
 ```powershell
+Get-NetTCPConnection -LocalAddress '127.0.0.1' -LocalPort 43120 -State Listen -ErrorAction SilentlyContinue
 .\Start-CFDServiceBlackbox.ps1
 Invoke-RestMethod http://127.0.0.1:43120/api/status
 Invoke-RestMethod http://127.0.0.1:43120/api/scenarios
 ```
 
-启动后也可在浏览器打开 `http://127.0.0.1:43120/`。首页由 React 生产构建提供，是本机验收工作区：默认只读取状态、场景和历史；用户明确点击已登记场景的“运行此场景”后，才会通过固定 `scenario_id` 创建一次运行，不接受任意 URL、Header 或请求体。
+首页 `http://127.0.0.1:43120/` 默认只读取本机状态、固定场景和历史。只有用户明确点击已登记场景后，才会向本机 `/api/runs` 提交固定 `scenario_id`；页面不能构造任意目标请求。
 
-启动脚本会拒绝接管已占用的 `43120`。它不会覆盖现有本机配置；如果配置已处于授权态，启动后也会处于授权态。进程启动成功后会继续运行；停止前必须核对监听 PID、可执行路径和命令行属于本项目，并取得任务所有者明确授权。不要终止未知进程。
+## 本机配置
 
-## 配置
-
-只有在获得现场负责人明确授权后，才复制示例并填写本机未跟踪配置：
+只有在具体现场轨道获得授权后，才复制示例：
 
 ```powershell
 Copy-Item .\blackbox.config.example.json .\blackbox.config.local.json
 ```
 
-`blackbox.config.local.json` 和 `runtime/` 已被忽略，不得提交。配置键和门禁说明见 [`docs/BLACKBOX.md`](./docs/BLACKBOX.md)。不要把示例配置视为授权。
+`blackbox.config.local.json` 和 `runtime/` 已被 Git 忽略，不得提交、回显或清理。配置变化后必须重启已确认属于本项目的进程，再读取 `/api/status` 和 `/api/scenarios`。
 
-当前场景：
+示例字段：
 
-- `service.blackbox.foundation.v1`：P0-01～P0-08 Foundation 基线。
-- `service.blackbox.readonly.v1`：P1-01～P1-05，只读查询软件状态、Command Registry 和模板元数据；需要显式只读权限，Skills/Plugins 尚未登记。
-- `service.blackbox.executor-readonly.v1`：P0-09～P0-10，读取正式 Executor 在线状态和 `/api/capabilities/list` 的在线 Command 摘要；需要显式只读权限，不执行 Command。
-- `service.blackbox.command-e2e.v1`：先读取 P0-09/P0-10，再尝试固定 `revit.Copilot.Context.GetCurrentDocumentInfoCommand`；请求不接受替换 Command，前置结果和执行结果分别记录。
+- `target_service_base_url`：只允许当前批准入口；
+- `test_device_id`：合法专用测试设备身份，仅用于出站请求；
+- `allow_executor_observation`：Executor/Registry 观察门禁；
+- `allow_command_tests`：固定只读 Command 门禁；
+- `allow_sse_negative_tests`：无 Prompt SSE 负例门禁；
+- `expected_revit_version`、`expected_executor_version`：当前版本断言。
 
 ## 阅读路线
 
-1. [`AGENTS.md`](./AGENTS.md)：稳定安全和操作边界。
-2. [`CONTRIBUTING.md`](./CONTRIBUTING.md)：分支、提交、质量门和 PR 规范。
-3. [`docs/README.md`](./docs/README.md)：文档职责和统一索引。
-4. [`docs/NEXT_SESSION_HANDOFF.md`](./docs/NEXT_SESSION_HANDOFF.md)：当前状态和未完成事项。
-5. [`docs/REPO_MAP.md`](./docs/REPO_MAP.md)：代码地图、入口、依赖和调试路线。
-6. [`docs/BLACKBOX.md`](./docs/BLACKBOX.md)：Foundation 契约和证据规则。
-7. [`docs/TESTING.md`](./docs/TESTING.md)：测试分层、质量门和现场验收规则。
-8. [`CONTRIBUTING.md`](./CONTRIBUTING.md)：分支、提交、质量门、文档同步和 PR 检查清单。
-9. [`docs/reference/ORIGINAL_REQUIREMENTS_V0.1.md`](./docs/reference/ORIGINAL_REQUIREMENTS_V0.1.md)：原始需求参考，不是执行授权。
+1. [`AGENTS.md`](./AGENTS.md)：现场保护、当前目标和安全边界。
+2. [`docs/reference/revit-executor-test-plan.md`](./docs/reference/revit-executor-test-plan.md)：当前正式接口、限制和切流标准。
+3. [`docs/NEXT_SESSION_HANDOFF.md`](./docs/NEXT_SESSION_HANDOFF.md)：当前迁移状态和未完成事项。
+4. [`docs/BLACKBOX.md`](./docs/BLACKBOX.md)：固定场景、请求、断言和证据契约。
+5. [`docs/TESTING.md`](./docs/TESTING.md)：离线质量门、分轨现场验收和切流判定。
+6. [`docs/REPO_MAP.md`](./docs/REPO_MAP.md)：代码入口、模块和调试路线。
+7. [`CONTRIBUTING.md`](./CONTRIBUTING.md)：分支、提交、CI 和 PR 规范。
+8. [`docs/reference/ORIGINAL_REQUIREMENTS_V0.1.md`](./docs/reference/ORIGINAL_REQUIREMENTS_V0.1.md)：旧目标历史来源，不再是当前接口依据。
 
-本目录已初始化独立 Git 仓库，默认分支为 `main`，唯一批准远端是私有 [`CodeCanvas-Ak/cfd-service-blackbox`](https://github.com/CodeCanvas-Ak/cfd-service-blackbox)。未经用户明确要求，不要新增或替换 remote、改为公开仓库、force-push、删除远端内容或创建对外发布。
+唯一批准远端是私有 [`CodeCanvas-Ak/cfd-service-blackbox`](https://github.com/CodeCanvas-Ak/cfd-service-blackbox)。未经明确授权，不新增/替换 remote、不改公开性、不 fork、不 force-push、不删除远端内容。

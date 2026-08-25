@@ -20,24 +20,25 @@ public sealed class BlackboxTransportTests
         var transport = new HttpBlackboxTransport(options, client);
 
         var response = await transport.SendAsync(new BlackboxRequest(
-            HttpMethod.Post,
-            "/api/agent/state",
-            "{}",
+            HttpMethod.Get,
+            "/api/status/device-for-test",
+            null,
             true,
-            3));
+            3,
+            IncludeFloatingClientHeader: true));
 
         Assert.True(response.TransportSucceeded);
         Assert.Single(handler.Requests);
         var request = handler.Requests[0];
-        Assert.Equal("10.30.1.106", request.RequestUri!.Host);
-        Assert.Equal(8000, request.RequestUri.Port);
-        Assert.Equal("/api/agent/state", request.RequestUri.AbsolutePath);
+        Assert.Equal("xza000766616.lhwork.net", request.RequestUri!.Host);
+        Assert.Equal(18000, request.RequestUri.Port);
+        Assert.Equal("/api/status/device-for-test", request.RequestUri.AbsolutePath);
         Assert.Equal("floating-ui", request.Headers.GetValues("X-CFD-Client").Single());
         Assert.Equal("device-for-test", request.Headers.GetValues("X-Device-MAC").Single());
     }
 
     [Fact]
-    public async Task Missing_device_case_never_sends_device_header()
+    public async Task Page_request_sends_neither_device_nor_floating_client_header()
     {
         var options = EnabledOptions();
         var handler = new RecordingHandler(_ => new HttpResponseMessage(HttpStatusCode.BadRequest)
@@ -49,14 +50,14 @@ public sealed class BlackboxTransportTests
 
         await transport.SendAsync(new BlackboxRequest(
             HttpMethod.Get,
-            "/api/user/settings",
+            "/floating.html",
             null,
             false,
             3));
 
         Assert.Single(handler.Requests);
         Assert.False(handler.Requests[0].Headers.Contains("X-Device-MAC"));
-        Assert.True(handler.Requests[0].Headers.Contains("X-CFD-Client"));
+        Assert.False(handler.Requests[0].Headers.Contains("X-CFD-Client"));
     }
 
     [Fact]
@@ -76,27 +77,72 @@ public sealed class BlackboxTransportTests
     }
 
     [Fact]
-    public async Task Head_uses_declared_content_length_when_body_is_empty()
+    public async Task Metadata_only_get_uses_declared_length_and_sanitized_headers_without_reading_body()
     {
         var options = EnabledOptions();
+        options.MaxResponseBytes = 1024;
         var handler = new RecordingHandler(_ =>
         {
             var content = new ByteArrayContent([]);
             content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/octet-stream");
             content.Headers.ContentLength = 4096;
-            return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
+            content.Headers.ContentDisposition = new System.Net.Http.Headers.ContentDispositionHeaderValue("attachment")
+            {
+                FileName = "CopilotForDesign-ProductionNext-Setup.exe"
+            };
+            var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
+            response.Headers.TryAddWithoutValidation("X-Content-Type-Options", "nosniff");
+            response.Headers.TryAddWithoutValidation("Referrer-Policy", "no-referrer");
+            response.Headers.TryAddWithoutValidation("Cache-Control", "public, immutable");
+            return response;
         });
         using var client = new HttpClient(handler);
         var transport = new HttpBlackboxTransport(options, client);
 
         var response = await transport.SendAsync(new BlackboxRequest(
-            HttpMethod.Head,
-            "/static/updates/CopilotForDesign-Setup.exe",
+            HttpMethod.Get,
+            "/downloads/revit/production-next/2.0.3/CopilotForDesign-ProductionNext-Setup.exe",
             null,
             false,
-            3));
+            3,
+            CaptureBody: false));
 
         Assert.Equal(4096, response.ResponseBytes);
+        Assert.Equal(string.Empty, response.Body);
+        Assert.False(response.BodyTruncated);
+        Assert.True(response.ContentDispositionAttachment);
+        Assert.Equal("CopilotForDesign-ProductionNext-Setup.exe", response.ContentDispositionFileName);
+        Assert.True(response.HasNoSniff);
+        Assert.True(response.HasNoReferrer);
+        Assert.True(response.HasImmutableCache);
+    }
+
+    [Fact]
+    public async Task Metadata_only_response_without_content_length_stops_at_limit_and_is_inconclusive_input()
+    {
+        var options = EnabledOptions();
+        options.MaxResponseBytes = 1024;
+        var handler = new RecordingHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new UnknownLengthContent(2048)
+        });
+        using var client = new HttpClient(handler);
+        var transport = new HttpBlackboxTransport(options, client);
+
+        var response = await transport.SendAsync(new BlackboxRequest(
+            HttpMethod.Get,
+            "/downloads/revit/production-next/2.0.3/CopilotForDesign-ProductionNext-Setup.exe",
+            null,
+            false,
+            3,
+            CaptureBody: false));
+
+        Assert.True(response.BodyTruncated);
+        Assert.True(response.ResponseBytes > options.MaxResponseBytes);
+        Assert.Equal(string.Empty, response.Body);
+        Assert.Equal(
+            BlackboxRunState.INCONCLUSIVE,
+            BlackboxResponseValidator.Validate("F2-04", response).State);
     }
 
     private static BlackboxOptions EnabledOptions()

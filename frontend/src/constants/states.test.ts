@@ -5,9 +5,9 @@ describe("state helpers", () => {
   it("maps known and unknown states", () => {
     expect(getStateLabel("PASSED")).toBe("通过");
     expect(getStateLabel("future_state")).toBe("状态未知");
-    expect(getBlockedReasonLabel("BLACKBOX_NOT_ENABLED")).toContain("总开关");
-    expect(getBlockedReasonLabel("AI_TESTS_NOT_ENABLED")).toContain("AI");
-    expect(getBlockedReasonLabel("BROWSER_TESTS_NOT_ENABLED")).toContain("浏览器");
+    expect(getBlockedReasonLabel("BLACKBOX_NOT_ENABLED")).toContain("目标访问开关");
+    expect(getBlockedReasonLabel("SSE_NEGATIVE_TESTS_NOT_ENABLED")).toContain("SSE");
+    expect(getBlockedReasonLabel("PRECONDITION_NOT_PASSED")).toContain("前置检查");
   });
   it("identifies terminal states and formats duration", () => {
     expect(isTerminalState("FAILED")).toBe(true);

@@ -2,15 +2,15 @@
 
 - 状态：Accepted
 - 日期：2026-08-20
-- 范围：`service.blackbox.foundation.v1` 的现场和离线证据
+- 范围：当前版本化场景及历史场景的现场和离线证据
 
 ## 背景
 
-Foundation P0-01～P0-08 的目标响应可能包含设备身份、Token、Provider Key、Prompt、配置或其他企业敏感信息。测试需要判断状态码、Content-Type、响应大小和有限的契约字段，但不需要把完整 HTML/JSON 正文写入运行证据。
+正式服务器的页面、Agent、Executor/Registry、固定只读 Command 和 SSE 错误响应可能包含设备身份、Token、Credential、内部路径、完整 descriptor 或其他企业敏感信息。测试需要判断状态码、Content-Type、响应大小和有限契约字段，但不需要把完整 HTML/JSON/SSE 正文或安装包写入运行证据。旧 v1 证据继续遵守同一原则。
 
 ## 决策
 
-Transport、Validator 和 EvidenceStore 只保留脱敏方法/路径、HTTP 状态、Content-Type、响应大小、耗时、固定错误码和关键断言摘要。完整响应正文不写入 `result.json`、`events.jsonl`、日志、PR、Issue 或网页；P0-08 只记录敏感字段路径和类型等诊断信息，不记录字段值。
+Transport、Validator 和 EvidenceStore 只保留脱敏方法/路径、HTTP 状态、Content-Type、响应大小、耗时、固定错误码和关键断言摘要。完整响应正文、完整 Registry descriptor、设备身份和安装包二进制不写入 `result.json`、`events.jsonl`、日志、PR、Issue 或网页；验证器只发布布尔断言和不含秘密的错误码，不记录敏感字段值。
 
 ## 后果
 
@@ -20,4 +20,4 @@ Transport、Validator 和 EvidenceStore 只保留脱敏方法/路径、HTTP 状�
 
 ## 验证
 
-`BlackboxResponseValidatorTests`、`BlackboxEvidenceAndRedactionTests` 和 `BlackboxTransportTests` 验证响应正文不进入证据，敏感字段只产生脱敏诊断，证据提交仍通过 SHA-256 绑定复核。
+`BlackboxResponseValidatorTests`、`BlackboxEvidenceAndRedactionTests` 和 `BlackboxTransportTests` 验证完整正文和二进制不进入证据、秘密值导致契约失败，且证据提交仍通过 SHA-256 绑定复核。
