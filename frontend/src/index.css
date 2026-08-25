@@ -309,6 +309,139 @@ button:disabled {
   cursor: not-allowed;
 }
 
+.history-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border: 1px solid #efc4bf;
+  border-radius: 8px;
+  color: #8d3f39;
+  background: #fff8f7;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.history-warning > svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.history-warning p,
+.history-warning ul {
+  margin: 4px 0 0;
+}
+
+.history-warning ul {
+  padding-left: 18px;
+}
+
+.scenario-run-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+  margin: 14px 0 18px;
+}
+
+.scenario-summary-item {
+  min-width: 0;
+  padding: 12px 13px;
+  border: 1px solid #e1e8ee;
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.scenario-summary-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.scenario-summary-head strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.scenario-summary-item p,
+.scenario-summary-item small {
+  display: block;
+  margin: 7px 0 0;
+  color: var(--subtle);
+  font-size: 10px;
+  line-height: 1.45;
+}
+
+.run-detail-evidence > div > small {
+  color: var(--subtle);
+  font-size: 10px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.muted-note {
+  color: var(--subtle);
+  font-size: 11px;
+}
+
+.event-timeline {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.event-timeline-item {
+  position: relative;
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr);
+  gap: 9px;
+  padding-bottom: 14px;
+}
+
+.event-timeline-item:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  top: 12px;
+  bottom: 0;
+  left: 5px;
+  width: 1px;
+  background: #dce5eb;
+}
+
+.event-timeline-marker {
+  position: relative;
+  z-index: 1;
+  width: 9px;
+  height: 9px;
+  margin-top: 4px;
+  border-radius: 50%;
+  background: #557f98;
+}
+
+.event-timeline-content {
+  min-width: 0;
+}
+
+.event-timeline-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.event-timeline-content p,
+.event-timeline-content small {
+  display: block;
+  margin: 4px 0 0;
+  color: var(--subtle);
+  font-size: 10px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
 /* Cap the visual weight to three levels: body, labels, and decisions. */
 .brand-mark,
 .boundary-tag,

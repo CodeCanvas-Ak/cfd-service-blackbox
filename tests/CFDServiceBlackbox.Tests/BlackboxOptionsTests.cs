@@ -19,6 +19,13 @@ public sealed class BlackboxOptionsTests
         Assert.False(options.AllowExecutorObservation);
         Assert.False(options.AllowCommandTests);
         Assert.False(options.AllowSseNegativeTests);
+        Assert.False(options.SchedulerEnabled);
+        Assert.Equal("weekday.foundation.v1", options.SchedulePlanId);
+        Assert.Equal("10:00", options.ScheduleTimeLocal);
+        Assert.Equal("09:00", options.ScheduleWindowStartLocal);
+        Assert.Equal("18:00", options.ScheduleWindowEndLocal);
+        Assert.Equal([1, 2, 3, 4, 5], options.ScheduleWeekdays);
+        Assert.Null(options.ScheduleAuthorizationReference);
     }
 
     [Theory]
@@ -125,5 +132,48 @@ public sealed class BlackboxOptionsTests
         Assert.Equal(expectedDefault, absoluteOutside);
         Assert.Equal(expectedDefault, invalid);
         Assert.Equal(Path.GetFullPath(Path.Combine(contentRoot, "runtime", "custom")), allowedInside);
+    }
+
+    [Fact]
+    public void Scheduler_configuration_is_loaded_and_invalid_values_fail_closed()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "cfd-blackbox-options", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            File.WriteAllText(
+                Path.Combine(root, "blackbox.config.local.json"),
+                """
+                {
+                  "scheduler_enabled": true,
+                  "schedule_plan_id": " weekday.foundation.v1 ",
+                  "schedule_time_local": "25:00",
+                  "schedule_window_start_local": "08:30",
+                  "schedule_window_end_local": "17:30",
+                  "schedule_weekdays": [5, 1, 5, 9],
+                  "schedule_authorization_reference": "approval-42",
+                  "schedule_authorized_from_utc": "2026-08-24T00:00:00Z",
+                  "schedule_authorized_until_utc": "2026-08-31T10:00:00Z"
+                }
+                """);
+
+            var options = BlackboxOptions.Load(root);
+
+            Assert.True(options.SchedulerEnabled);
+            Assert.Equal("weekday.foundation.v1", options.SchedulePlanId);
+            Assert.Equal("10:00", options.ScheduleTimeLocal);
+            Assert.Equal("08:30", options.ScheduleWindowStartLocal);
+            Assert.Equal("17:30", options.ScheduleWindowEndLocal);
+            Assert.Equal([1, 5], options.ScheduleWeekdays);
+            Assert.Equal("approval-42", options.ScheduleAuthorizationReference);
+            Assert.Equal(DateTimeOffset.Parse("2026-08-24T00:00:00Z"), options.ScheduleAuthorizedFromUtc);
+            Assert.Equal(DateTimeOffset.Parse("2026-08-31T10:00:00Z"), options.ScheduleAuthorizedUntilUtc);
+            Assert.False(options.IsScheduleConfigurationValid);
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); }
+            catch { }
+        }
     }
 }

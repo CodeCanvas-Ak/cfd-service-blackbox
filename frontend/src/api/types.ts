@@ -137,3 +137,38 @@ export interface BlackboxCancelResult {
   run?: BlackboxRun | null;
   [key: string]: unknown;
 }
+
+export interface BlackboxScheduleTrigger {
+  status?: string;
+  scheduled_for_utc?: string | null;
+  scheduled_for_local?: string | null;
+  recorded_at_utc?: string | null;
+  run_id?: string | null;
+  reason?: string | null;
+}
+
+export interface BlackboxSchedule {
+  schedule_id: string;
+  plan_id: string;
+  scenario_ids: string[];
+  enabled: boolean;
+  state: string;
+  timezone: string;
+  time_local: string;
+  window_start_local: string;
+  window_end_local: string;
+  weekdays: number[];
+  retry_count: number;
+  stop_on_non_passed: boolean;
+  authorization_configured: boolean;
+  authorization_valid_from_utc?: string | null;
+  authorization_valid_until_utc?: string | null;
+  next_scheduled_for_utc?: string | null;
+  next_scheduled_for_local?: string | null;
+  suspended_reason?: string | null;
+  last_trigger?: BlackboxScheduleTrigger | null;
+}
+
+export interface BlackboxSchedulesResult {
+  schedules: BlackboxSchedule[];
+}

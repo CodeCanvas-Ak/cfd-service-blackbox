@@ -3,6 +3,7 @@ using CFDServiceBlackbox.Configuration;
 using CFDServiceBlackbox.Execution;
 using CFDServiceBlackbox.Models;
 using CFDServiceBlackbox.Storage;
+using CFDServiceBlackbox.Scheduling;
 using CFDServiceBlackbox.Transport;
 using Microsoft.Extensions.FileProviders;
 
@@ -35,6 +36,9 @@ builder.Services.AddSingleton<IBlackboxTransport>(sp =>
     new HttpBlackboxTransport(options, sp.GetRequiredService<HttpClient>()));
 builder.Services.AddSingleton<BlackboxScenarioExecutor>();
 builder.Services.AddSingleton<IBlackboxRunManager, BlackboxRunManager>();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<IBlackboxScheduleService, BlackboxScheduleService>();
+builder.Services.AddHostedService<BlackboxScheduleWorker>();
 
 var app = builder.Build();
 app.UseExceptionHandler(errorApp => errorApp.Run(async context =>
@@ -72,6 +76,8 @@ var evidenceStore = app.Services.GetRequiredService<IBlackboxEvidenceStore>();
 await evidenceStore.InitializeAsync();
 var manager = app.Services.GetRequiredService<IBlackboxRunManager>();
 await manager.InitializeAsync();
+var schedules = app.Services.GetRequiredService<IBlackboxScheduleService>();
+await schedules.InitializeAsync();
 
 var publicRoot = Path.GetFullPath(options.RuntimeRoot);
 Directory.CreateDirectory(publicRoot);
@@ -179,6 +185,12 @@ app.MapPost("/api/runs", async (
 
 app.MapGet("/api/runs", async (IBlackboxRunManager runs, CancellationToken cancellationToken) =>
     Results.Ok(await runs.ListAsync(cancellationToken).ConfigureAwait(false)));
+
+app.MapGet("/api/schedules", async (IBlackboxScheduleService scheduleService, CancellationToken cancellationToken) =>
+    Results.Ok(new
+    {
+        schedules = await scheduleService.ListAsync(cancellationToken).ConfigureAwait(false)
+    }));
 
 app.MapGet("/api/runs/{runId}", async (
     string runId,
