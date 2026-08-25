@@ -17,43 +17,88 @@ const stateLabels = {
 };
 
 const stepTitles = {
-  "P0-01": "产品首页",
-  "P0-02": "Floating 页面",
-  "P0-03": "安装包可用性",
-  "P0-04": "稳定版更新信息",
-  "P0-05": "Agent 运行状态",
-  "P0-06": "系统连通性",
-  "P0-07": "未知操作安全处理",
-  "P0-08": "用户设置身份保护"
+  "F2-01": "正式入口页",
+  "F2-02": "Floating 页面",
+  "F2-03": "Executor 2.0.3 下载页",
+  "F2-04": "固定安装包响应元数据",
+  "F2-05": "未知版本拒绝",
+  "F2-06": "未知文件拒绝",
+  "F2-07": "下载页方法拒绝",
+  "F2-08": "安装包方法拒绝",
+  "F2-09": "Agent Runtime 状态",
+  "F2-10": "系统连通性",
+  "F2-11": "未知 endpoint 安全失败",
+  "F2-12": "非法 JSON 安全失败",
+  "E2-01": "Executor 与 Revit 状态",
+  "E2-02": "在线 Command Registry",
+  "C2-01": "Command 列表",
+  "C2-02": "固定 Command schema",
+  "C2-03": "固定只读 Command 执行",
+  "S1-01": "SSE OPTIONS",
+  "S1-02": "SSE 空请求",
+  "S1-03": "SSE 非法 JSON"
 };
 
 const assertionLabels = {
   http_200: "服务返回 HTTP 200",
-  http_400: "缺少身份时返回 HTTP 400",
-  http_404: "未知操作返回 HTTP 404",
+  http_204: "服务返回 HTTP 204",
+  http_200_or_400: "服务按约定返回 HTTP 200 或 400",
+  http_400: "服务返回 HTTP 400",
+  http_404: "未知资源或操作返回 HTTP 404",
+  http_405: "不允许的方法返回 HTTP 405",
   content_type_html: "返回有效网页内容",
   content_type_executable: "安装包类型正确",
+  content_type_sse: "返回 SSE 事件流",
   body_non_empty: "页面内容不为空",
   error_page_heuristic_clear: "未识别为错误页面",
+  revit_2019_present: "下载页说明 Revit 2019",
+  executor_2_0_3_present: "下载页说明 Executor 2.0.3",
+  setup_filename_present: "下载页包含固定安装包文件名",
   response_size_non_zero: "安装包大小有效",
-  latest_version_expected: "稳定版版本符合预期",
-  update_available_true: "更新状态正确",
-  package_url_present: "安装包地址存在",
-  package_size_positive: "安装包大小大于零",
-  integrity_metadata_present: "完整性信息存在",
-  status_running: "Agent 服务处于运行状态",
+  content_disposition_attachment: "安装包使用 attachment 响应",
+  filename_expected: "安装包文件名正确",
+  x_content_type_options_nosniff: "响应禁止类型嗅探",
+  referrer_policy_no_referrer: "响应不发送 referrer",
+  cache_control_immutable: "固定版本使用 immutable 缓存",
+  runtime_status_present: "Agent Runtime 状态存在",
   active_agents_non_negative_integer: "活动 Agent 数量有效",
+  sensitive_fields_empty: "响应不包含秘密值",
   ok_true: "请求结果成功",
   endpoint_system_ping: "系统连通性入口正确",
-  result_status_ok: "连通性结果正常",
+  status_ok: "连通性结果正常",
   ok_false_or_absent: "未知操作未被误判为成功",
   unknown_endpoint_error: "正确识别未知操作",
-  missing_device_error: "正确识别缺少设备身份",
-  sensitive_key_fields_empty: "缺少设备身份时，响应未返回敏感配置"
-};
-
-const assertionNotes = {
-  sensitive_key_fields_empty: "这是缺少设备身份的安全负例，不需要提供 Key、Token 或设备身份；失败表示响应含疑似敏感字段，或目标字段名与检查规则不一致。"
+  invalid_json_error: "正确识别非法 JSON",
+  error_sanitized: "错误信息已脱敏",
+  software_revit: "软件列表包含 Revit",
+  executors_array_non_empty: "Executor 列表不为空",
+  revit_version_expected: "Revit 版本为 2019",
+  executor_version_expected: "Executor 版本为 2.0.3",
+  executor_online: "Executor 在线",
+  last_seen_at_valid: "最后连接时间有效",
+  commands_version_positive: "Command 版本号有效",
+  total_positive: "Registry 总数大于零",
+  commands_array_non_empty: "Command 列表不为空",
+  online_revit_command_present: "存在在线 Revit Command",
+  online_descriptors_complete: "Command 描述字段完整",
+  fixed_readonly_command_online: "固定只读 Command 在线",
+  fixed_readonly_command_registered: "固定只读 Command 已登记",
+  fixed_readonly_command_non_destructive: "固定只读 Command 标记为非破坏性",
+  endpoint_command_list: "Command 列表入口正确",
+  commands_have_id_and_name: "Command 包含 ID 和名称",
+  fixed_readonly_command_listed: "Command 列表包含固定只读 Command",
+  endpoint_command_schema: "Command schema 入口正确",
+  command_available: "固定只读 Command 可用",
+  input_schema_object: "输入 schema 是对象",
+  output_schema_object: "输出 schema 是对象",
+  request_id_present: "返回 request_id",
+  status_completed: "返回 completed 终态",
+  result_structured_object: "结果是结构化对象",
+  object_object_absent: "未出现 Object Object 渲染错误",
+  validation_error: "返回 validation 错误",
+  error_event: "返回错误事件",
+  terminal_event: "返回终止事件",
+  json_object: "响应是可解析的 JSON 对象"
 };
 
 const blockedReasonLabels = {
@@ -61,6 +106,10 @@ const blockedReasonLabels = {
   TARGET_URL_NOT_ALLOWED: "目标地址不在批准范围内",
   TEST_DEVICE_ID_NOT_CONFIGURED: "专用测试设备身份未配置",
   TEST_DEVICE_ID_INVALID: "专用测试设备身份格式无效",
+  EXECUTOR_OBSERVATION_NOT_ENABLED: "Executor 只读观察未授权",
+  COMMAND_TESTS_NOT_ENABLED: "固定只读 Command 测试未授权",
+  SSE_NEGATIVE_TESTS_NOT_ENABLED: "SSE 安全负例未授权",
+  PRECONDITION_NOT_PASSED: "前置检查未通过，后续请求未发送",
   RUN_ALREADY_ACTIVE: "已有一项检查正在运行"
 };
 
@@ -157,11 +206,11 @@ function renderScenarios(scenarios) {
     top.className = "scenario-top";
     const titleGroup = document.createElement("div");
     const title = document.createElement("h3");
-    title.textContent = text(scenario.title, "基础服务检查");
+    title.textContent = text(scenario.title, "固定接口场景");
     title.title = text(scenario.id, "");
     const summary = document.createElement("p");
     summary.className = "scenario-id";
-    summary.textContent = `${text(scenario.short, "Foundation 检查")} · 共 ${Array.isArray(scenario.case_ids) ? scenario.case_ids.length : 0} 项`;
+    summary.textContent = `${text(scenario.short, "当前自动化检查")} · 共 ${Array.isArray(scenario.case_ids) ? scenario.case_ids.length : 0} 项`;
     titleGroup.append(title, summary);
     top.append(titleGroup, badge(scenario.enabled ? "READY" : "BLOCKED"));
 
@@ -231,11 +280,6 @@ function createAssertionItem(assertion) {
   const label = document.createElement("span");
   label.textContent = assertionLabels[assertion.name] ?? text(assertion.name, "未命名检查");
   content.append(label);
-  if (!assertion.passed && assertion.name === "sensitive_key_fields_empty") {
-    const note = document.createElement("small");
-    note.textContent = assertionNotes.sensitive_key_fields_empty;
-    content.append(note);
-  }
   if (!assertion.passed) {
     const code = document.createElement("code");
     code.textContent = text(assertion.name);
@@ -282,7 +326,7 @@ function createStepItem(step) {
 
 function latestRunCopy(run, steps, passedCount, attentionCount) {
   const state = stateValue(run.state);
-  if (state === "PASSED") return { title: "全部检查通过", message: `已完成 ${steps.length} 项检查，所有结果均符合预期。` };
+  if (state === "PASSED") return { title: "本场景全部步骤通过", message: `已完成 ${steps.length} 项自动化检查；该结果不代表完整切流通过。` };
   if (state === "FAILED") return { title: `${attentionCount} 项需要关注`, message: `已完成 ${steps.length} 项检查，其中 ${passedCount} 项通过，${attentionCount} 项未通过。` };
   if (state === "BLOCKED") return { title: "检查未执行", message: text(run.message, "当前授权条件不完整，未访问目标服务。") };
   if (state === "INCONCLUSIVE") return { title: "结果待确认", message: text(run.message, "现有证据不足以形成最终结论。") };

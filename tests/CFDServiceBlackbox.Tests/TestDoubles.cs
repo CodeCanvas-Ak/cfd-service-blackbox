@@ -19,6 +19,22 @@ internal sealed class RecordingHandler : HttpMessageHandler
     }
 }
 
+internal sealed class UnknownLengthContent : HttpContent
+{
+    private readonly byte[] _bytes;
+
+    public UnknownLengthContent(int size) => _bytes = new byte[size];
+
+    protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) =>
+        stream.WriteAsync(_bytes).AsTask();
+
+    protected override bool TryComputeLength(out long length)
+    {
+        length = 0;
+        return false;
+    }
+}
+
 internal sealed class FakeBlackboxTransport : IBlackboxTransport
 {
     private readonly Func<BlackboxRequest, BlackboxResponse> _factory;
@@ -44,7 +60,17 @@ internal static class TestResponses
         new(true, status, "text/html", Encoding.UTF8.GetByteCount(body), body);
 
     public static BlackboxResponse Installer(int status = 200, long bytes = 1234) =>
-        new(true, status, "application/octet-stream", bytes, string.Empty);
+        new(
+            true,
+            status,
+            "application/octet-stream",
+            bytes,
+            string.Empty,
+            ContentDispositionAttachment: true,
+            ContentDispositionFileName: "CopilotForDesign-ProductionNext-Setup.exe",
+            HasNoSniff: true,
+            HasNoReferrer: true,
+            HasImmutableCache: true);
 
     public static BlackboxResponse Timeout() =>
         new(false, null, null, 0, string.Empty, "TARGET_TIMEOUT", "OperationCanceledException");

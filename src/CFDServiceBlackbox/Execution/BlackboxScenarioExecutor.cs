@@ -55,8 +55,8 @@ public sealed class BlackboxScenarioExecutor
         var disabledCase = cases.FirstOrDefault(item => item.IsAllowed is not null && !item.IsAllowed(_options));
         if (disabledCase is not null)
         {
-            var code = disabledCase.BlockedCode ?? "P1_CASE_NOT_ENABLED";
-            var message = disabledCase.BlockedMessage ?? "该只读检查未启用；本轮未访问目标服务。";
+            var code = disabledCase.BlockedCode ?? "SCENARIO_CASE_NOT_ENABLED";
+            var message = disabledCase.BlockedMessage ?? "该场景检查未启用；本轮未访问目标服务。";
             foreach (var item in cases)
             {
                 await AddStepAsync(
@@ -74,12 +74,38 @@ public sealed class BlackboxScenarioExecutor
         foreach (var item in cases)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (outcomes.Any(outcome => outcome.State is BlackboxRunState.INCONCLUSIVE or BlackboxRunState.ERROR))
+            {
+                var blocked = new BlackboxValidationResult(
+                    BlackboxRunState.BLOCKED,
+                    "PREVIOUS_RESULT_UNKNOWN",
+                    "前一步未形成明确终态；按零重试规则未发送后续请求。",
+                    []);
+                outcomes.Add(blocked);
+                await AddStepAsync(run, item, blocked, response: null, durationMs: 0, cancellationToken).ConfigureAwait(false);
+                continue;
+            }
+            if (item.RequiresPreviousPassed && outcomes.Any(outcome => outcome.State != BlackboxRunState.PASSED))
+            {
+                var blocked = new BlackboxValidationResult(
+                    BlackboxRunState.BLOCKED,
+                    "COMMAND_PRECONDITION_NOT_PASSED",
+                    "前置检查未全部通过；未发送后续 Command 请求。",
+                    []);
+                outcomes.Add(blocked);
+                await AddStepAsync(run, item, blocked, response: null, durationMs: 0, cancellationToken).ConfigureAwait(false);
+                continue;
+            }
             var request = item.BuildRequest(_options);
             var stopwatch = Stopwatch.StartNew();
             var response = await _transport.SendAsync(request, cancellationToken).ConfigureAwait(false);
             stopwatch.Stop();
             run.TargetAccessed = true;
-            var validation = BlackboxResponseValidator.Validate(item.CaseId, response, _options.ExpectedStableVersion);
+            var validation = BlackboxResponseValidator.Validate(
+                item.CaseId,
+                response,
+                _options.ExpectedRevitVersion,
+                _options.ExpectedExecutorVersion);
             outcomes.Add(validation);
             await AddStepAsync(run, item, validation, response, stopwatch.ElapsedMilliseconds, cancellationToken).ConfigureAwait(false);
         }
@@ -92,12 +118,9 @@ public sealed class BlackboxScenarioExecutor
         scenarioId.ToLowerInvariant() switch
         {
             var id when id == BlackboxScenarioIds.Foundation => BlackboxCaseCatalog.FoundationCases,
-            var id when id == BlackboxScenarioIds.ReadOnly => BlackboxCaseCatalog.ReadOnlyCases,
             var id when id == BlackboxScenarioIds.ExecutorReadOnly => BlackboxCaseCatalog.ExecutorReadOnlyCases,
-            var id when id == BlackboxScenarioIds.CommandE2E => BlackboxCaseCatalog.CommandE2ECases,
-            var id when id == BlackboxScenarioIds.AiReadOnly => BlackboxCaseCatalog.AiCases,
-            var id when id == BlackboxScenarioIds.ConversationReadOnly => BlackboxCaseCatalog.ConversationCases,
-            var id when id == BlackboxScenarioIds.BrowserReadOnly => BlackboxCaseCatalog.BrowserCases,
+            var id when id == BlackboxScenarioIds.CommandReadOnly => BlackboxCaseCatalog.CommandReadOnlyCases,
+            var id when id == BlackboxScenarioIds.SseNegative => BlackboxCaseCatalog.SseNegativeCases,
             _ => null
         };
 
@@ -177,19 +200,13 @@ public sealed class BlackboxScenarioExecutor
         IReadOnlyList<BlackboxValidationResult> outcomes,
         string scenarioId)
     {
-        var prefix = string.Equals(scenarioId, BlackboxScenarioIds.ReadOnly, StringComparison.OrdinalIgnoreCase)
-            ? "P1"
-            : string.Equals(scenarioId, BlackboxScenarioIds.ExecutorReadOnly, StringComparison.OrdinalIgnoreCase)
-                ? "P0 Executor"
-                : string.Equals(scenarioId, BlackboxScenarioIds.CommandE2E, StringComparison.OrdinalIgnoreCase)
-                ? "P0 Command"
-                : string.Equals(scenarioId, BlackboxScenarioIds.AiReadOnly, StringComparison.OrdinalIgnoreCase)
-                    ? "P0 AI"
-                    : string.Equals(scenarioId, BlackboxScenarioIds.ConversationReadOnly, StringComparison.OrdinalIgnoreCase)
-                        ? "P0 Conversation"
-                        : string.Equals(scenarioId, BlackboxScenarioIds.BrowserReadOnly, StringComparison.OrdinalIgnoreCase)
-                            ? "P0 Browser"
-                : "Foundation";
+        var prefix = string.Equals(scenarioId, BlackboxScenarioIds.ExecutorReadOnly, StringComparison.OrdinalIgnoreCase)
+            ? "Executor"
+            : string.Equals(scenarioId, BlackboxScenarioIds.CommandReadOnly, StringComparison.OrdinalIgnoreCase)
+                ? "Command"
+                : string.Equals(scenarioId, BlackboxScenarioIds.SseNegative, StringComparison.OrdinalIgnoreCase)
+                    ? "SSE"
+                    : "Foundation";
         if (outcomes.Any(item => item.State == BlackboxRunState.ERROR))
             return (BlackboxRunState.ERROR, $"{prefix.ToUpperInvariant()}_RUNNER_ERROR", "黑盒执行器自身发生错误。");
         if (outcomes.Any(item => item.State == BlackboxRunState.INCONCLUSIVE))
@@ -198,18 +215,12 @@ public sealed class BlackboxScenarioExecutor
             return (BlackboxRunState.FAILED, $"{prefix.ToUpperInvariant()}_CONTRACT_FAILED", $"至少一个 {prefix} 用例返回了不符合清单的结果。");
         if (outcomes.Any(item => item.State == BlackboxRunState.BLOCKED))
             return (BlackboxRunState.BLOCKED, $"{prefix.ToUpperInvariant()}_BLOCKED", $"至少一个 {prefix} 用例被安全门阻断。");
-        return string.Equals(scenarioId, BlackboxScenarioIds.ReadOnly, StringComparison.OrdinalIgnoreCase)
-            ? (BlackboxRunState.PASSED, "P1_READONLY_ALL_PASSED", "P1-01～P1-05 全部满足当前只读黑盒契约。")
-            : string.Equals(scenarioId, BlackboxScenarioIds.ExecutorReadOnly, StringComparison.OrdinalIgnoreCase)
-                ? (BlackboxRunState.PASSED, "P0_EXECUTOR_READONLY_ALL_PASSED", "P0-09～P0-10 全部满足 Executor 与 Command Registry 只读前置契约。")
-            : string.Equals(scenarioId, BlackboxScenarioIds.CommandE2E, StringComparison.OrdinalIgnoreCase)
-                ? (BlackboxRunState.PASSED, "P0_COMMAND_E2E_PASSED", "P0-09～P0-11 前置和固定只读 Command 均满足契约。")
-            : string.Equals(scenarioId, BlackboxScenarioIds.AiReadOnly, StringComparison.OrdinalIgnoreCase)
-                ? (BlackboxRunState.PASSED, "P0_AI_READONLY_PASSED", "P0-12 AI SSE 链路满足固定事件契约。")
-            : string.Equals(scenarioId, BlackboxScenarioIds.ConversationReadOnly, StringComparison.OrdinalIgnoreCase)
-                ? (BlackboxRunState.PASSED, "P0_CONVERSATION_READONLY_PASSED", "P0-13 固定测试会话查询满足只读契约。")
-            : string.Equals(scenarioId, BlackboxScenarioIds.BrowserReadOnly, StringComparison.OrdinalIgnoreCase)
-                ? (BlackboxRunState.PASSED, "P0_BROWSER_READONLY_PASSED", "P0-14 Floating 入口响应满足页面契约。")
-            : (BlackboxRunState.PASSED, "FOUNDATION_ALL_PASSED", "P0-01～P0-08 全部满足当前黑盒契约。");
+        return string.Equals(scenarioId, BlackboxScenarioIds.ExecutorReadOnly, StringComparison.OrdinalIgnoreCase)
+            ? (BlackboxRunState.PASSED, "EXECUTOR_V2_ALL_PASSED", "E2-01～E2-02 全部满足正式 Executor 与 Registry 只读契约。")
+            : string.Equals(scenarioId, BlackboxScenarioIds.CommandReadOnly, StringComparison.OrdinalIgnoreCase)
+                ? (BlackboxRunState.PASSED, "COMMAND_V2_ALL_PASSED", "Executor 前置、固定 Command 列表、schema 和只读执行均满足契约。")
+                : string.Equals(scenarioId, BlackboxScenarioIds.SseNegative, StringComparison.OrdinalIgnoreCase)
+                    ? (BlackboxRunState.PASSED, "SSE_NEGATIVE_ALL_PASSED", "SSE OPTIONS、空请求和非法 JSON 均安全终止。")
+                    : (BlackboxRunState.PASSED, "FOUNDATION_V2_ALL_PASSED", "F2-01～F2-12 全部满足正式服务器 Foundation v2 契约。");
     }
 }

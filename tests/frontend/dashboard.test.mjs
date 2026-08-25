@@ -142,17 +142,17 @@ const status = {
 };
 
 const scenarios = [{
-  id: "service.blackbox.foundation.v1",
-  title: "本机服务 Foundation 黑盒基线",
-  short: "Foundation P0-01～P0-08",
+  id: "service.blackbox.foundation.v2",
+  title: "正式服务器 Foundation v2 黑盒基线",
+  short: "入口、下载与 Agent HTTP 安全基线",
   description: "固定范围",
   detail: "默认关闭目标访问。",
-  case_ids: ["P0-01", "P0-08"],
+  case_ids: ["F2-01", "F2-12"],
   enabled: false,
   blocked_reason: "BLACKBOX_NOT_ENABLED"
 }];
 
-function failedP008Run(runId = "run-p008") {
+function failedInvalidJsonRun(runId = "run-invalid-json") {
   return {
     run_id: runId,
     state: "FAILED",
@@ -160,16 +160,28 @@ function failedP008Run(runId = "run-p008") {
     started_at_utc: "2026-08-20T10:00:00Z",
     final_commit_id: "commit-1",
     steps: [{
-      case_id: "P0-08",
+      case_id: "F2-12",
       state: "FAILED",
       http_status: 400,
       duration_ms: 4,
       assertions: [
         { name: "http_400", passed: true },
-        { name: "missing_device_error", passed: true },
-        { name: "sensitive_key_fields_empty", passed: false }
+        { name: "invalid_json_error", passed: true },
+        { name: "error_sanitized", passed: false }
       ]
     }]
+  };
+}
+
+function passedFoundationRun() {
+  return {
+    run_id: "run-foundation-passed",
+    scenario_id: "service.blackbox.foundation.v2",
+    state: "PASSED",
+    target_accessed: true,
+    started_at_utc: "2026-08-24T10:00:00Z",
+    final_commit_id: "commit-passed",
+    steps: [{ case_id: "F2-01", state: "PASSED", assertions: [{ name: "http_200", passed: true }] }],
   };
 }
 
@@ -178,7 +190,7 @@ test("首页加载会展示服务状态、检查范围和空历史", async () =>
   await dashboard.refresh();
 
   assert.equal(document.getElementById("service-pill").textContent, "本机服务正常");
-  assert.match(document.getElementById("scenario-list").textContent, /Foundation P0-01～P0-08/);
+  assert.match(document.getElementById("scenario-list").textContent, /入口、下载与 Agent HTTP 安全基线/);
   assert.equal(document.getElementById("run-list").textContent, "暂无检查历史。");
   assert.match(document.getElementById("refresh-feedback").textContent, /已获取最新数据/);
 });
@@ -192,7 +204,7 @@ test("刷新反馈能区分首次加载、无变化和新结果", async () => {
   await harness.dashboard.refresh();
   assert.match(harness.document.getElementById("refresh-feedback").textContent, /当前已是最新数据/);
 
-  runs = [failedP008Run("run-new")];
+  runs = [failedInvalidJsonRun("run-new")];
   harness.context.fetch = async (url) => {
     if (url === "/api/status") return response(status);
     if (url === "/api/scenarios") return response(scenarios);
@@ -203,14 +215,21 @@ test("刷新反馈能区分首次加载、无变化和新结果", async () => {
   assert.match(harness.document.getElementById("refresh-feedback").textContent, /发现新的检查结果/);
 });
 
-test("失败项默认展开并保留 P0-08 中文安全说明", async () => {
-  const harness = makeContext({ status, scenarios, runs: [failedP008Run()] });
+test("失败项默认展开并显示当前 F2 断言", async () => {
+  const harness = makeContext({ status, scenarios, runs: [failedInvalidJsonRun()] });
   await harness.dashboard.refresh();
 
   const details = harness.document.getElementById("step-results").children[0];
   assert.equal(details.tagName, "DETAILS");
   assert.equal(details.open, true);
-  assert.match(details.textContent, /P0-08/);
-  assert.match(details.textContent, /这是缺少设备身份的安全负例，不需要提供 Key、Token 或设备身份/);
-  assert.equal(elementsByTag(details, "SMALL").length, 1);
+  assert.match(details.textContent, /F2-12/);
+  assert.match(details.textContent, /错误信息已脱敏/);
+});
+
+test("场景通过不会显示为完整切流通过", () => {
+  const harness = makeContext({ status, scenarios, runs: [] });
+  harness.dashboard.renderLatestRun([passedFoundationRun()]);
+
+  assert.equal(harness.document.getElementById("latest-run-title").textContent, "本场景全部步骤通过");
+  assert.match(harness.document.getElementById("latest-run-message").textContent, /不代表完整切流通过/);
 });

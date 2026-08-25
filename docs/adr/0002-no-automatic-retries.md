@@ -2,7 +2,7 @@
 
 - 状态：Accepted
 - 日期：2026-08-20
-- 范围：`HttpBlackboxTransport` 和 Foundation 场景执行器
+- 范围：`HttpBlackboxTransport` 和全部版本化场景执行器
 
 ## 背景
 
@@ -10,7 +10,7 @@
 
 ## 决策
 
-每个现场运行只按 `BlackboxCaseCatalog` 登记顺序串行发送一次请求，Transport 的自动重试次数固定为零。未知结果映射为 `INCONCLUSIVE` 或 `ERROR`，执行器停止并保留原证据；只有完成原因确认、离线回归和新的现场授权后，才允许创建新的唯一 `run_id`。
+每个现场运行只按 `BlackboxCaseCatalog` 登记顺序串行发送一次请求，Transport 的自动重试次数固定为零。未知结果映射为 `INCONCLUSIVE` 或 `ERROR`，执行器不再发送该场景的后续请求，并把剩余步骤记为 `BLOCKED / PREVIOUS_RESULT_UNKNOWN`；只有完成原因确认、离线回归和新的现场授权后，才允许创建新的唯一 `run_id`。
 
 ## 后果
 

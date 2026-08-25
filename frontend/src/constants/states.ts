@@ -14,15 +14,15 @@ export const stateLabels: Record<string, string> = {
 };
 
 export const blockedReasonLabels: Record<string, string> = {
-  EXECUTOR_OBSERVATION_NOT_ENABLED: "P1 代码已登记；当前未授权读取 Executor 软件状态。",
-  COMMAND_TESTS_NOT_ENABLED: "P1 代码已登记；当前未授权读取 Command Registry。",
-  BLACKBOX_NOT_ENABLED: "代码已登记，但黑盒总开关未开启。",
-  TARGET_URL_NOT_ALLOWED: "代码已登记，但目标地址未命中固定 allowlist。",
-  TEST_DEVICE_ID_NOT_CONFIGURED: "代码已登记，但尚未配置专用测试设备身份。",
-  TEST_DEVICE_ID_INVALID: "代码已登记，但专用测试设备身份格式不符合门禁。",
-  AI_TESTS_NOT_ENABLED: "AI 场景测试未授权。",
-  TEST_CONVERSATION_ID_NOT_CONFIGURED: "尚未配置固定测试会话。",
-  BROWSER_TESTS_NOT_ENABLED: "浏览器场景测试未授权。",
+  EXECUTOR_OBSERVATION_NOT_ENABLED: "Executor 只读观察未授权。",
+  COMMAND_TESTS_NOT_ENABLED: "固定只读 Command 测试未授权。",
+  SSE_NEGATIVE_TESTS_NOT_ENABLED: "不含 Prompt 的 SSE 安全负例未授权。",
+  BLACKBOX_NOT_ENABLED: "目标访问开关未开启。",
+  TARGET_URL_NOT_ALLOWED: "目标地址不在批准范围内。",
+  TEST_DEVICE_ID_NOT_CONFIGURED: "专用测试设备身份未配置。",
+  TEST_DEVICE_ID_INVALID: "专用测试设备身份格式无效。",
+  PRECONDITION_NOT_PASSED: "前置检查未通过，后续请求未发送。",
+  RUN_ALREADY_ACTIVE: "已有一项检查正在运行。",
 };
 
 export const terminalStates = new Set<BlackboxRunState>([
@@ -44,7 +44,7 @@ export function getStateLabel(state: string | null | undefined): string {
 }
 
 export function getBlockedReasonLabel(reason: string | null | undefined): string {
-  if (!reason) return "代码已登记；当前现场门禁未满足。";
+  if (!reason) return "当前现场门禁未满足。";
   return blockedReasonLabels[reason] ?? "当前场景被安全门阻断。";
 }
 

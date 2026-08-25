@@ -5,7 +5,7 @@ namespace CFDServiceBlackbox.Configuration;
 public sealed class BlackboxOptions
 {
     public const string DefaultServerUrl = "http://127.0.0.1:43120";
-    public const string ApprovedTargetUrl = "http://10.30.1.106:8000";
+    public const string ApprovedTargetUrl = "http://XZA000766616.lhwork.net:18000";
     public const string DefaultRuntimeRoot = "runtime/blackbox-runs";
     public const int MaxTestDeviceIdLength = 128;
 
@@ -15,12 +15,11 @@ public sealed class BlackboxOptions
     // internal address and accidentally enable network access.
     public string TargetServiceBaseUrl { get; set; } = string.Empty;
     public string? TestDeviceId { get; set; }
-    public string? TestConversationId { get; set; }
     public bool AllowExecutorObservation { get; set; }
     public bool AllowCommandTests { get; set; }
-    public bool AllowAiTests { get; set; }
-    public bool AllowBrowserTests { get; set; }
-    public string ExpectedStableVersion { get; set; } = "1.0.13";
+    public bool AllowSseNegativeTests { get; set; }
+    public string ExpectedRevitVersion { get; set; } = "2019";
+    public string ExpectedExecutorVersion { get; set; } = "2.0.3";
     public int RequestTimeoutSeconds { get; set; } = 5;
     public int AgentStateTimeoutSeconds { get; set; } = 3;
     public int MaxResponseBytes { get; set; } = 2 * 1024 * 1024;
@@ -38,6 +37,14 @@ public sealed class BlackboxOptions
         HasFoundationAccess &&
         AllowExecutorObservation &&
         AllowCommandTests;
+
+    public bool HasExecutorObservationAccess =>
+        HasFoundationAccess &&
+        AllowExecutorObservation;
+
+    public bool HasSseNegativeAccess =>
+        HasFoundationAccess &&
+        AllowSseNegativeTests;
 
     public string? FoundationBlockedReason
     {
@@ -63,20 +70,16 @@ public sealed class BlackboxOptions
         }
     }
 
-    public string? AiBlockedReason
+    public string? SseNegativeBlockedReason
     {
         get
         {
             var foundationReason = FoundationBlockedReason;
             if (foundationReason is not null) return foundationReason;
-            if (!AllowAiTests) return "AI_TESTS_NOT_ENABLED";
-            if (string.IsNullOrWhiteSpace(TestConversationId)) return "TEST_CONVERSATION_ID_NOT_CONFIGURED";
+            if (!AllowSseNegativeTests) return "SSE_NEGATIVE_TESTS_NOT_ENABLED";
             return null;
         }
     }
-
-    public string? BrowserBlockedReason =>
-        FoundationBlockedReason ?? (!AllowBrowserTests ? "BROWSER_TESTS_NOT_ENABLED" : null);
 
     public void Normalize()
     {
@@ -90,15 +93,15 @@ public sealed class BlackboxOptions
         RuntimeRoot = string.IsNullOrWhiteSpace(RuntimeRoot)
             ? DefaultRuntimeRoot
             : RuntimeRoot.Trim();
-        ExpectedStableVersion = string.IsNullOrWhiteSpace(ExpectedStableVersion)
-            ? "1.0.13"
-            : ExpectedStableVersion.Trim();
+        ExpectedRevitVersion = string.IsNullOrWhiteSpace(ExpectedRevitVersion)
+            ? "2019"
+            : ExpectedRevitVersion.Trim();
+        ExpectedExecutorVersion = string.IsNullOrWhiteSpace(ExpectedExecutorVersion)
+            ? "2.0.3"
+            : ExpectedExecutorVersion.Trim();
         TestDeviceId = string.IsNullOrWhiteSpace(TestDeviceId)
             ? null
             : TestDeviceId.Trim();
-        TestConversationId = string.IsNullOrWhiteSpace(TestConversationId)
-            ? null
-            : TestConversationId.Trim();
         TargetServiceBaseUrl = TargetServiceBaseUrl?.Trim() ?? string.Empty;
     }
 
@@ -165,14 +168,15 @@ public sealed class BlackboxOptions
         target = default!;
         if (!Uri.TryCreate(value, UriKind.Absolute, out var uri)) return false;
         if (!string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) ||
-            !string.Equals(uri.Host, "10.30.1.106", StringComparison.Ordinal) ||
-            uri.Port != 8000 ||
+            !string.Equals(uri.Host, "XZA000766616.lhwork.net", StringComparison.OrdinalIgnoreCase) ||
+            uri.Port != 18000 ||
             uri.AbsolutePath is not "/" and not "" ||
+            !string.IsNullOrEmpty(uri.UserInfo) ||
             !string.IsNullOrEmpty(uri.Query) ||
             !string.IsNullOrEmpty(uri.Fragment))
             return false;
 
-        target = new Uri("http://10.30.1.106:8000/", UriKind.Absolute);
+        target = new Uri("http://XZA000766616.lhwork.net:18000/", UriKind.Absolute);
         return true;
     }
 
@@ -222,12 +226,11 @@ public sealed class BlackboxOptions
                 case "blackbox_enabled": options.BlackboxEnabled = ReadBool(property.Value, options.BlackboxEnabled); break;
                 case "target_service_base_url": options.TargetServiceBaseUrl = property.Value.ToString(); break;
                 case "test_device_id": options.TestDeviceId = property.Value.ValueKind == JsonValueKind.Null ? null : property.Value.ToString(); break;
-                case "test_conversation_id": options.TestConversationId = property.Value.ValueKind == JsonValueKind.Null ? null : property.Value.ToString(); break;
                 case "allow_executor_observation": options.AllowExecutorObservation = ReadBool(property.Value, options.AllowExecutorObservation); break;
                 case "allow_command_tests": options.AllowCommandTests = ReadBool(property.Value, options.AllowCommandTests); break;
-                case "allow_ai_tests": options.AllowAiTests = ReadBool(property.Value, options.AllowAiTests); break;
-                case "allow_browser_tests": options.AllowBrowserTests = ReadBool(property.Value, options.AllowBrowserTests); break;
-                case "expected_stable_version": options.ExpectedStableVersion = property.Value.ToString(); break;
+                case "allow_sse_negative_tests": options.AllowSseNegativeTests = ReadBool(property.Value, options.AllowSseNegativeTests); break;
+                case "expected_revit_version": options.ExpectedRevitVersion = property.Value.ToString(); break;
+                case "expected_executor_version": options.ExpectedExecutorVersion = property.Value.ToString(); break;
                 case "request_timeout_seconds": options.RequestTimeoutSeconds = ReadInt(property.Value, options.RequestTimeoutSeconds); break;
                 case "agent_state_timeout_seconds": options.AgentStateTimeoutSeconds = ReadInt(property.Value, options.AgentStateTimeoutSeconds); break;
                 case "max_response_bytes": options.MaxResponseBytes = ReadInt(property.Value, options.MaxResponseBytes); break;

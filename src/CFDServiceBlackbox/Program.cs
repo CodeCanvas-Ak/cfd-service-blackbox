@@ -107,12 +107,11 @@ app.MapGet("/api/status", (IBlackboxRunManager runs, BlackboxOptions cfg) =>
         target_access_blocked_reason = cfg.FoundationBlockedReason,
         readonly_access_enabled = cfg.HasReadOnlyAccess,
         readonly_access_blocked_reason = cfg.ReadOnlyBlockedReason,
-        expected_stable_version = cfg.ExpectedStableVersion,
+        expected_revit_version = cfg.ExpectedRevitVersion,
+        expected_executor_version = cfg.ExpectedExecutorVersion,
         allow_executor_observation = cfg.AllowExecutorObservation,
         allow_command_tests = cfg.AllowCommandTests,
-        allow_ai_tests = cfg.AllowAiTests,
-        allow_browser_tests = cfg.AllowBrowserTests,
-        test_conversation_id_configured = !string.IsNullOrWhiteSpace(cfg.TestConversationId)
+        allow_sse_negative_tests = cfg.AllowSseNegativeTests
     }));
 
 app.MapGet("/api/scenarios", (IBlackboxRunManager runs, BlackboxOptions cfg) =>
@@ -125,25 +124,19 @@ app.MapGet("/api/scenarios", (IBlackboxRunManager runs, BlackboxOptions cfg) =>
         detail = scenario.Detail,
         case_ids = scenario.CaseIds,
         risk = scenario.Risk,
-        enabled = string.Equals(scenario.Id, BlackboxScenarioIds.ReadOnly, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(scenario.Id, BlackboxScenarioIds.ExecutorReadOnly, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(scenario.Id, BlackboxScenarioIds.CommandE2E, StringComparison.OrdinalIgnoreCase)
-            ? cfg.HasReadOnlyAccess
-            : string.Equals(scenario.Id, BlackboxScenarioIds.AiReadOnly, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(scenario.Id, BlackboxScenarioIds.ConversationReadOnly, StringComparison.OrdinalIgnoreCase)
-                ? cfg.AiBlockedReason is null
-                : string.Equals(scenario.Id, BlackboxScenarioIds.BrowserReadOnly, StringComparison.OrdinalIgnoreCase)
-                    ? cfg.BrowserBlockedReason is null
-            : cfg.HasFoundationAccess,
-        blocked_reason = string.Equals(scenario.Id, BlackboxScenarioIds.ReadOnly, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(scenario.Id, BlackboxScenarioIds.ExecutorReadOnly, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(scenario.Id, BlackboxScenarioIds.CommandE2E, StringComparison.OrdinalIgnoreCase)
-            ? cfg.ReadOnlyBlockedReason
-            : string.Equals(scenario.Id, BlackboxScenarioIds.AiReadOnly, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(scenario.Id, BlackboxScenarioIds.ConversationReadOnly, StringComparison.OrdinalIgnoreCase)
-                ? cfg.AiBlockedReason
-                : string.Equals(scenario.Id, BlackboxScenarioIds.BrowserReadOnly, StringComparison.OrdinalIgnoreCase)
-                    ? cfg.BrowserBlockedReason
+        enabled = string.Equals(scenario.Id, BlackboxScenarioIds.ExecutorReadOnly, StringComparison.OrdinalIgnoreCase)
+            ? cfg.HasExecutorObservationAccess
+            : string.Equals(scenario.Id, BlackboxScenarioIds.CommandReadOnly, StringComparison.OrdinalIgnoreCase)
+                ? cfg.HasReadOnlyAccess
+                : string.Equals(scenario.Id, BlackboxScenarioIds.SseNegative, StringComparison.OrdinalIgnoreCase)
+                    ? cfg.HasSseNegativeAccess
+                    : cfg.HasFoundationAccess,
+        blocked_reason = string.Equals(scenario.Id, BlackboxScenarioIds.ExecutorReadOnly, StringComparison.OrdinalIgnoreCase)
+            ? cfg.FoundationBlockedReason ?? (!cfg.AllowExecutorObservation ? "EXECUTOR_OBSERVATION_NOT_ENABLED" : null)
+            : string.Equals(scenario.Id, BlackboxScenarioIds.CommandReadOnly, StringComparison.OrdinalIgnoreCase)
+                ? cfg.ReadOnlyBlockedReason
+                : string.Equals(scenario.Id, BlackboxScenarioIds.SseNegative, StringComparison.OrdinalIgnoreCase)
+                    ? cfg.SseNegativeBlockedReason
                     : cfg.FoundationBlockedReason
     })));
 

@@ -2,10 +2,11 @@ import { test, expect } from "@playwright/test";
 
 test("dashboard renders only mocked same-origin data", async ({ page }) => {
   await page.route("**/api/status", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ service: "online", state: "READY", active_run_id: null, target_access_enabled: false, target_service_configured: false, target_access_blocked_reason: "BLACKBOX_NOT_ENABLED" }) }));
-  await page.route("**/api/scenarios", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([{ id: "service.blackbox.foundation.v1", title: "Foundation", description: "固定场景", case_ids: ["P0-01"], enabled: false, blocked_reason: "BLACKBOX_NOT_ENABLED" }]) }));
+  await page.route("**/api/scenarios", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([{ id: "service.blackbox.foundation.v2", title: "Foundation v2", description: "固定场景", case_ids: ["F2-01"], enabled: false, blocked_reason: "BLACKBOX_NOT_ENABLED" }]) }));
   await page.route("**/api/runs", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ runs: [], warnings: [] }) }));
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "质量总览" })).toBeVisible();
+  await expect(page.getByText("完整切流仍需人工实操与协议验收")).toBeVisible();
   await expect(page.getByText("当前不可运行")).toBeDisabled();
   await expect(page.getByText("本机服务在线，目标访问仍受授权门控制")).toBeVisible();
 });
@@ -13,14 +14,14 @@ test("dashboard renders only mocked same-origin data", async ({ page }) => {
 test("running a scenario opens the detail modal in the viewport", async ({ page }) => {
   const run = {
     run_id: "run-desktop-modal",
-    scenario_id: "service.blackbox.foundation.v1",
+    scenario_id: "service.blackbox.foundation.v2",
     state: "RUNNING",
     started_at_utc: "2026-08-21T07:00:00Z",
     target_accessed: false,
-    steps: [{ step_id: "P0-01", state: "RUNNING", message: "正在检查" }],
+    steps: [{ step_id: "F2-01", state: "RUNNING", message: "正在检查" }],
   };
   await page.route("**/api/status", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ service: "online", state: "READY", active_run_id: null, target_access_enabled: true, target_service_configured: true }) }));
-  await page.route("**/api/scenarios", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([{ id: run.scenario_id, title: "Foundation", description: "固定场景", case_ids: ["P0-01"], enabled: true }]) }));
+  await page.route("**/api/scenarios", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([{ id: run.scenario_id, title: "Foundation v2", description: "固定场景", case_ids: ["F2-01"], enabled: true }]) }));
   await page.route("**/api/runs", (route) => route.request().method() === "POST"
     ? route.fulfill({ status: 202, contentType: "application/json", body: JSON.stringify(run) })
     : route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ runs: [], warnings: [] }) }));
