@@ -57,12 +57,39 @@
 | GET | `/` | 本机 ProofBoard；加载本身不访问正式目标 |
 | GET | `/api/status` | 本机监听、配置门禁和活动运行摘要 |
 | GET | `/api/scenarios` | 当前代码登记的固定场景和阻断原因 |
+| GET | `/api/schedules` | 读取固定计划、授权、下次 occurrence、最后触发和暂停摘要；不触发执行 |
 | POST | `/api/runs` | 请求体只接受一个登记的 `scenario_id` |
 | GET | `/api/runs/{run_id}` | 读取脱敏运行和步骤摘要 |
 | GET | `/api/runs` | 读取已提交历史；旧 v1 记录保持原 ID |
 | POST | `/api/runs/{run_id}/cancel` | 请求取消当前运行 |
 
-`202 Accepted` 只代表已入队。只有运行进入明确终态并形成完整 `final.commit`，才能复核该 Runner 场景。
+`202 Accepted` 只代表本机已接受并异步启动该 run，不代表目标已响应或存在等待队列。只有运行进入明确终态并形成完整 `final.commit`，才能复核该 Runner 场景。
+
+## 受控调度契约
+
+调度器只复用现有 `/api/runs` 执行能力，不新增目标执行接口，也不改变固定场景的请求和断言。当前代码目录只登记一个计划：
+
+| 项目 | 固定值 |
+| --- | --- |
+| `schedule_id` | `weekday-foundation-v1` |
+| `plan_id` | `weekday.foundation.v1` |
+| 场景 | `service.blackbox.foundation.v2` |
+| 时区 | `Asia/Shanghai` |
+| 工作日 | 周一至周五 |
+| 触发时间 | `10:00` |
+| 服务器窗口 | `09:00–18:00` |
+| 自动重试 | `0` |
+| 非 PASS 策略 | 暂停并等待人工复核 |
+
+源码和配置示例默认 `scheduler_enabled=false`。一次 occurrence 只有在下列条件同时成立时才能创建唯一 `run_id`：时间、窗口和工作日配置有效，计划 ID 已登记、Foundation 目标门禁已满足、`schedule_authorization_reference` 有效、`schedule_authorized_from_utc` 和 `schedule_authorized_until_utc` 均已配置，且该 occurrence 位于授权有效期和服务器窗口内。无效时间或工作日配置保持 `CONFIGURATION_INVALID` 且不创建 run；服务器在线或处于上班时间本身不构成授权。
+
+调度器维持单活动 run：若手工或其他受控入口已有活动运行，本次 occurrence 标记为跳过，不进入队列；停机期间错过的时间点不在重启后补跑；一次 run 的状态轮询不算重试。`schedule_id + scheduled_for_utc` 形成 occurrence key，持久台账阻止进程重启后重复触发。
+
+调度触发状态与黑盒运行终态是两个契约。触发摘要可表达 `STARTED`、`SKIPPED_ACTIVE_RUN`、授权窗口外跳过或 `MISSED_DOWNTIME`；复核状态由独立的 `SUSPENDED` 和暂停原因表达，不得把这些值映射成某个场景的 `BLOCKED`。只有 `STARTED` 才关联新 `run_id`；关联运行不是 `PASSED`、`final.commit` 不完整或证据校验异常时，计划必须暂停，不能重新发送请求。
+
+调度状态和追加台账位于 `runtime_root/schedules/`，与 `runtime_root/runs/<run_id>/` 分开。公开摘要不包含完整设备身份、Token、响应正文或授权材料正文。`GET /api/schedules` 是只读接口；当前不提供任意 Cron、URL、endpoint、Header、正文、Command ID、计划编辑、立即运行或外部通知接口。
+
+被调度的 Foundation v2 即使为 `PASSED`，仍只证明该固定场景的局部自动化结论，不是系统或正式切流 PASS。
 
 ## 当前登记场景
 

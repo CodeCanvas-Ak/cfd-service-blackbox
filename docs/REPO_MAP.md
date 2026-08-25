@@ -27,6 +27,10 @@ cfd-service-blackbox/
 │  │  ├─ BlackboxScenarioExecutor.cs 门禁、串行、前置阻断与聚合
 │  │  ├─ BlackboxRunManager.cs       单活动 run、取消、最终提交
 │  │  └─ BlackboxResponseValidator.cs
+│  ├─ Scheduling/
+│  │  ├─ BlackboxScheduleModels.cs   固定计划、只读摘要和触发/台账模型
+│  │  ├─ BlackboxScheduleStore.cs    occurrence 去重、追加台账与原子状态
+│  │  └─ BlackboxScheduleService.cs  可控时钟、授权/窗口门禁和运行跟踪
 │  ├─ Models/BlackboxModels.cs       场景 ID、状态、运行与证据 DTO
 │  ├─ Transport/BlackboxTransport.cs 固定 allowlist HTTP 传输
 │  ├─ Security/BlackboxRedactor.cs   路径和秘密脱敏
@@ -65,6 +69,21 @@ cfd-service-blackbox/
 
 前置失败的 Command 场景不会继续发送后续请求。请求串行且无自动重试；`202 Accepted` 不等于 PASS。
 
+固定调度走同一执行链，不绕过 `BlackboxRunManager`：
+
+```text
+BackgroundService
+  -> 固定 weekday.foundation.v1（Asia/Shanghai 工作日 10:00）
+  -> 检查 09:00–18:00 窗口、显式 UTC 授权和 Foundation 门禁
+  -> occurrence 台账声明，防止重启后重复触发
+  -> 已有 active run 则跳过，不排队
+  -> BlackboxRunManager 创建唯一 run_id
+  -> 跟踪同一 run 的终态和 final.commit
+  -> 非 PASSED 或证据异常则暂停人工复核
+```
+
+停机错过的 occurrence 不补跑，自动重试为 0。调度 trigger 与 run 终态分别建模，调度跳过不等于场景 `BLOCKED`。
+
 ## 4. 当前固定场景
 
 | 场景 ID | Case | 作用 |
@@ -88,6 +107,7 @@ cfd-service-blackbox/
 | `BlackboxTransport.cs` | 新目标 allowlist、Header、限时/限流、正文丢弃 | `TryBuildUri`、`SendAsync` |
 | `BlackboxRunManager.cs` | 单活动运行、取消、历史读取与最终提交 | `StartAsync`、`GetAsync` |
 | `BlackboxEvidenceStore.cs` | 追加事件、结果、SHA 绑定和提交后不可写 | `CommitAsync`、读取隔离 |
+| `Scheduling/` | 固定工作日计划、授权/时间门禁、单 active run 协调、持久化触发台账和暂停 | `/api/schedules`、`runtime_root/schedules/` |
 | `frontend/` | 动态读取场景、状态和历史；不构造目标请求 | `src/api/`、`src/features/` |
 
 ## 6. 配置
@@ -106,6 +126,11 @@ cfd-service-blackbox/
 - `request_timeout_seconds`、`agent_state_timeout_seconds`；
 - `max_response_bytes`；
 - `runtime_root`：只能位于仓库内容根内。
+- `scheduler_enabled`：默认 false；服务器在线不会自动启用；
+- `schedule_plan_id`：只接受代码登记的 `weekday.foundation.v1`；
+- `schedule_time_local`、`schedule_window_start_local`、`schedule_window_end_local`：默认 `10:00`、`09:00`、`18:00`，时区固定 `Asia/Shanghai`；
+- `schedule_weekdays`：默认 `[1,2,3,4,5]`；
+- `schedule_authorization_reference`、`schedule_authorized_from_utc`、`schedule_authorized_until_utc`：三者都需要有效配置后才可调度执行。
 
 根目录本机配置若存在也不得读取、回显、删除或擅自改写。当前是否授权只以本次 `/api/status` 实测和任务授权为准，不从旧 handoff 推断。
 
@@ -115,12 +140,15 @@ cfd-service-blackbox/
 | --- | --- |
 | `GET /api/status` | 当前本机服务、门禁、版本和 active run 摘要；不访问目标 |
 | `GET /api/scenarios` | 动态读取当前目录和阻断原因 |
+| `GET /api/schedules` | 只读固定计划、授权有效期、下次 occurrence、最后 trigger 和暂停原因；不访问目标 |
 | `POST /api/runs` | 仅登记 `scenario_id`；单活动运行 |
 | `GET /api/runs` | 读取已提交历史并隔离坏证据 |
 | `GET /api/runs/{run_id}` | 读取单次脱敏证据 |
 | `POST /api/runs/{run_id}/cancel` | 请求取消当前 run |
 
 ProofBoard 使用同源相对路径和动态场景，不需要为新场景硬编码任意目标参数。
+
+调度状态保存在 `runtime_root/schedules/state.json`，追加 occurrence 台账保存在 `runtime_root/schedules/ledger.jsonl`；它们不代替 `runs/<run_id>/` 下的最终证据。当前 API 不接受任意 Cron、URL、Header、正文、Command ID 或计划修改。
 
 ## 8. 构建和测试
 
@@ -130,6 +158,7 @@ npm run typecheck --prefix .\frontend
 npm run lint --prefix .\frontend
 npm run test --prefix .\frontend
 npm run build --prefix .\frontend
+npm run test:e2e --prefix .\frontend
 
 dotnet restore .\CFDServiceBlackbox.sln
 dotnet build .\CFDServiceBlackbox.sln -c Release --no-restore
@@ -156,6 +185,7 @@ git diff --check
 
 当前 HTTP Runner 不提供：
 
+- 通用 Cron、任意请求计划、调度编辑/立即执行或外部通知；
 - WebSocket 客户端或认证模拟；
 - Windows 安装器执行、卸载或回滚检查；
 - 真实 Revit/Floating UI 自动化；

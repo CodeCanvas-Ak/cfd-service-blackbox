@@ -1,0 +1,158 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace CFDServiceBlackbox.Scheduling;
+
+internal sealed class BlackboxScheduleStore
+{
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        WriteIndented = true,
+        Converters = { new JsonStringEnumConverter() }
+    };
+    private readonly string _directory;
+    private readonly HashSet<string> _occurrences = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, BlackboxScheduleLedgerEntry> _lastEntries = new(StringComparer.Ordinal);
+
+    public BlackboxScheduleStore(string runtimeRoot) =>
+        _directory = Path.Combine(runtimeRoot, "schedules");
+
+    public BlackboxSchedulePersistentState State { get; private set; } = new();
+
+    public async Task InitializeAsync(CancellationToken cancellationToken)
+    {
+        Directory.CreateDirectory(_directory);
+        if (File.Exists(StatePath()))
+        {
+            try
+            {
+                await using var stream = File.OpenRead(StatePath());
+                State = await JsonSerializer.DeserializeAsync<BlackboxSchedulePersistentState>(stream, JsonOptions, cancellationToken).ConfigureAwait(false)
+                    ?? new BlackboxSchedulePersistentState();
+            }
+            catch (OperationCanceledException) { throw; }
+            catch
+            {
+                State = new BlackboxSchedulePersistentState
+                {
+                    SuspendedReason = "SCHEDULE_STATE_INVALID"
+                };
+            }
+        }
+
+        if (!File.Exists(LedgerPath())) return;
+        foreach (var line in await File.ReadAllLinesAsync(LedgerPath(), cancellationToken).ConfigureAwait(false))
+        {
+            if (string.IsNullOrWhiteSpace(line)) continue;
+            try
+            {
+                var entry = JsonSerializer.Deserialize<BlackboxScheduleLedgerEntry>(line, JsonOptions);
+                if (entry is not null && !string.IsNullOrWhiteSpace(entry.OccurrenceKey))
+                {
+                    _occurrences.Add(entry.OccurrenceKey);
+                    _lastEntries[entry.OccurrenceKey] = entry;
+                }
+            }
+            catch (JsonException)
+            {
+                State.SuspendedReason ??= "SCHEDULE_LEDGER_INVALID";
+            }
+        }
+        RecoverLinkageFromLedger();
+    }
+
+    public bool HasOccurrence(string occurrenceKey) => _occurrences.Contains(occurrenceKey);
+
+    public async Task<bool> TryClaimAsync(
+        string occurrenceKey,
+        DateTimeOffset scheduledForUtc,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        if (!_occurrences.Add(occurrenceKey)) return false;
+        try
+        {
+            await AppendAsync(new BlackboxScheduleLedgerEntry
+            {
+                OccurrenceKey = occurrenceKey,
+                ScheduleId = BlackboxScheduleConstants.ScheduleId,
+                Status = "CLAIMED",
+                ScheduledForUtc = scheduledForUtc,
+                RecordedAtUtc = now
+            }, cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+        catch
+        {
+            _occurrences.Remove(occurrenceKey);
+            throw;
+        }
+    }
+
+    public async Task AppendAsync(BlackboxScheduleLedgerEntry entry, CancellationToken cancellationToken)
+    {
+        var json = JsonSerializer.Serialize(entry, new JsonSerializerOptions(JsonOptions) { WriteIndented = false });
+        await File.AppendAllTextAsync(LedgerPath(), json + Environment.NewLine, new UTF8Encoding(false), cancellationToken).ConfigureAwait(false);
+        _lastEntries[entry.OccurrenceKey] = entry;
+    }
+
+    public async Task SaveStateAsync(CancellationToken cancellationToken)
+    {
+        var destination = StatePath();
+        var temporary = destination + ".tmp." + Guid.NewGuid().ToString("N");
+        await File.WriteAllTextAsync(
+            temporary,
+            JsonSerializer.Serialize(State, JsonOptions),
+            new UTF8Encoding(false),
+            cancellationToken).ConfigureAwait(false);
+        try { File.Move(temporary, destination, true); }
+        finally { if (File.Exists(temporary)) File.Delete(temporary); }
+    }
+
+    private string StatePath() => Path.Combine(_directory, "state.json");
+    private string LedgerPath() => Path.Combine(_directory, "ledger.jsonl");
+
+    private void RecoverLinkageFromLedger()
+    {
+        if (string.IsNullOrWhiteSpace(State.TrackedOccurrenceKey))
+        {
+            var incomplete = _lastEntries.Values
+                .Where(entry => entry.Status is "CLAIMED" or "STARTED")
+                .OrderByDescending(entry => entry.RecordedAtUtc)
+                .FirstOrDefault();
+            if (incomplete is not null)
+                State.TrackedOccurrenceKey = incomplete.OccurrenceKey;
+        }
+
+        if (string.IsNullOrWhiteSpace(State.TrackedOccurrenceKey) ||
+            !_lastEntries.TryGetValue(State.TrackedOccurrenceKey, out var last))
+            return;
+
+        if (last.Status == "STARTED" && !string.IsNullOrWhiteSpace(last.RunId))
+        {
+            State.TrackedRunId = last.RunId;
+            State.LastTrigger ??= ToTrigger(last);
+            return;
+        }
+
+        if (last.Status != "CLAIMED")
+        {
+            State.TrackedRunId = null;
+            State.TrackedOccurrenceKey = null;
+            if (last.Status != "COMPLETED")
+                State.LastTrigger ??= ToTrigger(last);
+        }
+    }
+
+    private static BlackboxScheduleTrigger ToTrigger(BlackboxScheduleLedgerEntry entry) => new()
+    {
+        Status = entry.Status,
+        ScheduledForUtc = entry.ScheduledForUtc,
+        ScheduledForLocal = entry.ScheduledForUtc.ToOffset(TimeSpan.FromHours(8))
+            .ToString("yyyy-MM-dd'T'HH:mm:sszzz", System.Globalization.CultureInfo.InvariantCulture),
+        RecordedAtUtc = entry.RecordedAtUtc,
+        RunId = entry.RunId,
+        Reason = entry.Reason
+    };
+}

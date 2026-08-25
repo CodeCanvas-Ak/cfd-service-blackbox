@@ -5,12 +5,14 @@ import type {
   BlackboxRun,
   BlackboxRunRequest,
   BlackboxScenario,
+  BlackboxSchedulesResult,
   BlackboxStatus,
 } from "./types";
 
 export const blackboxApi = {
   getStatus: () => requestJson<BlackboxStatus>("/api/status"),
   getScenarios: () => requestJson<BlackboxScenario[]>("/api/scenarios"),
+  getSchedules: () => requestJson<BlackboxSchedulesResult>("/api/schedules"),
   getRuns: async (): Promise<BlackboxHistoryResult> => {
     const payload = await requestJson<BlackboxHistoryResult | BlackboxRun[]>("/api/runs");
     return Array.isArray(payload) ? { runs: payload, warnings: [] } : { runs: payload.runs ?? [], warnings: payload.warnings ?? [] };

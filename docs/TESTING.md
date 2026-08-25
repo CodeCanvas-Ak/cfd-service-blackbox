@@ -7,6 +7,7 @@
 - 新用户完整黑盒实操和 Agent 外部接口行为两条主线必须同时通过。
 - 默认只执行离线回归。没有本次明确授权、批准目标和专用测试身份，不访问正式目标。
 - 测试编排串行且零自动重试。产品按设计断线重连是被测行为，不等于测试者可以重新创建 run。
+- 受控调度默认关闭；服务器在线、处于 `09:00–18:00` 窗口或存在旧授权都不能自动启用。调度触发状态与 run 终态分别验证。
 - 每个自动化现场场景使用唯一 `run_id`；上一阶段出现 Sev-0/Sev-1、未知终态或证据不完整时停止后续阶段。
 - HTTP 200、202、服务 healthy/online、`completed`、页面可见或开发人员能够操作，都不能单独形成完整 PASS。
 - 不保存完整响应、完整设备身份、Credential、Token、Prompt、Provider Key、安装包完整 hash、完整 Registry 或内部堆栈。
@@ -38,6 +39,7 @@ npm run typecheck --prefix .\frontend
 npm run lint --prefix .\frontend
 npm run test --prefix .\frontend
 npm run build --prefix .\frontend
+npm run test:e2e --prefix .\frontend
 
 dotnet restore .\CFDServiceBlackbox.sln
 dotnet build .\CFDServiceBlackbox.sln -c Release --no-restore
@@ -62,6 +64,7 @@ git diff --check
 | 场景 ID | 新 ID 可运行、旧 ID 不再新建、历史旧 ID 仍可读取 | README、BLACKBOX、前端显示说明 |
 | 证据格式或 EvidenceStore | 最终提交、两份 SHA 绑定、提交后不可写、篡改隔离、脱敏 | BLACKBOX、ADR、handoff |
 | 本机 API 或响应模型 | 允许/拒绝路由、只接受登记 `scenario_id`、查询和取消 | README、BLACKBOX、REPO_MAP |
+| 调度配置、计划或台账 | 默认零请求、固定计划、授权有效期、时区/窗口、单次触发、防重复、无排队/重试/补跑、非 PASS/坏证据暂停、重启恢复 | README、BLACKBOX、TESTING、REPO_MAP、handoff |
 | React 前端 | typecheck、lint、Vitest、build；Playwright 只用模拟 API 或默认阻断态 | 不把页面测试写成现场 PASS |
 | 启动脚本或工作目录 | 先核对 43120；验证根目录启动、loopback、配置/runtime 归属 | README、REPO_MAP、handoff |
 | 纯 Markdown | 本地链接、命令、路径、术语、秘密与过期事实检查 | 当前状态变化只改 handoff |
@@ -107,6 +110,26 @@ git diff --check
 原因确认、契约或实现修复、离线回归和新的明确授权都完成后，才能在新的测试时点创建新的唯一 run。该规则不是自动重试。
 
 ## 8. 人工与协议轨道
+
+### 受控定时计划
+
+定时回归只能使用代码登记的 `weekday.foundation.v1`，在 `Asia/Shanghai` 的周一至周五 `10:00` 调度 `service.blackbox.foundation.v2`。`10:00` 位于服务器约定的 `09:00–18:00` 开放窗口内，但开放窗口只是一项时间门禁，不是长期或单次测试授权。
+
+离线测试必须用可控时钟和假执行入口覆盖：
+
+- `scheduler_enabled=false` 时不创建 run、不访问目标；
+- 缺少授权引用、UTC 生效时间或 UTC 失效时间时不执行；
+- 周末、`09:00–18:00` 窗口外或授权有效期外不执行；
+- 同一个 `schedule_id + scheduled_for_utc` occurrence 最多启动一次；
+- 已有活动 run 时标记 `SKIPPED_ACTIVE_RUN`，不排队；
+- 服务停机错过的 occurrence 不补跑；
+- 自动重试始终为 0，对同一个 `run_id` 的只读轮询不算重试；
+- 被调度 run 的任一非 `PASSED` 终态，或 `final.commit` 缺失、篡改、SHA/ID 不一致，都会进入 `SUSPENDED` 并给出复核原因；
+- 重启能恢复 `runtime_root/schedules/` 下的状态和 occurrence 台账，但不会重复发送请求；
+- `GET /api/schedules` 仅返回脱敏摘要，不能启用、编辑或触发计划；
+- ProofBoard 分开显示调度 trigger 和 run 状态，不把 `SKIPPED` 写成 `BLOCKED`，不把局部 PASS 汇总成系统 PASS。
+
+所有调度测试都使用固定场景和假 Transport，不使用真实设备身份，也不访问正式目标。现场观察若获授权，仍以实际创建的唯一 `run_id` 和完整 `final.commit` 为证据；调度台账本身不能证明场景 PASS。
 
 ### 客户端和 Revit
 

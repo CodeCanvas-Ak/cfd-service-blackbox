@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Globalization;
 
 namespace CFDServiceBlackbox.Configuration;
 
@@ -24,6 +25,16 @@ public sealed class BlackboxOptions
     public int AgentStateTimeoutSeconds { get; set; } = 3;
     public int MaxResponseBytes { get; set; } = 2 * 1024 * 1024;
     public string RuntimeRoot { get; set; } = DefaultRuntimeRoot;
+    public bool SchedulerEnabled { get; set; }
+    public string SchedulePlanId { get; set; } = "weekday.foundation.v1";
+    public string ScheduleTimeLocal { get; set; } = "10:00";
+    public string ScheduleWindowStartLocal { get; set; } = "09:00";
+    public string ScheduleWindowEndLocal { get; set; } = "18:00";
+    public List<int> ScheduleWeekdays { get; set; } = [1, 2, 3, 4, 5];
+    public string? ScheduleAuthorizationReference { get; set; }
+    public DateTimeOffset? ScheduleAuthorizedFromUtc { get; set; }
+    public DateTimeOffset? ScheduleAuthorizedUntilUtc { get; set; }
+    public bool IsScheduleConfigurationValid { get; private set; } = true;
 
     public bool IsApprovedTarget =>
         TryParseApprovedTarget(TargetServiceBaseUrl, out _);
@@ -103,6 +114,37 @@ public sealed class BlackboxOptions
             ? null
             : TestDeviceId.Trim();
         TargetServiceBaseUrl = TargetServiceBaseUrl?.Trim() ?? string.Empty;
+        SchedulePlanId = string.IsNullOrWhiteSpace(SchedulePlanId)
+            ? "weekday.foundation.v1"
+            : SchedulePlanId.Trim();
+        var scheduleTimeValid = TryNormalizeLocalTime(ScheduleTimeLocal, out var scheduleTime);
+        var windowStartValid = TryNormalizeLocalTime(ScheduleWindowStartLocal, out var windowStart);
+        var windowEndValid = TryNormalizeLocalTime(ScheduleWindowEndLocal, out var windowEnd);
+        ScheduleTimeLocal = scheduleTimeValid ? scheduleTime : "10:00";
+        ScheduleWindowStartLocal = windowStartValid ? windowStart : "09:00";
+        ScheduleWindowEndLocal = windowEndValid ? windowEnd : "18:00";
+        var configuredWeekdays = ScheduleWeekdays;
+        ScheduleWeekdays = configuredWeekdays
+            .Where(day => day is >= 1 and <= 7)
+            .Distinct()
+            .OrderBy(day => day)
+            .ToList();
+        var weekdaysValid = configuredWeekdays.Count > 0 && ScheduleWeekdays.Count == configuredWeekdays.Distinct().Count();
+        if (ScheduleWeekdays.Count == 0)
+            ScheduleWeekdays = [1, 2, 3, 4, 5];
+        var start = TimeOnly.ParseExact(ScheduleWindowStartLocal, "HH:mm", CultureInfo.InvariantCulture);
+        var trigger = TimeOnly.ParseExact(ScheduleTimeLocal, "HH:mm", CultureInfo.InvariantCulture);
+        var end = TimeOnly.ParseExact(ScheduleWindowEndLocal, "HH:mm", CultureInfo.InvariantCulture);
+        IsScheduleConfigurationValid &= scheduleTimeValid &&
+                                        windowStartValid &&
+                                        windowEndValid &&
+                                        weekdaysValid &&
+                                        start < end &&
+                                        trigger >= start &&
+                                        trigger <= end;
+        ScheduleAuthorizationReference = IsValidAuthorizationReference(ScheduleAuthorizationReference)
+            ? ScheduleAuthorizationReference!.Trim()
+            : null;
     }
 
     public static bool IsValidTestDeviceId(string? value) =>
@@ -235,6 +277,15 @@ public sealed class BlackboxOptions
                 case "agent_state_timeout_seconds": options.AgentStateTimeoutSeconds = ReadInt(property.Value, options.AgentStateTimeoutSeconds); break;
                 case "max_response_bytes": options.MaxResponseBytes = ReadInt(property.Value, options.MaxResponseBytes); break;
                 case "runtime_root": options.RuntimeRoot = property.Value.ToString(); break;
+                case "scheduler_enabled": options.SchedulerEnabled = ReadBool(property.Value, options.SchedulerEnabled); break;
+                case "schedule_plan_id": options.SchedulePlanId = property.Value.ToString(); break;
+                case "schedule_time_local": options.ScheduleTimeLocal = property.Value.ToString(); break;
+                case "schedule_window_start_local": options.ScheduleWindowStartLocal = property.Value.ToString(); break;
+                case "schedule_window_end_local": options.ScheduleWindowEndLocal = property.Value.ToString(); break;
+                case "schedule_weekdays": options.ScheduleWeekdays = ReadWeekdays(property.Value, options.ScheduleWeekdays); break;
+                case "schedule_authorization_reference": options.ScheduleAuthorizationReference = property.Value.ValueKind == JsonValueKind.Null ? null : property.Value.ToString(); break;
+                case "schedule_authorized_from_utc": options.ScheduleAuthorizedFromUtc = ReadDateTimeOffset(property.Value, options.ScheduleAuthorizedFromUtc); break;
+                case "schedule_authorized_until_utc": options.ScheduleAuthorizedUntilUtc = ReadDateTimeOffset(property.Value, options.ScheduleAuthorizedUntilUtc); break;
             }
         }
     }
@@ -250,4 +301,37 @@ public sealed class BlackboxOptions
 
     private static int ReadInt(JsonElement value, int fallback) =>
         value.TryGetInt32(out var parsed) ? parsed : fallback;
+
+    private static List<int> ReadWeekdays(JsonElement value, List<int> fallback)
+    {
+        if (value.ValueKind != JsonValueKind.Array) return fallback;
+        return value.EnumerateArray()
+            .Where(item => item.TryGetInt32(out _))
+            .Select(item => item.GetInt32())
+            .ToList();
+    }
+
+    private static DateTimeOffset? ReadDateTimeOffset(JsonElement value, DateTimeOffset? fallback)
+    {
+        if (value.ValueKind == JsonValueKind.Null) return null;
+        return DateTimeOffset.TryParse(
+            value.ToString(),
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
+            out var parsed)
+            ? parsed
+            : fallback;
+    }
+
+    private static bool TryNormalizeLocalTime(string? value, out string normalized)
+    {
+        var valid = TimeOnly.TryParseExact(value, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed);
+        normalized = valid ? parsed.ToString("HH:mm", CultureInfo.InvariantCulture) : string.Empty;
+        return valid;
+    }
+
+    private static bool IsValidAuthorizationReference(string? value) =>
+        !string.IsNullOrWhiteSpace(value) &&
+        value.Length <= 128 &&
+        !value.Any(char.IsControl);
 }

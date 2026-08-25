@@ -14,16 +14,19 @@ http://XZA000766616.lhwork.net:18000/
 
 正式测试方案已经纳入仓库，并作为当前正式服务器接口、限制和切流标准的权威输入。它不自动代表现场测试已经执行，也不自动授予安装、只读 Command、WebSocket 认证或正式切流权限。
 
-## 2. 2026-08-24 当前快照
+## 2. 2026-08-25 当前快照
 
 - 项目根：`C:\Users\w_ankaieryasen\Desktop\cfd-service-blackbox`。
 - 当前分支：`codex/align-formal-server-contract`。
-- `127.0.0.1:43120` 当前由本仓库 Debug apphost 监听，PID 为 `28140`；路径已核对为 `src/CFDServiceBlackbox/bin/Debug/net8.0/CFDServiceBlackbox.exe`。
+- `127.0.0.1:43120` 当前由本仓库 Debug apphost 监听，PID 为 `29448`；路径已核对为 `src/CFDServiceBlackbox/bin/Debug/net8.0/CFDServiceBlackbox.exe`。
+- 所有者已在本轮明确授权重启。旧 PID `28140` 经路径和命令行核对后停止，并通过根目录 `Start-CFDServiceBlackbox.ps1` 启动当前代码；本机 `/api/status` 为 `READY`，`/api/scenarios` 返回 4 个固定场景，`/api/schedules` 返回一个 `DISABLED` 固定计划，首页实际加载包含定时计划面板的新构建资源。
+- 当前工作区已完成第一轮 ProofBoard 结果中心增强，并新增默认关闭的受控工作日计划：北京时间周一至周五 `10:00`、服务器窗口 `09:00–18:00`、固定 `service.blackbox.foundation.v2`、零重试、活动运行跳过、停机错过不补跑、非 PASS 或坏证据后暂停。
+- `scheduler_enabled` 源码和示例仍为 `false`；本轮没有获得长期调度授权引用和 UTC 有效期，因此没有启用自动运行，也没有创建新的 `run_id`。
 - 已定位并修复场景全部不可运行的本机配置根因：未跟踪的 `blackbox.config.local.json` 仍使用旧目标 `http://10.30.1.106:8000`，与新 allowlist 冲突。只把该字段迁移为批准入口 `http://XZA000766616.lhwork.net:18000`，设备身份和其他门禁原样保留且未回显。
 - 重启已确认属于本项目的旧 PID `8988` 后，本机 `/api/status` 为 `READY`，`target_access_enabled=true`、`target_service_configured=true`。Foundation v2、Executor/Registry v2、固定只读 Command v2 均为可运行；SSE 安全负例仍因 `allow_sse_negative_tests=false` 保持不可运行，未擅自扩大授权。
 - 本轮未访问正式服务器，未下载或安装 Executor，未启动 Revit，未执行 Command，未建立 WebSocket/SSE 会话。
 - 新入口尚无本轮 `run_id`，也没有任何可写成新正式服务器现场 PASS 的证据。
-- 当前工作区包含尚未提交的正式服务器迁移改动；必须以实时 `git status --short --branch` 为准。
+- 正式服务器迁移、ProofBoard 和受控调度改动已完成离线与本机只读验证，并由本轮提交到当前分支；远端同步状态仍以实时 `git status --short --branch` 和 `git log` 为准。
 - `docs/reference/revit-executor-test-plan.md` 已纳入，内容与开发人员提供的原文件一致。
 - `runtime/`、`bin/`、`obj/`、测试输出和未跟踪的 `self-media/` 均保留；本轮没有删除或清理。
 
@@ -42,9 +45,11 @@ http://XZA000766616.lhwork.net:18000/
 - Executor/Registry 场景已固定使用 `/api/status/<TEST_DEVICE_ID>`，并向 `/api/capabilities/list` 发送 `{"software":"Revit"}`。
 - Command 场景已固定 `software=Revit` 的列表查询、固定只读 schema 查询和 `GetCurrentDocumentInfoCommand`，不接受外部替换 Command ID。
 - SSE 场景仅登记 `OPTIONS`、空对象和非法 JSON 安全负例，不发送真实 AI Prompt。
-- 文档、配置示例、源码、测试和本机 ProofBoard 场景展示正在同步到上述新契约；旧 v1 场景不再作为新运行入口。
+- ProofBoard 已展示历史证据隔离告警、`result.json` / `events.jsonl` / `final.commit` 状态、只读事件时间线和按场景最近运行聚合；运行详情权威实现归入 `features/runs/`，旧重复组件已删除。
+- 新 `Scheduling/` 模块只登记 `weekday.foundation.v1`，使用持久 occurrence 台账和原子状态文件防重复；只读 `GET /api/schedules` 与 ProofBoard 调度面板不提供启用、编辑、Cron 或立即运行操作。
+- 文档、配置示例、源码、测试和本机 ProofBoard 已同步到上述新契约；旧 v1 场景不再作为新运行入口。
 
-本轮离线结果：前端依赖审计为 0 个漏洞，TypeScript typecheck、Oxlint、4 个 Vitest 文件（9 项）、Vite build、静态页 Node 语法和 4 项 dashboard 回归均通过；.NET restore 完成，Release build 为 0 warning/0 error，xUnit 58/58 通过；仓库卫生、Markdown 本地链接和 `git diff --check` 通过。这些结果仍不等于接口现场通过或系统具备切流条件。
+本轮离线结果：`npm ci` 完成且依赖审计为 0 个漏洞；TypeScript typecheck、Oxlint、10 个 Vitest 文件（33 项）、Vite build、Playwright 4/4、静态页 Node 语法和 4 项旧 dashboard 回归均通过；.NET restore 无需更新，Release build 为 0 warning/0 error，xUnit 76/76 通过；仓库卫生、Markdown 本地链接和 `git diff --check` 通过。这些结果仍不等于接口现场通过、调度现场已启用或系统具备切流条件。
 
 ## 4. 历史证据边界
 
@@ -70,6 +75,7 @@ npm run typecheck --prefix .\frontend
 npm run lint --prefix .\frontend
 npm run test --prefix .\frontend
 npm run build --prefix .\frontend
+npm run test:e2e --prefix .\frontend
 
 dotnet restore .\CFDServiceBlackbox.sln
 dotnet build .\CFDServiceBlackbox.sln -c Release --no-restore
@@ -81,7 +87,7 @@ node --test .\tests\frontend\dashboard.test.mjs
 git diff --check
 ```
 
-结果均通过；`npm ci` 完成且审计 0 个漏洞，`dotnet restore` 未发现需更新的项目依赖。上述命令只证明本地构建与离线契约，本轮没有访问正式服务器，也没有形成现场 PASS。
+结果均通过；`npm ci` 完成且审计 0 个漏洞，Vitest 33/33、Playwright 4/4、旧 dashboard 4/4、xUnit 76/76 通过，Release build 为 0 warning/0 error，`dotnet restore` 未发现需更新的项目依赖。上述命令只证明本地构建与离线契约，本轮没有访问正式服务器、没有启用调度，也没有形成现场 PASS。
 
 ### 5.2 正式服务器固定 HTTP 轨道
 
@@ -125,10 +131,11 @@ WebSocket 尚未由本机 Runner 自动化，需独立验收：
 
 1. 保护当前未提交工作区；离线质量门已经通过，不要为现场准备清理现有证据或用户文件。
 2. 再次检查 `43120`；若有监听，先核对 PID、可执行路径和命令行，未知进程不得终止。
-3. 取得每个现场轨道所需的明确授权和测试前置，不把“新入口已批准”扩大解释成所有操作均已授权。
-4. 按 Foundation → Executor/Registry → 固定只读 Command → SSE 安全负例的顺序创建新入口证据；前置失败时停止后续轨道。
-5. 独立完成人工安装/Revit、WebSocket、断线恢复、多设备和正常退出验收。
-6. 汇总全部自动化与人工证据；只有没有未解决的 P0/P1 且获得直接切流授权时，才能写“具备切入正式流量的基础”。
+3. 如需真正启用工作日计划，先取得长期调度授权引用和明确 UTC 生效/失效时间，再把未跟踪本机配置中的 `scheduler_enabled` 设为 true；服务器开放时间本身不是授权。
+4. 取得每个现场轨道所需的明确授权和测试前置，不把“新入口已批准”扩大解释成所有操作均已授权。
+5. 按 Foundation → Executor/Registry → 固定只读 Command → SSE 安全负例的顺序创建新入口证据；前置失败时停止后续轨道。
+6. 独立完成人工安装/Revit、WebSocket、断线恢复、多设备和正常退出验收。
+7. 汇总全部自动化与人工证据；只有没有未解决的 P0/P1 且获得直接切流授权时，才能写“具备切入正式流量的基础”。
 
 ## 7. 不变安全边界
 
@@ -142,4 +149,4 @@ WebSocket 尚未由本机 Runner 自动化，需独立验收：
 
 ## 8. 一句话交接
 
-正式服务器测试方案和新入口契约已经进入当前未提交工作区，离线质量门已全部通过，新入口尚未执行任何现场 run；下一 Agent 应按固定 HTTP、人工 Revit、WebSocket/恢复三类轨道分授权验收，旧入口及全部旧 run 只作为历史基线保留。
+正式服务器契约、ProofBoard 证据索引和默认关闭的受控工作日调度已完成并通过离线质量门；当前 Debug 实例已受控重启且本机只读 API 验证正常，调度仍为 `DISABLED`，新入口和调度均未执行现场 run。
