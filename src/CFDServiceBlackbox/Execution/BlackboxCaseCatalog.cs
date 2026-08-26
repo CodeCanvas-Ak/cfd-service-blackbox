@@ -152,8 +152,31 @@ public static class BlackboxCaseCatalog
             "未启用 SSE 负例测试权限。")
     ];
 
+    // The suite reuses CommandReadOnlyCases so E2-01/E2-02 are executed once,
+    // immediately before the fixed read-only Command checks. It deliberately
+    // excludes SSE, which remains a separately authorized protocol track.
+    public static IReadOnlyList<BlackboxCase> AcceptanceSuiteCases { get; } =
+        [.. FoundationCases, .. CommandReadOnlyCases];
+
     public static IReadOnlyList<BlackboxScenarioDefinition> Scenarios { get; } =
     [
+        new BlackboxScenarioDefinition
+        {
+            Id = BlackboxScenarioIds.AcceptanceSuite,
+            Title = "正式服务器主线验收批次 v1",
+            Short = "Foundation、Executor/Registry 与固定只读 Command",
+            Description = "一次提交按固定顺序运行 17 项主线检查，并在同一 run_id 下持续保留三条轨道的结果。",
+            Detail = "严格串行、自动重试为 0；未知结果停止后续请求。SSE 安全负例保持独立授权和独立运行。",
+            CaseIds = AcceptanceSuiteCases.Select(item => item.CaseId).ToArray(),
+            Risk = "ACCEPTANCE_SUITE_FIXED_READ_ONLY",
+            IsSuite = true,
+            IncludedScenarioIds =
+            [
+                BlackboxScenarioIds.Foundation,
+                BlackboxScenarioIds.ExecutorReadOnly,
+                BlackboxScenarioIds.CommandReadOnly
+            ]
+        },
         new BlackboxScenarioDefinition
         {
             Id = BlackboxScenarioIds.Foundation,

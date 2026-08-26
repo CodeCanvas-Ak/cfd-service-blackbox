@@ -1,9 +1,11 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BlackboxScenario } from "../api/types";
 import { ScenarioCard } from "../features/scenarios/ScenarioCard";
 
 describe("ScenarioCard contract", () => {
+  afterEach(cleanup);
+
   it("disables an unenabled scenario", () => {
     const scenario: BlackboxScenario = { id: "service.blackbox.foundation.v2", title: "Foundation", case_ids: ["F2-01"], risk: "FOUNDATION_V2_READ_ONLY", enabled: false };
     render(<ScenarioCard scenario={scenario} onRun={vi.fn()} />);
@@ -25,7 +27,41 @@ describe("ScenarioCard contract", () => {
 
   it("keeps the current-run entry visible before polling returns", () => {
     const scenario: BlackboxScenario = { id: "service.blackbox.executor-readonly.v2", title: "只读检查", enabled: true };
-    render(<ScenarioCard scenario={scenario} activeRunId="run-pending" onRun={vi.fn()} onViewActive={vi.fn()} />);
+    render(<ScenarioCard scenario={scenario} activeRunId="run-pending" activeScenarioId={scenario.id} onRun={vi.fn()} onViewActive={vi.fn()} />);
     expect(screen.getByRole("button", { name: "查看当前检查" })).toBeEnabled();
+  });
+
+  it("keeps a terminal scenario result directly reachable without rerunning", () => {
+    const scenario: BlackboxScenario = { id: "service.blackbox.foundation.v2", title: "Foundation", enabled: true };
+    const latest = {
+      run_id: "run-foundation",
+      scenario_id: scenario.id,
+      state: "FAILED" as const,
+      started_at_utc: "2026-08-25T03:31:29Z",
+      steps: [],
+    };
+    const onViewLatest = vi.fn();
+
+    render(<ScenarioCard scenario={scenario} latest={latest} onRun={vi.fn()} onViewLatest={onViewLatest} />);
+
+    screen.getByRole("button", { name: "查看最近结果" }).click();
+    expect(onViewLatest).toHaveBeenCalledWith(latest.run_id);
+    expect(screen.getByRole("button", { name: "运行此场景" })).toBeEnabled();
+  });
+
+  it("keeps the previous terminal result reachable while the same scenario runs again", () => {
+    const scenario: BlackboxScenario = { id: "service.blackbox.foundation.v2", title: "Foundation", enabled: true };
+    const latest = {
+      run_id: "run-foundation-previous",
+      scenario_id: scenario.id,
+      state: "PASSED" as const,
+      started_at_utc: "2026-08-25T03:31:29Z",
+      steps: [],
+    };
+
+    render(<ScenarioCard scenario={scenario} activeRunId="run-foundation-current" activeScenarioId={scenario.id} latest={latest} onRun={vi.fn()} onViewActive={vi.fn()} onViewLatest={vi.fn()} />);
+
+    expect(screen.getByRole("button", { name: "查看当前检查" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "查看最近结果" })).toBeEnabled();
   });
 });

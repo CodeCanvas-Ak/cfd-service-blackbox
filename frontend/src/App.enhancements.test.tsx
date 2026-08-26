@@ -9,13 +9,14 @@ const hookMocks = vi.hoisted(() => ({
   createRun: vi.fn(),
   activeRun: vi.fn(),
   schedules: vi.fn(),
+  updateSchedule: vi.fn(),
 }));
 
 vi.mock("./hooks/useBlackboxStatus", () => ({ useBlackboxStatus: hookMocks.status }));
 vi.mock("./hooks/useScenarios", () => ({ useScenarios: hookMocks.scenarios }));
 vi.mock("./hooks/useRuns", () => ({ useRuns: hookMocks.runs, useCreateRun: hookMocks.createRun }));
 vi.mock("./hooks/useActiveRunPolling", () => ({ useActiveRunPolling: hookMocks.activeRun }));
-vi.mock("./features/schedules/useSchedules", () => ({ useSchedules: hookMocks.schedules }));
+vi.mock("./features/schedules/useSchedules", () => ({ useSchedules: hookMocks.schedules, useUpdateSchedule: hookMocks.updateSchedule }));
 
 const queryResult = (data: unknown) => ({
   data,
@@ -39,6 +40,7 @@ beforeEach(() => {
   hookMocks.createRun.mockReturnValue({ isPending: false, mutateAsync: vi.fn() });
   hookMocks.activeRun.mockReturnValue(queryResult(undefined));
   hookMocks.schedules.mockReturnValue(queryResult({ schedules: [] }));
+  hookMocks.updateSchedule.mockReturnValue({ isPending: false, variables: undefined, mutateAsync: vi.fn() });
 });
 
 afterEach(() => {

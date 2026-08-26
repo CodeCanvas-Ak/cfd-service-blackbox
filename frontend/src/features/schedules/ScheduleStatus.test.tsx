@@ -7,6 +7,7 @@ const baseSchedule: BlackboxSchedule = {
   schedule_id: "weekday-foundation-v1",
   plan_id: "weekday.foundation.v1",
   scenario_ids: ["service.blackbox.foundation.v2"],
+  allowed_scenario_ids: ["service.blackbox.foundation.v2"],
   enabled: true,
   state: "READY",
   timezone: "Asia/Shanghai",
@@ -24,33 +25,35 @@ const baseSchedule: BlackboxSchedule = {
   last_trigger: null,
 };
 
+const noopSave = () => Promise.resolve(baseSchedule);
+
 afterEach(cleanup);
 
 describe("ScheduleStatus", () => {
   it("renders loading and API error as mutually exclusive local states", () => {
-    const { rerender } = render(<ScheduleStatus loading schedules={undefined} onRetry={vi.fn()} />);
+    const { rerender } = render(<ScheduleStatus loading schedules={undefined} onRetry={vi.fn()} onSave={noopSave} />);
     expect(screen.getByText("正在读取定时计划…")).toBeInTheDocument();
     expect(screen.queryByText("定时计划读取失败。")).not.toBeInTheDocument();
 
     const retry = vi.fn();
-    rerender(<ScheduleStatus loading={false} schedules={undefined} error={new Error("offline")} onRetry={retry} />);
+    rerender(<ScheduleStatus loading={false} schedules={undefined} error={new Error("offline")} onRetry={retry} onSave={noopSave} />);
     expect(screen.getByText("定时计划读取失败。")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "重新读取" }));
     expect(retry).toHaveBeenCalledOnce();
   });
 
   it("keeps a disabled schedule distinct from an authorization block", () => {
-    const { rerender } = render(<ScheduleStatus loading={false} schedules={[{ ...baseSchedule, enabled: false, state: "DISABLED", authorization_configured: false }]} onRetry={vi.fn()} />);
+    const { rerender } = render(<ScheduleStatus loading={false} schedules={[{ ...baseSchedule, enabled: false, state: "DISABLED", authorization_configured: false }]} onRetry={vi.fn()} onSave={noopSave} />);
     expect(screen.getByText("计划未启用")).toBeInTheDocument();
     expect(screen.getByText(/定时执行默认关闭/)).toBeInTheDocument();
 
-    rerender(<ScheduleStatus loading={false} schedules={[{ ...baseSchedule, authorization_configured: false, state: "BLOCKED_AUTHORIZATION" }]} onRetry={vi.fn()} />);
+    rerender(<ScheduleStatus loading={false} schedules={[{ ...baseSchedule, authorization_configured: false, state: "BLOCKED_AUTHORIZATION" }]} onRetry={vi.fn()} onSave={noopSave} />);
     expect(screen.getByText("等待调度授权")).toBeInTheDocument();
     expect(screen.getByText(/长期授权或有效期尚未满足/)).toBeInTheDocument();
   });
 
   it("shows the fixed Beijing window, next occurrence, authorization expiry, and safety policy when ready", () => {
-    render(<ScheduleStatus loading={false} schedules={[baseSchedule]} onRetry={vi.fn()} />);
+    render(<ScheduleStatus loading={false} schedules={[baseSchedule]} onRetry={vi.fn()} onSave={noopSave} />);
 
     expect(screen.getByText("等待下一次触发")).toBeInTheDocument();
     expect(screen.getByText("09:00–18:00 · 北京时间")).toBeInTheDocument();
@@ -60,11 +63,11 @@ describe("ScheduleStatus", () => {
     expect(screen.getByText("自动重试 0 次")).toBeInTheDocument();
     expect(screen.getByText("任一非通过后暂停")).toBeInTheDocument();
     expect(screen.getByText(/局部通过，不等于系统或完整切流通过/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /启用|编辑/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "编辑计划" })).toBeEnabled();
   });
 
   it("renders ISO weekday 7 as Sunday", () => {
-    render(<ScheduleStatus loading={false} schedules={[{ ...baseSchedule, weekdays: [6, 7] }]} onRetry={vi.fn()} />);
+    render(<ScheduleStatus loading={false} schedules={[{ ...baseSchedule, weekdays: [6, 7] }]} onRetry={vi.fn()} onSave={noopSave} />);
 
     expect(screen.getByText("10:00 · 周六、周日")).toBeInTheDocument();
   });
@@ -81,7 +84,7 @@ describe("ScheduleStatus", () => {
         run_id: "run-already-active",
         reason: "ACTIVE_RUN_EXISTS",
       },
-    }]} onRetry={vi.fn()} />);
+    }]} onRetry={vi.fn()} onSave={noopSave} />);
 
     expect(screen.getByText("本次已跳过")).toBeInTheDocument();
     expect(screen.getByText("已有活动运行，本次跳过")).toBeInTheDocument();
@@ -90,7 +93,7 @@ describe("ScheduleStatus", () => {
   });
 
   it("surfaces suspension without presenting it as a blackbox run state", () => {
-    render(<ScheduleStatus loading={false} schedules={[{ ...baseSchedule, state: "SUSPENDED_REVIEW", suspended_reason: "NON_PASSED_RUN" }]} onRetry={vi.fn()} />);
+    render(<ScheduleStatus loading={false} schedules={[{ ...baseSchedule, state: "SUSPENDED_REVIEW", suspended_reason: "NON_PASSED_RUN" }]} onRetry={vi.fn()} onSave={noopSave} />);
 
     expect(screen.getByText("已暂停待复核")).toBeInTheDocument();
     expect(screen.getByText("NON_PASSED_RUN")).toBeInTheDocument();
@@ -98,9 +101,65 @@ describe("ScheduleStatus", () => {
   });
 
   it("keeps invalid schedule configuration fail-closed", () => {
-    render(<ScheduleStatus loading={false} schedules={[{ ...baseSchedule, state: "CONFIGURATION_INVALID" }]} onRetry={vi.fn()} />);
+    render(<ScheduleStatus loading={false} schedules={[{ ...baseSchedule, state: "CONFIGURATION_INVALID" }]} onRetry={vi.fn()} onSave={noopSave} />);
 
     expect(screen.getByText("计划门禁阻断")).toBeInTheDocument();
     expect(screen.getByText(/当前不会自动创建运行/)).toBeInTheDocument();
+  });
+
+  it("saves only the fixed scenario, weekdays, Beijing time, and enabled state in one request", async () => {
+    const onSave = vi.fn().mockResolvedValue({
+      ...baseSchedule,
+      scenario_ids: ["service.blackbox.foundation.v2"],
+      weekdays: [2, 4],
+      time_local: "14:30",
+      enabled: false,
+    });
+    render(<ScheduleStatus loading={false} schedules={[baseSchedule]} scenarios={[
+      { id: "service.blackbox.foundation.v2", title: "正式服务器 Foundation v2 黑盒基线" },
+      { id: "service.blackbox.executor-readonly.v2", title: "正式服务器 Executor/Registry v2 前置验收" },
+      { id: "service.blackbox.sse-negative.v1", title: "不在计划允许范围" },
+    ]} onRetry={vi.fn()} onSave={onSave} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "编辑计划" }));
+    expect(screen.getByRole("option", { name: /正式服务器 Foundation v2 黑盒基线/ })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /正式服务器 Executor\/Registry v2 前置验收/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /不在计划允许范围/ })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("触发时间 · 北京时间"), { target: { value: "14:30" } });
+    fireEvent.click(screen.getByLabelText("周一"));
+    fireEvent.click(screen.getByLabelText("周三"));
+    fireEvent.click(screen.getByLabelText("周五"));
+    fireEvent.click(screen.getByRole("checkbox", { name: /启用定时计划/ }));
+    fireEvent.click(screen.getByRole("button", { name: "保存计划" }));
+
+    expect(onSave).toHaveBeenCalledWith("weekday-foundation-v1", {
+      enabled: false,
+      scenario_id: "service.blackbox.foundation.v2",
+      weekdays: [2, 4],
+      time_local: "14:30",
+    });
+    expect(await screen.findByRole("button", { name: "编辑计划" })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("计划已保存，未立即运行。");
+    expect(screen.queryByLabelText("固定场景")).not.toBeInTheDocument();
+  });
+
+  it("keeps the draft open and unchanged when the explicit save fails", async () => {
+    const onSave = vi.fn().mockRejectedValue(new Error("计划版本已变化，请重新确认。"));
+    render(<ScheduleStatus loading={false} schedules={[baseSchedule]} onRetry={vi.fn()} onSave={onSave} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "编辑计划" }));
+    fireEvent.change(screen.getByLabelText("触发时间 · 北京时间"), { target: { value: "16:45" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存计划" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("计划版本已变化，请重新确认。");
+    expect(screen.getByLabelText("触发时间 · 北京时间")).toHaveValue("16:45");
+    expect(screen.getByRole("button", { name: "保存计划" })).toBeEnabled();
+  });
+
+  it("stays read-only when the server does not publish an allowed scenario snapshot", () => {
+    render(<ScheduleStatus loading={false} schedules={[{ ...baseSchedule, allowed_scenario_ids: undefined }]} onRetry={vi.fn()} onSave={noopSave} />);
+
+    expect(screen.queryByRole("button", { name: "编辑计划" })).not.toBeInTheDocument();
+    expect(screen.getByText("服务未提供本计划的可选场景清单，当前保持只读。")).toBeInTheDocument();
   });
 });

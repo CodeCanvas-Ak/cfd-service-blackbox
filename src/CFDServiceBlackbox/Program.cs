@@ -130,14 +130,20 @@ app.MapGet("/api/scenarios", (IBlackboxRunManager runs, BlackboxOptions cfg) =>
         detail = scenario.Detail,
         case_ids = scenario.CaseIds,
         risk = scenario.Risk,
-        enabled = string.Equals(scenario.Id, BlackboxScenarioIds.ExecutorReadOnly, StringComparison.OrdinalIgnoreCase)
+        is_suite = scenario.IsSuite,
+        included_scenario_ids = scenario.IncludedScenarioIds,
+        enabled = string.Equals(scenario.Id, BlackboxScenarioIds.AcceptanceSuite, StringComparison.OrdinalIgnoreCase)
+            ? cfg.HasReadOnlyAccess
+            : string.Equals(scenario.Id, BlackboxScenarioIds.ExecutorReadOnly, StringComparison.OrdinalIgnoreCase)
             ? cfg.HasExecutorObservationAccess
             : string.Equals(scenario.Id, BlackboxScenarioIds.CommandReadOnly, StringComparison.OrdinalIgnoreCase)
                 ? cfg.HasReadOnlyAccess
                 : string.Equals(scenario.Id, BlackboxScenarioIds.SseNegative, StringComparison.OrdinalIgnoreCase)
                     ? cfg.HasSseNegativeAccess
                     : cfg.HasFoundationAccess,
-        blocked_reason = string.Equals(scenario.Id, BlackboxScenarioIds.ExecutorReadOnly, StringComparison.OrdinalIgnoreCase)
+        blocked_reason = string.Equals(scenario.Id, BlackboxScenarioIds.AcceptanceSuite, StringComparison.OrdinalIgnoreCase)
+            ? cfg.ReadOnlyBlockedReason
+            : string.Equals(scenario.Id, BlackboxScenarioIds.ExecutorReadOnly, StringComparison.OrdinalIgnoreCase)
             ? cfg.FoundationBlockedReason ?? (!cfg.AllowExecutorObservation ? "EXECUTOR_OBSERVATION_NOT_ENABLED" : null)
             : string.Equals(scenario.Id, BlackboxScenarioIds.CommandReadOnly, StringComparison.OrdinalIgnoreCase)
                 ? cfg.ReadOnlyBlockedReason
@@ -191,6 +197,30 @@ app.MapGet("/api/schedules", async (IBlackboxScheduleService scheduleService, Ca
     {
         schedules = await scheduleService.ListAsync(cancellationToken).ConfigureAwait(false)
     }));
+
+app.MapPut("/api/schedules/{scheduleId}", async (
+    string scheduleId,
+    BlackboxScheduleUpdateRequest request,
+    IBlackboxScheduleService scheduleService,
+    CancellationToken cancellationToken) =>
+{
+    var updated = await scheduleService.UpdateAsync(scheduleId, request, cancellationToken).ConfigureAwait(false);
+    if (updated.Updated)
+        return Results.Ok(new { schedule = updated.Schedule });
+
+    var error = new
+    {
+        code = updated.ErrorCode ?? "SCHEDULE_UPDATE_FAILED",
+        error = updated.ErrorCode ?? "SCHEDULE_UPDATE_FAILED",
+        message = updated.ErrorMessage ?? "无法更新固定计划。"
+    };
+    return updated.ErrorCode switch
+    {
+        "SCHEDULE_NOT_FOUND" => Results.NotFound(error),
+        "SCHEDULE_RUN_ACTIVE" => Results.Conflict(error),
+        _ => Results.BadRequest(error)
+    };
+}).WithName("UpdateBlackboxSchedule");
 
 app.MapGet("/api/runs/{runId}", async (
     string runId,

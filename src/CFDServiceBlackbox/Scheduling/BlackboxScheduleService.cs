@@ -11,6 +11,10 @@ public interface IBlackboxScheduleService
     Task InitializeAsync(CancellationToken cancellationToken = default);
     Task TickAsync(CancellationToken cancellationToken = default);
     Task<IReadOnlyList<BlackboxScheduleSnapshot>> ListAsync(CancellationToken cancellationToken = default);
+    Task<BlackboxScheduleUpdateResult> UpdateAsync(
+        string scheduleId,
+        BlackboxScheduleUpdateRequest request,
+        CancellationToken cancellationToken = default);
 }
 
 public sealed class BlackboxScheduleService : IBlackboxScheduleService
@@ -44,6 +48,26 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
         {
             if (_initialized != 0) return;
             await _store.InitializeAsync(cancellationToken).ConfigureAwait(false);
+            var configurationChanged = false;
+            if (_store.State.Configuration is null)
+            {
+                _store.State.Configuration = new BlackboxScheduleConfiguration
+                {
+                    Enabled = _options.SchedulerEnabled,
+                    ScenarioId = BlackboxScenarioIds.Foundation,
+                    Weekdays = _options.ScheduleWeekdays.ToList(),
+                    TimeLocal = _options.ScheduleTimeLocal,
+                    Valid = _options.IsScheduleConfigurationValid
+                };
+                configurationChanged = true;
+            }
+            else if (!NormalizePersistedConfiguration(_store.State.Configuration))
+            {
+                _store.State.Configuration.Valid = false;
+                configurationChanged = true;
+            }
+            if (configurationChanged)
+                await _store.SaveStateAsync(cancellationToken).ConfigureAwait(false);
             if (!string.IsNullOrWhiteSpace(_store.State.TrackedOccurrenceKey) &&
                 string.IsNullOrWhiteSpace(_store.State.TrackedRunId))
             {
@@ -71,15 +95,18 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
             if (!string.IsNullOrWhiteSpace(_store.State.SuspendedReason)) return;
 
             var plan = BlackboxScheduleCatalog.Find(_options.SchedulePlanId);
-            if (plan is null || !_options.SchedulerEnabled || !_options.IsScheduleConfigurationValid) return;
+            var configuration = CurrentConfiguration();
+            if (plan is null || !configuration.Enabled || !configuration.Valid || !_options.IsScheduleWindowConfigurationValid) return;
 
             var now = _clock.GetUtcNow();
             var localNow = TimeZoneInfo.ConvertTime(now, _timeZone);
-            if (!_options.ScheduleWeekdays.Contains(ToIsoWeekday(localNow.DayOfWeek))) return;
+            if (!configuration.Weekdays.Contains(ToIsoWeekday(localNow.DayOfWeek))) return;
 
-            var scheduledLocal = AtLocalTime(localNow.Date, _options.ScheduleTimeLocal);
+            var scheduledLocal = AtLocalTime(localNow.Date, configuration.TimeLocal);
             var scheduledUtc = TimeZoneInfo.ConvertTimeToUtc(scheduledLocal, _timeZone);
             if (now < scheduledUtc) return;
+            if (configuration.ConfiguredAtUtc.HasValue && scheduledUtc <= configuration.ConfiguredAtUtc.Value)
+                return;
 
             var occurrenceKey = OccurrenceKey(plan.ScheduleId, scheduledUtc);
             if (_store.HasOccurrence(occurrenceKey)) return;
@@ -107,10 +134,10 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
                 return;
             }
 
-            if (_options.FoundationBlockedReason is not null ||
-                !plan.ScenarioIds.All(id => _runs.Scenarios.Any(s => string.Equals(s.Id, id, StringComparison.OrdinalIgnoreCase))))
+            var scenarioBlockedReason = ScenarioBlockedReason(configuration.ScenarioId);
+            if (scenarioBlockedReason is not null)
             {
-                await RecordAsync("SKIPPED_GATE", occurrenceKey, scheduledUtc, now, null, _options.FoundationBlockedReason ?? "SCHEDULE_SCENARIO_NOT_REGISTERED", cancellationToken).ConfigureAwait(false);
+                await RecordAsync("SKIPPED_GATE", occurrenceKey, scheduledUtc, now, null, scenarioBlockedReason, cancellationToken).ConfigureAwait(false);
                 return;
             }
 
@@ -120,7 +147,7 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
                 return;
             }
 
-            var started = await _runs.StartAsync(plan.ScenarioIds[0], cancellationToken).ConfigureAwait(false);
+            var started = await _runs.StartAsync(configuration.ScenarioId, cancellationToken).ConfigureAwait(false);
             if (!started.Started)
             {
                 var status = string.Equals(started.ErrorCode, "RUN_ALREADY_ACTIVE", StringComparison.Ordinal)
@@ -148,32 +175,63 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
         {
             var plan = BlackboxScheduleCatalog.Find(_options.SchedulePlanId);
             var now = _clock.GetUtcNow();
-            var next = plan is null ? null : NextOccurrence(now);
-            var state = ResolveState(plan, now);
-            return
-            [
-                new BlackboxScheduleSnapshot
-                {
-                    ScheduleId = plan?.ScheduleId ?? BlackboxScheduleConstants.ScheduleId,
-                    PlanId = _options.SchedulePlanId,
-                    ScenarioIds = plan?.ScenarioIds ?? [],
-                    Enabled = _options.SchedulerEnabled,
-                    State = state,
-                    Weekdays = _options.ScheduleWeekdays.ToArray(),
-                    TimeLocal = _options.ScheduleTimeLocal,
-                    WindowStartLocal = _options.ScheduleWindowStartLocal,
-                    WindowEndLocal = _options.ScheduleWindowEndLocal,
-                    RetryCount = plan?.RetryCount ?? 0,
-                    StopOnNonPassed = plan?.StopOnNonPassed ?? true,
-                    AuthorizationConfigured = HasConfiguredAuthorization(),
-                    AuthorizationValidFromUtc = _options.ScheduleAuthorizedFromUtc,
-                    AuthorizationValidUntilUtc = _options.ScheduleAuthorizedUntilUtc,
-                    NextScheduledForUtc = next,
-                    NextScheduledForLocal = next is null ? null : FormatLocal(next.Value),
-                    LastTrigger = _store.State.LastTrigger,
-                    SuspendedReason = _store.State.SuspendedReason
-                }
-            ];
+            return [BuildSnapshot(plan, now)];
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<BlackboxScheduleUpdateResult> UpdateAsync(
+        string scheduleId,
+        BlackboxScheduleUpdateRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        await InitializeAsync(cancellationToken).ConfigureAwait(false);
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var plan = BlackboxScheduleCatalog.Find(_options.SchedulePlanId);
+            if (plan is null || !string.Equals(scheduleId, plan.ScheduleId, StringComparison.OrdinalIgnoreCase))
+                return UpdateError("SCHEDULE_NOT_FOUND", "找不到指定固定计划。");
+            if (!string.IsNullOrWhiteSpace(_store.State.TrackedRunId))
+                return UpdateError("SCHEDULE_RUN_ACTIVE", "该计划已有运行正在执行；请等待运行形成终态后再修改配置。");
+            if (request.AdditionalFields is { Count: > 0 })
+                return UpdateError("SCHEDULE_UPDATE_FIELDS_NOT_ALLOWED", "计划只允许配置 enabled、scenario_id、weekdays 和 time_local。");
+            if (!request.Enabled.HasValue || request.ScenarioId is null || request.Weekdays is null || request.TimeLocal is null)
+                return UpdateError("SCHEDULE_UPDATE_INCOMPLETE", "计划更新必须同时提供 enabled、scenario_id、weekdays 和 time_local。");
+
+            var allowedScenarioIds = AllowedScenarioIds();
+            var scenarioId = allowedScenarioIds.FirstOrDefault(id =>
+                string.Equals(id, request.ScenarioId.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (scenarioId is null)
+                return UpdateError("SCHEDULE_SCENARIO_NOT_ALLOWED", "只能选择服务端登记且允许调度的固定场景。");
+            if (!TryNormalizeWeekdays(request.Weekdays, out var weekdays))
+                return UpdateError("SCHEDULE_WEEKDAYS_INVALID", "weekdays 必须是不重复的 1～7，且至少选择一天。");
+            if (!TryNormalizeScheduleTime(request.TimeLocal, out var timeLocal))
+                return UpdateError("SCHEDULE_TIME_INVALID", $"time_local 必须是 {_options.ScheduleWindowStartLocal}～{_options.ScheduleWindowEndLocal} 内的 HH:mm 时间。");
+
+            var previous = _store.State.Configuration;
+            _store.State.Configuration = new BlackboxScheduleConfiguration
+            {
+                Enabled = request.Enabled.Value,
+                ScenarioId = scenarioId,
+                Weekdays = weekdays,
+                TimeLocal = timeLocal,
+                Valid = true,
+                ConfiguredAtUtc = _clock.GetUtcNow()
+            };
+            try
+            {
+                await _store.SaveStateAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch
+            {
+                _store.State.Configuration = previous;
+                throw;
+            }
+            return new BlackboxScheduleUpdateResult(true, BuildSnapshot(plan, _clock.GetUtcNow()));
         }
         finally
         {
@@ -278,11 +336,45 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
         await _store.SaveStateAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    private string ResolveState(BlackboxSchedulePlan? plan, DateTimeOffset now)
+    private BlackboxScheduleSnapshot BuildSnapshot(BlackboxSchedulePlan? plan, DateTimeOffset now)
+    {
+        var configuration = CurrentConfiguration();
+        var next = plan is null || !configuration.Valid || !_options.IsScheduleWindowConfigurationValid
+            ? null
+            : NextOccurrence(configuration, now);
+        return new BlackboxScheduleSnapshot
+        {
+            ScheduleId = plan?.ScheduleId ?? BlackboxScheduleConstants.ScheduleId,
+            PlanId = _options.SchedulePlanId,
+            ScenarioIds = [configuration.ScenarioId],
+            ScenarioId = configuration.ScenarioId,
+            AllowedScenarioIds = AllowedScenarioIds(),
+            Enabled = configuration.Enabled,
+            State = ResolveState(plan, configuration, now),
+            Weekdays = configuration.Weekdays.ToArray(),
+            TimeLocal = configuration.TimeLocal,
+            WindowStartLocal = _options.ScheduleWindowStartLocal,
+            WindowEndLocal = _options.ScheduleWindowEndLocal,
+            RetryCount = plan?.RetryCount ?? 0,
+            StopOnNonPassed = plan?.StopOnNonPassed ?? true,
+            AuthorizationConfigured = HasConfiguredAuthorization(),
+            AuthorizationValidFromUtc = _options.ScheduleAuthorizedFromUtc,
+            AuthorizationValidUntilUtc = _options.ScheduleAuthorizedUntilUtc,
+            NextScheduledForUtc = next,
+            NextScheduledForLocal = next is null ? null : FormatLocal(next.Value),
+            LastTrigger = _store.State.LastTrigger,
+            SuspendedReason = _store.State.SuspendedReason
+        };
+    }
+
+    private string ResolveState(
+        BlackboxSchedulePlan? plan,
+        BlackboxScheduleConfiguration configuration,
+        DateTimeOffset now)
     {
         if (!string.IsNullOrWhiteSpace(_store.State.SuspendedReason)) return "SUSPENDED";
-        if (!_options.SchedulerEnabled) return "DISABLED";
-        if (!_options.IsScheduleConfigurationValid) return "CONFIGURATION_INVALID";
+        if (!configuration.Enabled) return "DISABLED";
+        if (!configuration.Valid || !_options.IsScheduleWindowConfigurationValid) return "CONFIGURATION_INVALID";
         if (plan is null) return "PLAN_NOT_REGISTERED";
         if (!HasConfiguredAuthorization() || !IsAuthorizationValid(now, now)) return "AUTHORIZATION_REQUIRED";
         if (!string.IsNullOrWhiteSpace(_store.State.TrackedRunId)) return "RUNNING";
@@ -292,7 +384,7 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
              lastStatus.StartsWith("MISSED", StringComparison.Ordinal)) &&
             IsToday(_store.State.LastTrigger!.ScheduledForUtc, now))
             return lastStatus;
-        if (_options.FoundationBlockedReason is not null) return "GATE_BLOCKED";
+        if (ScenarioBlockedReason(configuration.ScenarioId) is not null) return "GATE_BLOCKED";
         return "READY";
     }
 
@@ -312,19 +404,84 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
         scheduledForUtc <= _options.ScheduleAuthorizedUntilUtc &&
         now <= _options.ScheduleAuthorizedUntilUtc;
 
-    private DateTimeOffset? NextOccurrence(DateTimeOffset now)
+    private DateTimeOffset? NextOccurrence(BlackboxScheduleConfiguration configuration, DateTimeOffset now)
     {
         var localNow = TimeZoneInfo.ConvertTime(now, _timeZone);
         for (var offset = 0; offset <= 14; offset++)
         {
             var date = localNow.Date.AddDays(offset);
-            if (!_options.ScheduleWeekdays.Contains(ToIsoWeekday(date.DayOfWeek))) continue;
-            var local = AtLocalTime(date, _options.ScheduleTimeLocal);
+            if (!configuration.Weekdays.Contains(ToIsoWeekday(date.DayOfWeek))) continue;
+            var local = AtLocalTime(date, configuration.TimeLocal);
             var utc = TimeZoneInfo.ConvertTimeToUtc(local, _timeZone);
             if (utc > now) return utc;
         }
         return null;
     }
+
+    private BlackboxScheduleConfiguration CurrentConfiguration() =>
+        _store.State.Configuration ?? throw new InvalidOperationException("Schedule configuration is not initialized.");
+
+    private IReadOnlyList<string> AllowedScenarioIds()
+    {
+        var registered = _runs.Scenarios.Select(item => item.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // The current long-lived schedule authorization contract is scoped to
+        // weekday.foundation.v1 only. Other registered tracks keep separate
+        // authorization and must not inherit the Foundation approval.
+        return new[] { BlackboxScenarioIds.Foundation }
+            .Where(registered.Contains)
+            .ToArray();
+    }
+
+    private string? ScenarioBlockedReason(string scenarioId)
+    {
+        if (!AllowedScenarioIds().Contains(scenarioId, StringComparer.OrdinalIgnoreCase))
+            return "SCHEDULE_SCENARIO_NOT_REGISTERED";
+        return _options.FoundationBlockedReason;
+    }
+
+    private bool NormalizePersistedConfiguration(BlackboxScheduleConfiguration configuration)
+    {
+        var scenarioId = AllowedScenarioIds().FirstOrDefault(id =>
+            string.Equals(id, configuration.ScenarioId, StringComparison.OrdinalIgnoreCase));
+        if (!configuration.Valid || scenarioId is null ||
+            !TryNormalizeWeekdays(configuration.Weekdays, out var weekdays) ||
+            !TryNormalizeScheduleTime(configuration.TimeLocal, out var timeLocal))
+            return false;
+        configuration.ScenarioId = scenarioId;
+        configuration.Weekdays = weekdays;
+        configuration.TimeLocal = timeLocal;
+        return true;
+    }
+
+    private bool TryNormalizeScheduleTime(string? value, out string normalized)
+    {
+        normalized = string.Empty;
+        if (string.IsNullOrWhiteSpace(value) ||
+            !TimeOnly.TryParseExact(value.Trim(), "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var time))
+            return false;
+        var windowStart = TimeOnly.ParseExact(_options.ScheduleWindowStartLocal, "HH:mm", CultureInfo.InvariantCulture);
+        var windowEnd = TimeOnly.ParseExact(_options.ScheduleWindowEndLocal, "HH:mm", CultureInfo.InvariantCulture);
+        if (!_options.IsScheduleWindowConfigurationValid || time < windowStart || time > windowEnd)
+            return false;
+        normalized = time.ToString("HH:mm", CultureInfo.InvariantCulture);
+        return true;
+    }
+
+    private static bool TryNormalizeWeekdays(IReadOnlyList<int>? requested, out List<int> normalized)
+    {
+        if (requested is null)
+        {
+            normalized = [];
+            return false;
+        }
+        normalized = requested.Distinct().OrderBy(day => day).ToList();
+        return requested.Count > 0 &&
+               requested.All(day => day is >= 1 and <= 7) &&
+               normalized.Count == requested.Count;
+    }
+
+    private static BlackboxScheduleUpdateResult UpdateError(string code, string message) =>
+        new(false, null, code, message);
 
     private string FormatLocal(DateTimeOffset utc) =>
         TimeZoneInfo.ConvertTime(utc, _timeZone).ToString("yyyy-MM-dd'T'HH:mm:sszzz", CultureInfo.InvariantCulture);

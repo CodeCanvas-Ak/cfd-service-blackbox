@@ -3,6 +3,119 @@ namespace CFDServiceBlackbox.Tests;
 public sealed class BlackboxExecutionTests
 {
     [Fact]
+    public async Task Acceptance_suite_runs_each_mainline_check_once_in_fixed_order()
+    {
+        var testRoot = NewTempRoot();
+        try
+        {
+            var options = EnabledOptions();
+            options.AllowExecutorObservation = true;
+            options.AllowCommandTests = true;
+            var transport = new FakeBlackboxTransport(request => request.Path switch
+            {
+                var path when path.StartsWith("/api/status/", StringComparison.Ordinal) => ExecutorResponseFor(request),
+                "/api/capabilities/list" => ExecutorResponseFor(request),
+                _ when request.JsonBody?.Contains("command/list", StringComparison.Ordinal) == true => CommandResponseFor(request),
+                _ when request.JsonBody?.Contains("command/schema", StringComparison.Ordinal) == true => CommandResponseFor(request),
+                "/api/commands/execute" => CommandResponseFor(request),
+                _ => FoundationResponseFor(request)
+            });
+            var store = new BlackboxEvidenceStore(testRoot);
+            await store.InitializeAsync();
+            var executor = new BlackboxScenarioExecutor(options, store, transport);
+            var run = NewRun(BlackboxScenarioIds.AcceptanceSuite);
+
+            var outcome = await executor.ExecuteAsync(run);
+
+            Assert.Equal(BlackboxRunState.PASSED, outcome.State);
+            Assert.Equal("ACCEPTANCE_SUITE_ALL_PASSED", outcome.ObservedCode);
+            Assert.Equal(17, run.Steps.Count);
+            Assert.Equal(17, transport.Requests.Count);
+            var suite = Assert.Single(
+                BlackboxCaseCatalog.Scenarios,
+                scenario => scenario.Id == BlackboxScenarioIds.AcceptanceSuite);
+            Assert.True(suite.IsSuite);
+            Assert.Equal(
+                [BlackboxScenarioIds.Foundation, BlackboxScenarioIds.ExecutorReadOnly, BlackboxScenarioIds.CommandReadOnly],
+                suite.IncludedScenarioIds);
+            Assert.Equal(17, suite.CaseIds.Distinct(StringComparer.Ordinal).Count());
+            Assert.Equal(
+                [.. BlackboxCaseCatalog.FoundationCases.Select(item => item.CaseId),
+                 .. BlackboxCaseCatalog.CommandReadOnlyCases.Select(item => item.CaseId)],
+                run.Steps.Select(step => step.CaseId).ToArray());
+            Assert.Single(transport.Requests, request => request.Path == "/api/capabilities/list");
+            Assert.DoesNotContain(run.Steps, step => step.CaseId.StartsWith("S1-", StringComparison.Ordinal));
+        }
+        finally
+        {
+            TryDelete(testRoot);
+        }
+    }
+
+    [Fact]
+    public async Task Acceptance_suite_is_fully_blocked_when_readonly_gate_is_not_enabled()
+    {
+        var testRoot = NewTempRoot();
+        try
+        {
+            var options = EnabledOptions();
+            var transport = new FakeBlackboxTransport(_ => throw new InvalidOperationException("no request expected"));
+            var store = new BlackboxEvidenceStore(testRoot);
+            await store.InitializeAsync();
+            var executor = new BlackboxScenarioExecutor(options, store, transport);
+            var run = NewRun(BlackboxScenarioIds.AcceptanceSuite);
+
+            var outcome = await executor.ExecuteAsync(run);
+
+            Assert.Equal(BlackboxRunState.BLOCKED, outcome.State);
+            Assert.Equal("EXECUTOR_OBSERVATION_NOT_ENABLED", outcome.ObservedCode);
+            Assert.Equal(17, run.Steps.Count);
+            Assert.Empty(transport.Requests);
+        }
+        finally
+        {
+            TryDelete(testRoot);
+        }
+    }
+
+    [Fact]
+    public async Task Acceptance_suite_keeps_command_precondition_scoped_to_immediate_executor_checks()
+    {
+        var testRoot = NewTempRoot();
+        try
+        {
+            var options = EnabledOptions();
+            options.AllowExecutorObservation = true;
+            options.AllowCommandTests = true;
+            var transport = new FakeBlackboxTransport(request => request.Path switch
+            {
+                "/" => TestResponses.Json(500, """{"error":"foundation contract mismatch"}"""),
+                var path when path.StartsWith("/api/status/", StringComparison.Ordinal) => ExecutorResponseFor(request),
+                "/api/capabilities/list" => ExecutorResponseFor(request),
+                _ when request.JsonBody?.Contains("command/list", StringComparison.Ordinal) == true => CommandResponseFor(request),
+                _ when request.JsonBody?.Contains("command/schema", StringComparison.Ordinal) == true => CommandResponseFor(request),
+                "/api/commands/execute" => CommandResponseFor(request),
+                _ => FoundationResponseFor(request)
+            });
+            var store = new BlackboxEvidenceStore(testRoot);
+            await store.InitializeAsync();
+            var executor = new BlackboxScenarioExecutor(options, store, transport);
+            var run = NewRun(BlackboxScenarioIds.AcceptanceSuite);
+
+            var outcome = await executor.ExecuteAsync(run);
+
+            Assert.Equal(BlackboxRunState.FAILED, outcome.State);
+            Assert.Equal(17, transport.Requests.Count);
+            Assert.All(run.Steps.Where(step => step.CaseId.StartsWith("C2-", StringComparison.Ordinal)),
+                step => Assert.Equal(BlackboxRunState.PASSED, step.State));
+        }
+        finally
+        {
+            TryDelete(testRoot);
+        }
+    }
+
+    [Fact]
     public async Task Foundation_v2_runs_twelve_fixed_cases_serially()
     {
         var testRoot = NewTempRoot();
