@@ -1,7 +1,9 @@
 using System.Text.Json;
+using CFDServiceBlackbox.Acceptance;
 using CFDServiceBlackbox.Configuration;
 using CFDServiceBlackbox.Execution;
 using CFDServiceBlackbox.Models;
+using CFDServiceBlackbox.Security;
 using CFDServiceBlackbox.Storage;
 using CFDServiceBlackbox.Scheduling;
 using CFDServiceBlackbox.Transport;
@@ -37,6 +39,7 @@ builder.Services.AddSingleton<IBlackboxTransport>(sp =>
 builder.Services.AddSingleton<BlackboxScenarioExecutor>();
 builder.Services.AddSingleton<IBlackboxRunManager, BlackboxRunManager>();
 builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<IAcceptanceBatchService, AcceptanceBatchService>();
 builder.Services.AddSingleton<IBlackboxScheduleService, BlackboxScheduleService>();
 builder.Services.AddHostedService<BlackboxScheduleWorker>();
 
@@ -61,6 +64,7 @@ app.Use(async (context, next) =>
     context.Response.Headers.XContentTypeOptions = "nosniff";
     await next(context).ConfigureAwait(false);
 });
+app.UseMiddleware<LocalControlPlaneSecurity>();
 app.UseDefaultFiles();
 app.UseStaticFiles(new StaticFileOptions
 {
@@ -78,6 +82,8 @@ var manager = app.Services.GetRequiredService<IBlackboxRunManager>();
 await manager.InitializeAsync();
 var schedules = app.Services.GetRequiredService<IBlackboxScheduleService>();
 await schedules.InitializeAsync();
+var acceptanceBatches = app.Services.GetRequiredService<IAcceptanceBatchService>();
+await acceptanceBatches.InitializeAsync();
 
 var publicRoot = Path.GetFullPath(options.RuntimeRoot);
 Directory.CreateDirectory(publicRoot);
@@ -191,6 +197,76 @@ app.MapPost("/api/runs", async (
 
 app.MapGet("/api/runs", async (IBlackboxRunManager runs, CancellationToken cancellationToken) =>
     Results.Ok(await runs.ListAsync(cancellationToken).ConfigureAwait(false)));
+
+app.MapPost("/api/acceptance-batches", async (
+    AcceptanceBatchCreateRequest request,
+    IAcceptanceBatchService batchService,
+    CancellationToken cancellationToken) =>
+{
+    var result = await batchService.CreateAsync(request, cancellationToken).ConfigureAwait(false);
+    return result.Succeeded
+        ? Results.Created($"/api/acceptance-batches/{result.Batch!.BatchId}", result.Batch)
+        : Results.BadRequest(new
+        {
+            code = result.ErrorCode,
+            error = result.ErrorCode,
+            message = result.ErrorMessage
+        });
+}).WithName("CreateAcceptanceBatch");
+
+app.MapGet("/api/acceptance-batches", async (
+    IAcceptanceBatchService batchService,
+    CancellationToken cancellationToken) =>
+    Results.Ok(new
+    {
+        batches = await batchService.ListAsync(cancellationToken).ConfigureAwait(false)
+    }));
+
+app.MapGet("/api/acceptance-batches/{batchId}", async (
+    string batchId,
+    IAcceptanceBatchService batchService,
+    CancellationToken cancellationToken) =>
+{
+    var batch = await batchService.GetAsync(batchId, cancellationToken).ConfigureAwait(false);
+    return batch is null
+        ? Results.NotFound(new
+        {
+            code = "ACCEPTANCE_BATCH_NOT_FOUND",
+            error = "ACCEPTANCE_BATCH_NOT_FOUND",
+            message = "找不到指定验收批次。"
+        })
+        : Results.Ok(batch);
+});
+
+app.MapPut("/api/acceptance-batches/{batchId}/tracks/{trackId}", async (
+    string batchId,
+    string trackId,
+    AcceptanceTrackUpdateRequest request,
+    IAcceptanceBatchService batchService,
+    CancellationToken cancellationToken) =>
+{
+    var result = await batchService.UpdateTrackAsync(
+        batchId,
+        trackId,
+        request,
+        cancellationToken).ConfigureAwait(false);
+    if (result.Succeeded) return Results.Ok(result.Batch);
+
+    var error = new
+    {
+        code = result.ErrorCode,
+        error = result.ErrorCode,
+        message = result.ErrorMessage
+    };
+    return result.ErrorCode switch
+    {
+        "ACCEPTANCE_BATCH_NOT_FOUND" or
+        "ACCEPTANCE_TRACK_NOT_FOUND" or
+        "ACCEPTANCE_RUN_NOT_FOUND" => Results.NotFound(error),
+        "ACCEPTANCE_RUN_NOT_TERMINAL" => Results.Conflict(error),
+        _ => Results.BadRequest(error)
+    };
+}).WithName("UpdateAcceptanceBatchTrack");
 
 app.MapGet("/api/schedules", async (IBlackboxScheduleService scheduleService, CancellationToken cancellationToken) =>
     Results.Ok(new

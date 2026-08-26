@@ -2,6 +2,7 @@ import { test, expect } from "@playwright/test";
 
 test.beforeEach(async ({ page }) => {
   await page.route("**/api/schedules", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ schedules: [] }) }));
+  await page.route("**/api/acceptance-batches", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ batches: [] }) }));
 });
 
 test("dashboard renders only mocked same-origin data", async ({ page }) => {
@@ -11,8 +12,11 @@ test("dashboard renders only mocked same-origin data", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "质量总览" })).toBeVisible();
   await expect(page.getByText("完整切流仍需人工实操与协议验收")).toBeVisible();
-  await expect(page.getByText("当前不可运行")).toBeDisabled();
   await expect(page.getByText("本机服务在线，目标访问仍受授权门控制")).toBeVisible();
+  await expect(page.locator("#scenarios h2")).toBeHidden();
+  await page.getByRole("link", { name: "检查场景" }).click();
+  await expect(page).toHaveURL(/#scenarios$/);
+  await expect(page.getByText("当前不可运行")).toBeDisabled();
 });
 
 test("running a scenario opens the detail modal in the viewport", async ({ page }) => {
@@ -31,6 +35,7 @@ test("running a scenario opens the detail modal in the viewport", async ({ page 
     : route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ runs: [], warnings: [] }) }));
 
   await page.goto("/");
+  await page.getByRole("link", { name: "检查场景" }).click();
   const createResponse = page.waitForResponse((response) => response.url().endsWith("/api/runs") && response.request().method() === "POST");
   await page.getByRole("button", { name: "运行此场景" }).click();
   expect((await createResponse).status()).toBe(202);
@@ -63,6 +68,7 @@ test("creating one scenario visibly blocks other run actions", async ({ page }) 
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ runs: [], warnings: [] }) });
   });
   await page.goto("/");
+  await page.getByRole("link", { name: "检查场景" }).click();
   const scenarioButtons = page.locator(".scenario-run-button");
   await scenarioButtons.nth(0).click();
   await expect(scenarioButtons.nth(1)).toBeDisabled();
@@ -79,6 +85,7 @@ test("scenario cards keep the newest run for the same scenario", async ({ page }
   await page.route("**/api/runs", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ runs: [newest, older], warnings: [] }) }));
   await page.route(`**/api/runs/${newest.run_id}`, (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(newest) }));
   await page.goto("/");
+  await page.getByRole("link", { name: "检查场景" }).click();
   const card = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "同一场景" }) });
   await expect(card.getByText("最近运行：检查中")).toBeVisible();
   await expect(card.getByRole("button", { name: "查看当前检查" })).toBeVisible();
@@ -87,13 +94,14 @@ test("scenario cards keep the newest run for the same scenario", async ({ page }
 test("regression comparison uses terminal runs from the same scenario", async ({ page }) => {
   const scenario = { id: "scenario.compare", title: "可比较场景", enabled: true };
   const evidence = { result_path: "/result.json", events_path: "/events.jsonl", final_commit_path: "/final.commit" };
-  const latest = { run_id: "compare-latest", scenario_id: scenario.id, state: "FAILED", started_at_utc: "2026-08-26T02:00:00Z", duration_ms: 1500, final_commit_id: "commit-latest", evidence, steps: [{ case_id: "X-01", state: "FAILED", message: "本轮退化" }] };
-  const baseline = { run_id: "compare-baseline", scenario_id: scenario.id, state: "PASSED", started_at_utc: "2026-08-25T02:00:00Z", duration_ms: 900, final_commit_id: "commit-baseline", evidence, steps: [{ case_id: "X-01", state: "PASSED" }] };
+  const latest = { run_id: "compare-latest", scenario_id: scenario.id, state: "FAILED", started_at_utc: "2026-08-26T02:00:00Z", duration_ms: 1500, final_commit_id: "commit-latest", evidence_integrity: "VERIFIED", evidence, steps: [{ case_id: "X-01", state: "FAILED", message: "本轮退化" }] };
+  const baseline = { run_id: "compare-baseline", scenario_id: scenario.id, state: "PASSED", started_at_utc: "2026-08-25T02:00:00Z", duration_ms: 900, final_commit_id: "commit-baseline", evidence_integrity: "VERIFIED", evidence, steps: [{ case_id: "X-01", state: "PASSED" }] };
   await page.route("**/api/status", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ service: "online", state: "READY", active_run_id: null }) }));
   await page.route("**/api/scenarios", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([scenario]) }));
   await page.route("**/api/runs", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ runs: [latest, baseline], warnings: [] }) }));
 
   await page.goto("/");
+  await page.getByRole("link", { name: "回归对比" }).click();
   await expect(page.getByRole("heading", { name: "回归趋势与基线对比" })).toBeVisible();
   await expect(page.getByLabel("对比基线")).toHaveValue(baseline.run_id);
   await expect(page.getByRole("row", { name: /X-01/ })).toContainText("新增异常");
@@ -118,6 +126,7 @@ test("one click starts the fixed mainline suite as a single run", async ({ page 
   });
 
   await page.goto("/");
+  await page.getByRole("link", { name: "检查场景" }).click();
   await page.getByRole("button", { name: "顺序运行 17 项主线检查" }).click();
 
   await expect(page.getByRole("dialog")).toBeVisible();
@@ -138,6 +147,7 @@ test("terminal results remain reachable from both scenario cards", async ({ page
   await page.route("**/api/runs", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ runs, warnings: [] }) }));
 
   await page.goto("/");
+  await page.getByRole("link", { name: "检查场景" }).click();
   const foundationCard = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Foundation" }) });
   const executorCard = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Executor" }) });
   await expect(foundationCard.getByRole("button", { name: "查看最近结果" })).toBeVisible();
@@ -186,6 +196,7 @@ test("schedule editing saves one allowlisted Foundation configuration without ru
   });
 
   await page.goto("/");
+  await page.getByRole("link", { name: "定时计划" }).click();
   await page.getByRole("button", { name: "编辑计划" }).click();
   const scheduleScenarioSelect = page.getByLabel("固定场景");
   await expect(scheduleScenarioSelect.getByRole("option", { name: /正式服务器 Foundation v2 黑盒基线/ })).toBeAttached();
@@ -200,4 +211,98 @@ test("schedule editing saves one allowlisted Foundation configuration without ru
   await expect(page.getByText("计划已保存，未立即运行。")).toBeVisible();
   expect(savedBody).toEqual({ enabled: true, scenario_id: foundationId, weekdays: [2, 4], time_local: "14:30" });
   expect(runPosts).toBe(0);
+});
+
+test("sidebar navigation restores modules across refresh and browser history", async ({ page }) => {
+  await page.route("**/api/status", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ service: "online", state: "READY", active_run_id: null }) }));
+  await page.route("**/api/scenarios", (route) => route.fulfill({ status: 200, contentType: "application/json", body: "[]" }));
+  await page.route("**/api/runs", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ runs: [], warnings: [] }) }));
+
+  await page.goto("/#runs");
+  await expect(page.getByRole("heading", { name: "运行历史" })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "运行历史" })).toBeVisible();
+
+  await page.getByRole("link", { name: "证据索引" }).click();
+  await expect(page.getByRole("heading", { name: "证据索引" })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: "运行历史" })).toBeVisible();
+  await page.goForward();
+  await expect(page.getByRole("heading", { name: "证据索引" })).toBeVisible();
+
+  await page.goto("/#unknown-module");
+  await expect(page).toHaveURL(/#overview$/);
+  await expect(page.getByRole("heading", { name: "质量总览" })).toBeVisible();
+
+});
+
+test("acceptance batch workspace uses only mocked controlled APIs", async ({ page }) => {
+  const tracks = [
+    ["foundation", "AUTOMATED", "service.blackbox.foundation.v2"],
+    ["executor", "AUTOMATED", "service.blackbox.executor-readonly.v2"],
+    ["command", "AUTOMATED", "service.blackbox.command-readonly.v2"],
+    ["sse", "AUTOMATED", "service.blackbox.sse-negative.v1"],
+    ["client_revit", "MANUAL", null], ["command_oracle", "MANUAL", null], ["websocket_recovery", "MANUAL", null], ["multi_device", "MANUAL", null], ["exit_restart", "MANUAL", null],
+  ].map(([track_id, kind, scenario_id]) => ({ track_id, kind, scenario_id, status: kind === "AUTOMATED" ? "NOT_LINKED" : "NOT_REVIEWED" }));
+  const batch = {
+    batch_id: "ab_0123456789abcdef0123456789abcdef", label: "Executor 2.0.3 验收", device_alias: "device-01", test_model_alias: "model-copy-01",
+    authorization_reference_fingerprint: "0123456789abcdef", authorized_from_utc: "2026-08-26T00:00:00Z", authorized_until_utc: "2026-08-27T00:00:00Z",
+    created_at_utc: "2026-08-26T00:00:00Z", updated_at_utc: "2026-08-26T00:00:00Z", status: "INCOMPLETE", tracks,
+  };
+  const verifiedRun = { run_id: "run-verified", scenario_id: "service.blackbox.foundation.v2", state: "PASSED", evidence_integrity: "VERIFIED", started_at_utc: "2026-08-26T01:00:00Z", ended_at_utc: "2026-08-26T01:01:00Z", provenance: { target_alias: "approved-formal-server", target_endpoint_fingerprint: "sha256:aaaaaaaaaaaaaaaa", device_fingerprint: "sha256:1111111111111111", expected_revit_version: "2019", expected_executor_version: "2.0.3" } };
+  let batches: typeof batch[] = [];
+  let createPayload: Record<string, unknown> | null = null;
+  const updatePayloads: Array<{ url: string; body: Record<string, unknown> }> = [];
+
+  await page.unroute("**/api/acceptance-batches");
+  await page.route("**/api/acceptance-batches", async (route) => {
+    if (route.request().method() === "POST") { createPayload = route.request().postDataJSON(); batches = [batch]; return route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify(batch) }); }
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ batches }) });
+  });
+  await page.route("**/api/acceptance-batches/**", async (route) => {
+    const body = route.request().postDataJSON();
+    updatePayloads.push({ url: route.request().url(), body });
+    const trackId = route.request().url().split("/").pop()!;
+    const track = batch.tracks.find((item) => item.track_id === trackId)!;
+    if (body.run_id) { track.run_id = body.run_id; track.status = "PASSED"; }
+    else { Object.assign(track, body); }
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(batch) });
+  });
+  await page.route("**/api/status", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ service: "online", state: "READY", active_run_id: null }) }));
+  await page.route("**/api/scenarios", (route) => route.fulfill({ status: 200, contentType: "application/json", body: "[]" }));
+  await page.route("**/api/runs", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ runs: [verifiedRun, { ...verifiedRun, run_id: "run-unverified", evidence_integrity: "FAILED" }], warnings: [] }) }));
+
+  await page.goto("/#acceptance");
+  await expect(page.getByText(/尚未创建验收批次/)).toBeVisible();
+  await page.getByRole("button", { name: "新建验收批次" }).click();
+  await page.getByLabel("批次名称").fill(batch.label);
+  await page.getByLabel("设备别名").fill(batch.device_alias);
+  await page.getByLabel("测试模型别名").fill(batch.test_model_alias);
+  await page.getByLabel("授权引用").fill("approval-ticket-secret-value");
+  await page.getByLabel("授权生效时间（UTC）").fill("2026-08-26T00:00");
+  await page.getByLabel("授权失效时间（UTC）").fill("2026-08-27T00:00");
+  await page.getByRole("button", { name: "创建批次" }).click();
+  await expect(page.getByLabel("当前批次")).toHaveValue(batch.batch_id);
+  expect(createPayload).toMatchObject({ authorization_reference: "approval-ticket-secret-value", authorized_from_utc: "2026-08-26T00:00:00Z" });
+  await expect(page.getByLabel("授权引用")).toHaveCount(0);
+  await expect(page.locator('[data-testid="acceptance-track"]')).toHaveCount(9);
+
+  const foundation = page.locator('[data-track-id="foundation"]');
+  await expect(foundation.getByLabel("可关联运行").locator("option")).toHaveCount(2);
+  await foundation.getByLabel("可关联运行").selectOption(verifiedRun.run_id);
+  await foundation.getByRole("button", { name: "关联运行" }).click();
+  expect(updatePayloads[0].body).toEqual({ run_id: verifiedRun.run_id });
+
+  const oracle = page.locator('[data-track-id="command_oracle"]');
+  await oracle.getByRole("button", { name: "填写人工复核" }).click();
+  await oracle.getByLabel("人工结论").selectOption("PASSED");
+  await oracle.getByLabel("复核人别名").fill("reviewer-01");
+  await oracle.getByLabel("受控证据引用").fill("controlled-evidence:oracle-001");
+  await oracle.getByLabel("观察时间（UTC）").fill("2026-08-26T03:00");
+  await oracle.getByRole("button", { name: "保存人工复核" }).click();
+  expect(updatePayloads[1].body).toEqual({ status: "PASSED", reviewer_alias: "reviewer-01", evidence_reference: "controlled-evidence:oracle-001", observed_at_utc: "2026-08-26T03:00:00Z" });
+  await expect(page.getByText(/不是完整业务 PASS，也不是正式服务器切流授权/)).toBeVisible();
+  await page.reload();
+  await expect(page).toHaveURL(/#acceptance$/);
+  await expect(page.getByLabel("当前批次")).toHaveValue(batch.batch_id);
 });

@@ -16,6 +16,8 @@ import { RunComparisonPanel } from "./features/runs/RunComparisonPanel";
 import { StepResult } from "./features/runs/StepResult";
 import { ScheduleStatus } from "./features/schedules/ScheduleStatus";
 import { useSchedules, useUpdateSchedule } from "./features/schedules/useSchedules";
+import { AcceptanceBatchesPage } from "./features/acceptance/AcceptanceBatchesPage";
+import { useAcceptanceBatches, useCreateAcceptanceBatch, useUpdateAcceptanceTrack } from "./features/acceptance/useAcceptanceBatches";
 import { useBlackboxStatus } from "./hooks/useBlackboxStatus";
 import { useScenarios } from "./hooks/useScenarios";
 import { useRuns, useCreateRun } from "./hooks/useRuns";
@@ -23,6 +25,13 @@ import { useActiveRunPolling } from "./hooks/useActiveRunPolling";
 import { blockedReasonLabels, countStepStates, formatDateTime, formatDuration, getStateLabel, isTerminalState, normalizeState, sortRuns } from "./constants/states";
 
 const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 2_000 } } });
+const dashboardSections = ["overview", "comparison", "acceptance", "schedules", "scenarios", "runs", "evidence"] as const;
+type DashboardSection = (typeof dashboardSections)[number];
+
+function sectionFromHash(): DashboardSection {
+  const candidate = window.location.hash.replace(/^#/, "");
+  return dashboardSections.includes(candidate as DashboardSection) ? candidate as DashboardSection : "overview";
+}
 
 function HistoryWarnings({ warnings }: { warnings?: BlackboxHistoryWarning[] }) {
   if (!warnings?.length) return null;
@@ -34,6 +43,9 @@ function Dashboard() {
   const scenarios = useScenarios();
   const runsQuery = useRuns();
   const schedules = useSchedules();
+  const acceptanceBatches = useAcceptanceBatches();
+  const createAcceptanceBatch = useCreateAcceptanceBatch();
+  const updateAcceptanceTrack = useUpdateAcceptanceTrack();
   const updateSchedule = useUpdateSchedule();
   const createRun = useCreateRun();
   const queryClient = useQueryClient();
@@ -44,7 +56,7 @@ function Dashboard() {
   const [search, setSearch] = useState("");
   const [pendingScenarioId, setPendingScenarioId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [activeSection, setActiveSection] = useState("overview");
+  const [activeSection, setActiveSection] = useState<DashboardSection>(sectionFromHash);
   const [refreshedAt, setRefreshedAt] = useState<string | null>(null);
   const activeId = status.data?.active_run_id;
   const activeQuery = useActiveRunPolling(activeId);
@@ -69,26 +81,59 @@ function Dashboard() {
   const statusMessage = status.error ? (status.data ? "本次读取失败，以下指标保留上次已读取状态。" : status.error instanceof Error ? status.error.message : "本机服务状态读取失败。") : gateReason || "状态、场景和历史均通过同源 API 读取。";
 
   useEffect(() => { if (activeQuery.data && isTerminalState(activeQuery.data.state)) { void queryClient.invalidateQueries({ queryKey: ["blackbox", "runs"] }); void queryClient.invalidateQueries({ queryKey: ["blackbox", "status"] }); void queryClient.invalidateQueries({ queryKey: ["blackbox", "schedules"] }); } }, [activeQuery.data, queryClient]);
-  useEffect(() => { const observer = new IntersectionObserver((entries) => { const visible = entries.filter((entry) => entry.isIntersecting).sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0]; if (visible) setActiveSection(visible.target.id); }, { rootMargin: "-18% 0px -55%" }); ["overview", "comparison", "schedules", "scenarios", "runs", "evidence"].forEach((id) => { const element = document.getElementById(id); if (element) observer.observe(element); }); return () => observer.disconnect(); }, []);
+  useEffect(() => {
+    const syncSection = () => {
+      const section = sectionFromHash();
+      const expectedHash = `#${section}`;
+      if (window.location.hash !== expectedHash) window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}${expectedHash}`);
+      setActiveSection(section);
+      window.scrollTo({ top: 0, behavior: "auto" });
+    };
+    syncSection();
+    window.addEventListener("hashchange", syncSection);
+    window.addEventListener("popstate", syncSection);
+    return () => { window.removeEventListener("hashchange", syncSection); window.removeEventListener("popstate", syncSection); };
+  }, []);
 
-  const refresh = async () => { setActionError(null); const results = await Promise.allSettled([status.refetch(), scenarios.refetch(), runsQuery.refetch(), schedules.refetch()]); if (results.some((result) => result.status === "rejected")) setActionError("最新数据读取失败，请稍后重试。"); else setRefreshedAt(new Date().toLocaleTimeString("zh-CN", { hour12: false })); };
+  const refresh = async () => { setActionError(null); const results = await Promise.allSettled([status.refetch(), scenarios.refetch(), runsQuery.refetch(), schedules.refetch(), acceptanceBatches.refetch()]); if (results.some((result) => result.status === "rejected" || result.value.isError)) setActionError("最新数据读取失败，请稍后重试。"); else setRefreshedAt(new Date().toLocaleTimeString("zh-CN", { hour12: false })); };
   const runScenario = (id: string) => { if (activeId || pendingScenarioId || createRun.isPending) return; setActionError(null); setPendingScenarioId(id); void createRun.mutateAsync({ scenario_id: id }).then((run) => { setSelectedRunSnapshot(run); setSelectedRunId(run.run_id); }).catch((error: unknown) => setActionError(error instanceof Error ? error.message : "创建运行失败，请稍后重试。")).finally(() => setPendingScenarioId(null)); };
   const clearFilters = () => { setScenarioFilter("ALL"); setStateFilter("ALL"); setSearch(""); };
   const passedCount = counts.PASSED || 0;
   const attentionCount = Math.max((latest?.steps?.length || 0) - passedCount, 0);
+  const navigateSection = (section: string) => {
+    const next = dashboardSections.includes(section as DashboardSection) ? section as DashboardSection : "overview";
+    window.history.pushState(null, "", `${window.location.pathname}${window.location.search}#${next}`);
+    setActiveSection(next);
+    window.scrollTo({ top: 0, behavior: "auto" });
+  };
 
-  return <AppShell activeSection={activeSection} onRefresh={refresh} refreshing={status.isFetching || scenarios.isFetching || runsQuery.isFetching || schedules.isFetching} lastUpdated={refreshedAt ? `更新时间 ${refreshedAt}` : undefined}>
-    <section id="overview" className="page-intro"><div><span className="eyebrow">QUALITY OVERVIEW</span><h1>质量总览</h1><p>查看正式服务器自动化子场景的局部结论；完整切流仍需人工实操与协议验收。</p></div><span className="read-only-tag"><span className="status-dot" />局部验收</span></section>
+  return <AppShell activeSection={activeSection} onNavigate={navigateSection} onRefresh={refresh} refreshing={status.isFetching || scenarios.isFetching || runsQuery.isFetching || schedules.isFetching || acceptanceBatches.isFetching} lastUpdated={refreshedAt ? `更新时间 ${refreshedAt}` : undefined}>
     {actionError && <div className="inline-alert" role="alert"><CircleAlert size={16} /><span>{actionError}</span><button type="button" className="button-quiet" onClick={() => setActionError(null)}>关闭</button></div>}
+    <div className="module-page" hidden={activeSection !== "overview"}>
+    <section id="overview" className="page-intro"><div><span className="eyebrow">QUALITY OVERVIEW</span><h1>质量总览</h1><p>查看正式服务器自动化子场景的局部结论；完整切流仍需人工实操与协议验收。</p></div><span className="read-only-tag"><span className="status-dot" />局部验收</span></section>
     <HistoryWarnings warnings={runsQuery.data?.warnings} />
     <section className={`gate-banner ${gateMode}`}><div className="gate-icon">{gateMode === "error" ? <AlertTriangle size={19} /> : gateMode === "loading" ? <RefreshCw size={18} className="spin" /> : localReady ? <ShieldCheck size={19} /> : <LockKeyhole size={19} />}</div><div><p className="gate-title">{gateMode === "loading" ? "正在读取本机服务状态" : gateMode === "error" ? "本机服务状态读取失败" : localReady ? "本机服务在线，目标访问仍受授权门控制" : "检查环境未满足运行条件"}</p><p className="gate-message">{statusMessage}</p></div><span className="gate-meta">{status.data?.listener || "127.0.0.1:43120"}</span></section>
     <section className="metric-grid"><Metric label="服务状态" value={getStateLabel(status.data?.state)} note={status.data?.service === "online" ? "本机服务在线" : "等待连接"} icon={<Activity size={16} />} tone={localReady ? "success" : "neutral"} /><Metric label="环境门禁" value={targetReady ? "基础已就绪" : "待处理"} note={`${targetAccessAuthorized ? "访问已授权" : "访问未授权"} · ${targetServiceConfigured ? "测试服务已配置" : "测试服务未配置"} · Executor/Command ${readonlyAccessAuthorized ? "已授权" : "未授权"}`} icon={<ShieldCheck size={16} />} tone={targetReady && readonlyAccessAuthorized ? "success" : "warning"} /><Metric label="当前运行" value={activeId ? "检查中" : "无"} note={activeId ? `run_id ${activeId}` : "当前没有活动检查"} icon={<Clock3 size={16} />} tone={activeId ? "accent" : "neutral"} /><Metric label="最近结论" value={latest ? `${passedCount}/${latest.steps?.length || 0}` : "—"} note={latest ? getStateLabel(latest.state) : activeId ? "当前运行状态待确认" : "等待检查记录"} icon={<CheckCircle2 size={16} />} tone={latest?.state === "PASSED" ? "success" : latest ? "warning" : "neutral"} /></section>
     <section className="workspace-grid"><article className="result-panel result-panel-main"><div className="section-heading"><div><span className="eyebrow">LATEST RUN</span><h2>最近一次运行</h2></div>{latest && <StateBadge state={latest.state} />}</div>{activeQuery.error && activeQuery.data && <div className="query-stale-warning" role="status">当前运行状态暂时无法刷新，以下为最近一次已读取状态。<button type="button" className="button-quiet" onClick={() => void activeQuery.refetch()}>重新读取</button></div>}{activeId && activeQuery.error && !activeQuery.data ? <div className="unknown-run-state" role="status"><strong>当前运行状态未知</strong><span>无法读取 run_id {activeId} 的最新状态，页面不会用旧历史替代当前结果。</span><button type="button" className="button-quiet" onClick={() => void activeQuery.refetch()}>重新读取</button></div> : activeId && activeQuery.isLoading && !activeQuery.data ? <LoadingState message="正在读取当前运行状态…" /> : latest ? <><div className="result-header"><div><p className="result-title">{latest.scenario_id} · {getStateLabel(latest.state)}</p><p className="result-run-id monospace">检查编号 {latest.run_id}</p><p className="result-message">{latest.message || "展开对应状态项目查看原因。"}</p></div><button type="button" className="secondary-link-button" onClick={() => setSelectedRunId(latest.run_id)}>查看技术详情 ↗</button></div><div className="result-metrics"><div><strong>{passedCount}/{latest.steps?.length || 0}</strong><span>通过项目</span></div><div><strong>{attentionCount}</strong><span>需关注</span></div><div><strong>{latest.target_accessed === true ? "已访问" : latest.target_accessed === false ? "未访问" : "未确认"}</strong><span>目标访问</span></div><div><strong>{formatDuration(latest.duration_ms)}</strong><span>总耗时</span></div></div><div className="progress-track" aria-label={`步骤通过率 ${passedCount} / ${latest.steps?.length || 0}`}><span style={{ width: `${latest.steps?.length ? Math.round((passedCount / latest.steps.length) * 100) : 0}%` }} /></div><div className="progress-caption"><span>步骤通过率</span><strong>{latest.steps?.length ? Math.round((passedCount / latest.steps.length) * 100) : 0}%</strong></div><div className="step-results">{latest.steps?.map((step, index) => <StepResult key={`${step.step_id}-${index}`} step={step} />)}</div></> : runsQuery.isLoading && !runsQuery.data ? <LoadingState message="正在读取运行结果…" /> : runsQuery.error && !runsQuery.data ? <ErrorState message="最近运行读取失败。" onRetry={() => void runsQuery.refetch()} /> : <EmptyState message="暂无运行结果。" />}</article><aside className="context-card"><div className="section-heading"><span className="eyebrow">RUN CONTEXT</span><h2>运行上下文</h2></div><dl className="context-list"><div><dt><Database size={13} />监听地址</dt><dd className="monospace">127.0.0.1:43120</dd></div><div><dt><Gauge size={13} />正式契约</dt><dd>Revit {status.data?.expected_revit_version || "2019"} · Executor {status.data?.expected_executor_version || "2.0.3"}</dd></div><div><dt><FileCheck2 size={13} />场景策略</dt><dd>固定登记场景</dd></div><div><dt><Activity size={13} />请求策略</dt><dd>串行 · 无自动重试</dd></div><div><dt><LockKeyhole size={13} />证据策略</dt><dd>最终提交后发布结论</dd></div></dl><p className="context-note">页面只提交已登记场景并展示脱敏证据；单个场景通过不等于完整切流通过。</p></aside></section>
-    <RunComparisonPanel runs={runs} scenarios={scenarioItems} />
+    </div>
+    <div className="module-page" hidden={activeSection !== "comparison"}>
+    <RunComparisonPanel runs={runs} scenarios={scenarioItems} loading={runsQuery.isLoading && !runsQuery.data} refreshing={runsQuery.isFetching && Boolean(runsQuery.data)} error={runsQuery.error} onRetry={() => void runsQuery.refetch()} />
+    </div>
+    <div className="module-page" hidden={activeSection !== "acceptance"}>
+    <AcceptanceBatchesPage batches={acceptanceBatches.data?.batches} runs={runs} loading={acceptanceBatches.isLoading && !acceptanceBatches.data} refreshing={acceptanceBatches.isFetching && Boolean(acceptanceBatches.data)} error={acceptanceBatches.error} onRetry={() => void acceptanceBatches.refetch()} onCreate={(request) => createAcceptanceBatch.mutateAsync(request)} onUpdateTrack={(batchId, trackId, request) => updateAcceptanceTrack.mutateAsync({ batchId, trackId, request })} />
+    </div>
+    <div className="module-page" hidden={activeSection !== "schedules"}>
     <ScheduleStatus schedules={schedules.data?.schedules} scenarios={scenarioItems} loading={schedules.isLoading} error={schedules.error} onRetry={() => void schedules.refetch()} savingScheduleId={updateSchedule.isPending ? updateSchedule.variables?.scheduleId : null} onSave={(scheduleId, request) => updateSchedule.mutateAsync({ scheduleId, request })} />
+    </div>
+    <div className="module-page" hidden={activeSection !== "scenarios"}>
     <section id="scenarios"><div className="section-heading section-heading-spaced"><div><span className="eyebrow">TEST CATALOG</span><h2>检查场景</h2></div><span className="timestamp">主线批次覆盖 F2 / E2 / C2；S1 独立授权</span></div>{scenarios.isLoading && !scenarios.data ? <LoadingState message="正在读取检查范围…" /> : scenarios.error && !scenarios.data ? <ErrorState message="检查场景读取失败。" onRetry={() => void scenarios.refetch()} /> : <>{scenarios.error && <div className="query-stale-warning" role="status">检查场景刷新失败，仍显示上次读取结果。<button type="button" className="button-quiet" onClick={() => void scenarios.refetch()}>重新读取</button></div>}{suiteScenario ? <AcceptanceSuitePanel scenario={suiteScenario} activeRun={activeRun} activeRunId={activeId} latest={latestByScenario.get(suiteScenario.id)} pendingScenarioId={pendingScenarioId} onRun={runScenario} onViewRun={setSelectedRunId} /> : null}<div className="scenario-list">{individualScenarioItems.map((scenario) => <ScenarioCard key={scenario.id} scenario={scenario} activeRunId={activeId} activeScenarioId={activeRun?.scenario_id} latest={latestByScenario.get(scenario.id)} onRun={runScenario} pendingScenarioId={pendingScenarioId} onViewActive={() => activeId && setSelectedRunId(activeId)} onViewLatest={setSelectedRunId} />)}</div></>}</section>
+    </div>
+    <div className="module-page" hidden={activeSection !== "runs"}>
     <section id="runs"><div className="section-heading section-heading-spaced"><div><span className="eyebrow">EXECUTION HISTORY</span><h2>运行历史</h2></div><span className="timestamp">{filtered.length}/{runs.length} 条运行记录</span></div><ScenarioRunSummary runs={runs} />{runsQuery.error && runsQuery.data ? <div className="query-stale-warning" role="status">运行历史刷新失败，仍显示上次读取结果。<button type="button" className="button-quiet" onClick={() => void runsQuery.refetch()}>重新读取</button></div> : null}<div className="history-filters"><label>场景<select value={scenarioFilter} onChange={(e) => setScenarioFilter(e.target.value)}><option value="ALL">全部场景</option>{scenarioItems.map((item) => <option key={item.id} value={item.id}>{item.title || item.id}</option>)}</select></label><label>结论<select value={stateFilter} onChange={(e) => setStateFilter(e.target.value)}><option value="ALL">全部状态</option><option value="PASSED">通过</option><option value="FAILED">未通过</option><option value="BLOCKED">暂不可检查</option><option value="INCONCLUSIVE">待确认</option><option value="ERROR">读取异常</option><option value="CANCELLED">已停止</option></select></label><label>运行编号或内容<input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="搜索编号、场景或状态说明" /></label><button type="button" className="button-quiet" onClick={clearFilters}>清除筛选</button></div><div className="table-wrap"><table><caption className="sr-only">运行历史记录</caption><thead><tr><th>结论</th><th>场景</th><th>运行编号</th><th>通过情况</th><th>开始时间</th><th>目标访问</th><th>操作</th></tr></thead><tbody>{runsQuery.isLoading && !runsQuery.data ? <tr><td colSpan={7}><LoadingState message="正在读取运行历史…" /></td></tr> : runsQuery.error && !runsQuery.data ? <tr><td colSpan={7}><ErrorState message="运行历史读取失败。" onRetry={() => void runsQuery.refetch()} /></td></tr> : filtered.length ? filtered.map((run) => <tr key={run.run_id}><td><StateBadge state={run.state} /></td><td>{run.scenario_id}</td><td className="monospace run-link">{run.run_id}</td><td>{countStepStates(run.steps || []).PASSED || 0}/{run.steps?.length || 0}</td><td>{formatDateTime(run.started_at_utc)}</td><td>{run.target_accessed === true ? "已访问" : run.target_accessed === false ? "未访问" : "未确认"}</td><td><button type="button" className="table-action" onClick={() => setSelectedRunId(run.run_id)}>查看详情</button></td></tr>) : <tr><td colSpan={7}><EmptyState message={runs.length ? "当前筛选条件下没有运行记录。" : "暂无检查历史。"} actionLabel={runs.length ? "清除筛选" : undefined} onAction={runs.length ? clearFilters : undefined} /></td></tr>}</tbody></table></div></section>
+    </div>
+    <div className="module-page" hidden={activeSection !== "evidence"}>
     <section id="evidence" className="evidence-strip"><div><span className="eyebrow">EVIDENCE</span><h2>证据索引</h2><p>结果、事件和最终提交文件由本机黑盒服务管理；本页面不展示完整响应正文或秘密。</p></div><a className="secondary-link" href="/api/runs" target="_blank" rel="noreferrer">打开运行 API ↗</a></section>
+    </div>
     <RunDetailDialog run={selected} unknownRunId={unknownRunId} scenarios={scenarioItems} onClose={() => setSelectedRunId(null)} />
   </AppShell>;
 }

@@ -18,22 +18,22 @@ http://XZA000766616.lhwork.net:18000/
 
 - 项目根：`C:\Users\w_ankaieryasen\Desktop\cfd-service-blackbox`。
 - 当前分支：`codex/align-formal-server-contract`。
-- `127.0.0.1:43120` 当前由本仓库新版 Debug apphost 监听，PID 为 `8680`；路径已核对为 `src/CFDServiceBlackbox/bin/Debug/net8.0/CFDServiceBlackbox.exe`。
-- 用户已明确授权：完成本项目代码修改后，确认监听属于本仓库即可自行重启并做本机健康检查，不必逐次请求；该授权不扩展到正式服务器访问、真实场景、未知进程或远端操作。当前新版已部署，本机 `/api/status` 为 `READY`，`active_run_id=null`。
-- 当前工作区已完成第一轮 ProofBoard 结果中心增强、固定主线套件、可编辑受控工作日计划，以及回归趋势与历史基线对比。对比视图只读使用同场景已提交终态证据，展示最近 8 次状态/耗时趋势和逐检查项退化、恢复、结构变化，不改写原始证据。
+- `127.0.0.1:43120` 当前由本仓库最新 Debug apphost 监听，PID 为 `35612`；路径已核对为 `src/CFDServiceBlackbox/bin/Debug/net8.0/CFDServiceBlackbox.exe`。
+- 用户已明确授权：完成本项目代码修改后，确认监听属于本仓库即可自行重启并做本机健康检查，不必逐次请求；该授权不扩展到正式服务器访问、真实场景、未知进程或远端操作。本轮已按该授权重启并重新读取本机接口。
+- 当前工作区已完成第一轮 ProofBoard 结果中心增强、固定主线套件、可编辑受控工作日计划、回归趋势与历史基线对比，以及桌面网页端模块导航。左侧栏一次只显示质量总览、回归对比、验收批次、定时计划、检查场景、运行历史或证据索引中的一个模块，hash 可恢复当前模块。
 - `scheduler_enabled` 源码和示例仍为 `false`；有效计划配置现持久化在 `runtime_root/schedules/state.json`。当前页面配置为工作日北京时间 `09:35`，但没有长期调度授权引用和 UTC 有效期，因此计划状态为 `AUTHORIZATION_REQUIRED`；最近一次计划时点记录为 `SKIPPED_AUTH_WINDOW` 且 `run_id=null`，不会自动补跑。
-- 当前 `/api/runs` 可见 33 条已提交运行证据，`/api/status` 为 `READY`、`active_run_id=null`；此次回归对比开发与页面验收没有创建新 `run_id`，也没有访问正式服务器。
+- 当前 `/api/runs` 可见 33 条已提交运行证据，`/api/status` 为 `READY`、`active_run_id=null`，登记场景 5 个、固定计划 1 个、验收批次 0 个；此次平台开发与页面验收没有创建新 `run_id`、验收批次或人工复核，也没有访问正式服务器。
 - 已定位并修复场景全部不可运行的本机配置根因：未跟踪的 `blackbox.config.local.json` 仍使用旧目标 `http://10.30.1.106:8000`，与新 allowlist 冲突。只把该字段迁移为批准入口 `http://XZA000766616.lhwork.net:18000`，设备身份和其他门禁原样保留且未回显。
 - 重启已确认属于本项目的旧 PID `8988` 后，本机 `/api/status` 为 `READY`，`target_access_enabled=true`、`target_service_configured=true`。Foundation v2、Executor/Registry v2、固定只读 Command v2 均为可运行；SSE 安全负例仍因 `allow_sse_negative_tests=false` 保持不可运行，未擅自扩大授权。
 - 本轮未访问正式服务器，未下载或安装 Executor，未启动 Revit，未执行 Command，未建立 WebSocket/SSE 会话。
 - 新入口尚无本轮 `run_id`，也没有任何可写成新正式服务器现场 PASS 的证据。
-- 正式服务器迁移、ProofBoard、受控调度和回归对比改动已完成离线与本机验证，并由本轮提交到当前分支；远端同步状态仍以实时 `git status --short --branch` 和 `git log` 为准。
+- 正式服务器迁移、ProofBoard、受控调度、回归对比、provenance、证据完整性、桌面模块导航、本机控制面防护和验收批次均已整理到当前分支；远端同步状态以实时 `git status --short --branch` 和 `git log` 为准。
 - `docs/reference/revit-executor-test-plan.md` 已纳入，内容与开发人员提供的原文件一致。
-- `runtime/`、`bin/`、`obj/`、测试输出和未跟踪的 `self-media/` 均保留；本轮没有删除或清理。
+- `runtime/`、`bin/`、`obj/` 和测试输出均保留；本轮没有删除或清理。
 
-## 3. 当前工作区已落地的迁移
+## 3. 当前分支已落地的迁移
 
-以下内容已经在当前未提交工作区中落地，并已通过本轮统一离线质量门和代码审查：
+以下内容已经在当前分支中落地，并已通过本轮统一离线质量门、代码审查和本机重启验收：
 
 - 唯一目标 allowlist 已从旧入口迁移为 `http://XZA000766616.lhwork.net:18000/`；源码默认仍保持目标为空、`blackbox_enabled=false`。
 - 版本断言已迁移为 Revit 2019、Executor 2.0.3。
@@ -48,11 +48,14 @@ http://XZA000766616.lhwork.net:18000/
 - Command 场景已固定 `software=Revit` 的列表查询、固定只读 schema 查询和 `GetCurrentDocumentInfoCommand`，不接受外部替换 Command ID。
 - SSE 场景仅登记 `OPTIONS`、空对象和非法 JSON 安全负例，不发送真实 AI Prompt。
 - ProofBoard 已展示历史证据隔离告警、`result.json` / `events.jsonl` / `final.commit` 状态、只读事件时间线和按场景最近运行聚合；本次新增固定主线 suite 面板、F2/E2/C2 持续并列结果和每张场景卡的“查看最近结果”，无需重跑旧场景才能查看详情。
-- ProofBoard 新增“回归趋势与基线对比”：按同一 `scenario_id` 比较最新终态与任一旧基线，展示最近 8 次结论/耗时趋势、步骤新增异常、恢复、结构变化和本轮证据完整性；这是只读派生视图，不改写证据，也不把历史结果外推为当前现场 PASS。
+- ProofBoard 新增“回归趋势与基线对比”：按同一 `scenario_id` 比较最新终态与任一旧基线，展示最近 8 次结论/耗时、步骤和断言级新增异常/恢复、结构变化，以及“基线 → 本轮”的证据完整性；趋势标出可见日期和耗时。新 run 冻结来源、场景契约、Runner 版本、目标/设备脱敏指纹和版本基线；这是只读派生视图，不改写证据，也不把历史结果外推为当前现场 PASS。
+- ProofBoard 桌面网页端改为 hash 模块导航，不再把全部功能纵向堆在同一个长页面；验收批次成为独立模块。本轮明确不把移动端作为设计或验收目标。
+- 新增固定九轨验收批次：4 条自动化轨道只接受同场景、终态、完整性已校验、授权时间窗内且冻结环境一致的 run；5 条人工轨道只接受受控别名、证据引用和授权窗内 UTC 观察时间。每次读取重新校验自动证据，失效时 fail-closed；`READY_FOR_OWNER_REVIEW` 不是整体 PASS，也不构成切流授权。
+- 本机控制面新增精确 `Host: 127.0.0.1:43120` 和浏览器同源写请求防护；证据读取将目录和反序列化 `run_id` 严格绑定，避免跨目录校验。
 - `Scheduling/` 模块只登记 `weekday.foundation.v1`，使用持久配置、occurrence 台账和原子状态文件防重复；ProofBoard 可显式保存启停、星期、北京时间和后端允许的单个场景。当前 allowlist 只有 Foundation；保存不立即运行，不接受 Cron、URL、请求体、Command ID 或场景数组，也不把 Foundation 调度授权外推到其他轨道。
 - 文档、配置示例、源码、测试和本机 ProofBoard 已同步到上述新契约；旧 v1 场景不再作为新运行入口。
 
-本轮离线结果：`npm ci` 完成且依赖审计为 0 个漏洞；TypeScript typecheck、Oxlint、12 个 Vitest 文件（47 项）、Vite build、Playwright 8/8、静态页 Node 语法和 4 项旧 dashboard 回归均通过；.NET restore 无需更新，Release build 为 0 warning/0 error，xUnit 87/87 通过；仓库卫生、Markdown 本地链接和 `git diff --check` 通过。这些结果仍不等于接口现场通过、调度现场已启用或系统具备切流条件。
+本轮最新统一质量门：前端 typecheck、Oxlint、13 个 Vitest 文件 64/64、Vite build、桌面 Playwright 10/10 均通过；旧静态页 Node 回归 4/4 通过；.NET restore 无更新，Release build 为 0 warning/0 error，xUnit 122/122 通过；仓库卫生、Markdown 本地链接和 `git diff --check` 通过。最新 Debug PID `35612` 启动后，本机 `/api/status` 为 `READY`、`active_run_id=null`，`/api/scenarios`、`/api/schedules`、`/api/acceptance-batches` 均可读，恶意 Host 返回 400；桌面真实浏览器检查无控制台错误。以上仍不等于接口现场通过、调度现场已启用或系统具备切流条件。
 
 ## 4. 历史证据边界
 
@@ -152,4 +155,4 @@ WebSocket 尚未由本机 Runner 自动化，需独立验收：
 
 ## 8. 一句话交接
 
-正式服务器契约、固定主线套件、ProofBoard 证据索引、页面可编辑的受控工作日调度，以及回归趋势与基线对比已完成并通过质量门；当前 Debug 实例已受控启动，调度因缺少长期授权保持 `AUTHORIZATION_REQUIRED`，此次平台增强未创建现场 run。
+正式服务器契约、固定主线套件、ProofBoard 桌面模块导航、受控工作日调度、回归趋势/基线对比和固定九轨验收批次已在当前分支落地并通过离线与本机验收；`READY_FOR_OWNER_REVIEW` 不是 PASS 或切流授权，本轮未访问正式服务器、未执行真实场景、未创建现场 run 或验收批次。

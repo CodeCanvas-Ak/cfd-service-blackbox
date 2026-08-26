@@ -64,9 +64,11 @@ git diff --check
 | 场景 ID | 新 ID 可运行、旧 ID 不再新建、历史旧 ID 仍可读取 | README、BLACKBOX、前端显示说明 |
 | 固定主线 suite | 17 项唯一顺序、E2 不重复、SSE 不纳入、门禁缺失零请求、单 `run_id` 最终提交 | README、BLACKBOX、REPO_MAP、handoff |
 | 证据格式或 EvidenceStore | 最终提交、两份 SHA 绑定、提交后不可写、篡改隔离、脱敏 | BLACKBOX、ADR、handoff |
+| run provenance / `evidence_integrity` | MANUAL/SCHEDULED 来源、场景契约、Runner 版本、目标/设备/授权脱敏指纹、版本基线；目录 `run_id` 绑定、SHA/最终提交篡改后 fail-closed | BLACKBOX、REPO_MAP、handoff |
 | 本机 API 或响应模型 | 允许/拒绝路由、只接受登记 `scenario_id`、查询和取消 | README、BLACKBOX、REPO_MAP |
+| 验收批次 | 固定 9 轨、自动 run 的场景/终态/完整性/授权窗/冻结环境校验、读取时重新校验、人工字段/授权窗、原子持久化、坏状态 fail-closed；`READY_FOR_OWNER_REVIEW` 不映射为 PASS | README、BLACKBOX、REPO_MAP、handoff |
 | 调度配置、计划或台账 | 默认零请求、受限字段保存不执行、固定计划/场景 allowlist、授权有效期、时区/窗口、单次触发、防重复、无排队/重试/补跑、非 PASS/坏证据暂停、重启恢复 | README、BLACKBOX、TESTING、REPO_MAP、handoff |
-| React 前端 | typecheck、lint、Vitest、build；Playwright 只用模拟 API 或默认阻断态 | 不把页面测试写成现场 PASS |
+| React 前端 | typecheck、lint、Vitest、build；桌面网页端 hash 模块导航、单模块显示、刷新和浏览器历史；Playwright 只用模拟 API 或默认阻断态 | 不把页面测试写成现场 PASS |
 | 回归趋势与基线对比 | 同场景终态筛选、默认上一次/切换旧基线、步骤新增异常与恢复、耗时差、证据完整性、单记录空态、浏览器流程 | 历史趋势不外推为当前现场 PASS |
 | 启动脚本或工作目录 | 先核对 43120；验证根目录启动、loopback、配置/runtime 归属 | README、REPO_MAP、handoff |
 | 纯 Markdown | 本地链接、命令、路径、术语、秘密与过期事实检查 | 当前状态变化只改 handoff |

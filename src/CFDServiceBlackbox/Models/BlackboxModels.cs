@@ -143,6 +143,67 @@ public sealed class BlackboxEvidenceSummary
     public string? FinalCommitPath { get; set; }
 }
 
+public static class BlackboxRunOrigins
+{
+    public const string Manual = "MANUAL";
+    public const string Scheduled = "SCHEDULED";
+}
+
+public static class BlackboxEvidenceIntegrityStates
+{
+    public const string Verified = "VERIFIED";
+    public const string Failed = "FAILED";
+}
+
+public sealed record BlackboxRunStartContext(
+    string RunOrigin,
+    string? ScheduleId = null,
+    string? AuthorizationReference = null,
+    DateTimeOffset? AuthorizedFromUtc = null,
+    DateTimeOffset? AuthorizedUntilUtc = null)
+{
+    public static BlackboxRunStartContext Manual { get; } = new(BlackboxRunOrigins.Manual);
+}
+
+public sealed class BlackboxRunProvenance
+{
+    [JsonPropertyName("run_origin")]
+    public string RunOrigin { get; set; } = BlackboxRunOrigins.Manual;
+
+    [JsonPropertyName("scenario_contract_id")]
+    public string ScenarioContractId { get; set; } = string.Empty;
+
+    [JsonPropertyName("runner_version")]
+    public string RunnerVersion { get; set; } = string.Empty;
+
+    [JsonPropertyName("target_alias")]
+    public string? TargetAlias { get; set; }
+
+    [JsonPropertyName("target_endpoint_fingerprint")]
+    public string? TargetEndpointFingerprint { get; set; }
+
+    [JsonPropertyName("device_fingerprint")]
+    public string? DeviceFingerprint { get; set; }
+
+    [JsonPropertyName("expected_revit_version")]
+    public string ExpectedRevitVersion { get; set; } = string.Empty;
+
+    [JsonPropertyName("expected_executor_version")]
+    public string ExpectedExecutorVersion { get; set; } = string.Empty;
+
+    [JsonPropertyName("schedule_id")]
+    public string? ScheduleId { get; set; }
+
+    [JsonPropertyName("authorization_reference_fingerprint")]
+    public string? AuthorizationReferenceFingerprint { get; set; }
+
+    [JsonPropertyName("authorized_from_utc")]
+    public DateTimeOffset? AuthorizedFromUtc { get; set; }
+
+    [JsonPropertyName("authorized_until_utc")]
+    public DateTimeOffset? AuthorizedUntilUtc { get; set; }
+}
+
 public sealed class BlackboxRunResult
 {
     [JsonPropertyName("run_id")]
@@ -171,6 +232,12 @@ public sealed class BlackboxRunResult
 
     [JsonPropertyName("evidence")]
     public BlackboxEvidenceSummary Evidence { get; set; } = new();
+
+    [JsonPropertyName("provenance")]
+    public BlackboxRunProvenance? Provenance { get; set; }
+
+    [JsonPropertyName("evidence_integrity")]
+    public string? EvidenceIntegrity { get; set; }
 
     [JsonPropertyName("observed_code")]
     public string? ObservedCode { get; set; }

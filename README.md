@@ -35,7 +35,7 @@ dotnet build .\CFDServiceBlackbox.sln -c Release --no-restore
 dotnet test .\CFDServiceBlackbox.sln -c Release --no-build --no-restore
 ```
 
-前端源码位于 `frontend/`，使用 React、TypeScript 和 Vite。生产构建输出 `frontend/dist/`，由 ASP.NET Core 项目复制到输出目录的 `wwwroot/`；`node_modules/`、`dist/`、`bin/`、`obj/` 均不得提交。
+前端源码位于 `frontend/`，使用 React、TypeScript 和 Vite。ProofBoard 按桌面网页端工作台组织，左侧栏通过 `#overview`、`#comparison`、`#acceptance`、`#schedules`、`#scenarios`、`#runs`、`#evidence` 切换模块；一次只显示一个模块，刷新和浏览器前进/后退会恢复当前模块。生产构建输出 `frontend/dist/`，由 ASP.NET Core 项目复制到输出目录的 `wwwroot/`；`node_modules/`、`dist/`、`bin/`、`obj/` 均不得提交。
 
 这些命令只做离线质量验证，不启动服务、不创建 run、不访问正式入口，也不构成现场 PASS。
 
@@ -50,7 +50,9 @@ Invoke-RestMethod http://127.0.0.1:43120/api/status
 Invoke-RestMethod http://127.0.0.1:43120/api/scenarios
 ```
 
-首页 `http://127.0.0.1:43120/` 默认只读取本机状态、固定场景、调度摘要和历史。回归对比区会从同一 `scenario_id` 的已提交终态历史中选择最新结果和一条旧基线，展示最近趋势、结论/耗时/证据变化，以及逐检查项的新增异常、恢复和结构差异；切换基线只改变页面比较，不写入证据。只有用户明确点击已登记场景后，才会向本机 `/api/runs` 提交固定 `scenario_id`；“顺序运行 17 项主线检查”提交的是服务器登记的固定 suite ID，不接受场景数组或目标参数。每张独立场景卡保留“查看最近结果”，不需要为了查看旧结果重新运行。`GET /api/schedules` 只读取调度状态；页面显式保存计划只更新未来配置，不会立即触发目标请求或创建 `run_id`。
+首页 `http://127.0.0.1:43120/` 默认只读取本机状态、固定场景、调度摘要、验收批次和历史。回归对比区会从同一 `scenario_id` 的已提交终态历史中选择最新结果和一条旧基线，展示最近 8 次趋势、结论/耗时、基线到本轮的证据完整性，以及步骤和断言级新增异常、恢复与结构差异；每个新 run 同时冻结非秘密 provenance，切换基线只改变页面比较，不写入证据。只有用户明确点击已登记场景后，才会向本机 `/api/runs` 提交固定 `scenario_id`；“顺序运行 17 项主线检查”提交的是服务器登记的固定 suite ID，不接受场景数组或目标参数。每张独立场景卡保留“查看最近结果”，不需要为了查看旧结果重新运行。`GET /api/schedules` 只读取调度状态；页面显式保存计划只更新未来配置，不会立即触发目标请求或创建 `run_id`。
+
+“验收批次”模块汇总 4 条自动化轨道和 5 条独立人工轨道。自动化关联要求同场景终态、已校验最终证据、批次授权时间窗和冻结环境一致；读取批次时会重新验证已关联证据。`READY_FOR_OWNER_REVIEW` 只表示材料齐备、等待所有者复核，不是整体 PASS，也不是正式服务器切流授权。
 
 ## 本机配置
 

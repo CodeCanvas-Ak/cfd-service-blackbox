@@ -81,6 +81,12 @@ public sealed class BlackboxScheduleTests
                 await scheduler.TickAsync();
                 Assert.Equal(1, runs.StartCount);
                 Assert.Equal(BlackboxScenarioIds.Foundation, runs.StartedScenarioIds.Single());
+                Assert.NotNull(runs.LastStartContext);
+                Assert.Equal(BlackboxRunOrigins.Scheduled, runs.LastStartContext.RunOrigin);
+                Assert.Equal(BlackboxScheduleConstants.ScheduleId, runs.LastStartContext.ScheduleId);
+                Assert.Equal(options.ScheduleAuthorizationReference, runs.LastStartContext.AuthorizationReference);
+                Assert.Equal(options.ScheduleAuthorizedFromUtc, runs.LastStartContext.AuthorizedFromUtc);
+                Assert.Equal(options.ScheduleAuthorizedUntilUtc, runs.LastStartContext.AuthorizedUntilUtc);
             });
     }
 
@@ -661,6 +667,7 @@ public sealed class BlackboxScheduleTests
         private readonly Dictionary<string, BlackboxRunResult> _runs = new(StringComparer.OrdinalIgnoreCase);
         private string? _externalActiveRun;
         public int StartCount { get; private set; }
+        public BlackboxRunStartContext? LastStartContext { get; private set; }
         public List<string> StartedScenarioIds { get; } = [];
         public IReadOnlyCollection<BlackboxScenarioDefinition> Scenarios { get; } =
         [
@@ -674,9 +681,16 @@ public sealed class BlackboxScheduleTests
         public Task InitializeAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 
         public Task<BlackboxStartRunResult> StartAsync(string? scenarioId, CancellationToken cancellationToken = default)
+            => StartAsync(scenarioId, BlackboxRunStartContext.Manual, cancellationToken);
+
+        public Task<BlackboxStartRunResult> StartAsync(
+            string? scenarioId,
+            BlackboxRunStartContext startContext,
+            CancellationToken cancellationToken = default)
         {
             if (ActiveRunId is not null)
                 return Task.FromResult(new BlackboxStartRunResult(false, null, "RUN_ALREADY_ACTIVE", "active"));
+            LastStartContext = startContext;
             StartCount++;
             StartedScenarioIds.Add(scenarioId!);
             var run = new BlackboxRunResult
