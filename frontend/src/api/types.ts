@@ -36,6 +36,8 @@ export interface BlackboxScenario {
   detail?: string;
   case_ids?: string[];
   risk?: string;
+  is_suite?: boolean;
+  included_scenario_ids?: string[];
   enabled?: boolean;
   blocked_reason?: string | null;
   [key: string]: unknown;
@@ -151,6 +153,8 @@ export interface BlackboxSchedule {
   schedule_id: string;
   plan_id: string;
   scenario_ids: string[];
+  scenario_id?: string;
+  allowed_scenario_ids?: string[];
   enabled: boolean;
   state: string;
   timezone: string;
@@ -171,4 +175,11 @@ export interface BlackboxSchedule {
 
 export interface BlackboxSchedulesResult {
   schedules: BlackboxSchedule[];
+}
+
+export interface BlackboxScheduleUpdateRequest {
+  enabled: boolean;
+  scenario_id: string;
+  weekdays: number[];
+  time_local: string;
 }

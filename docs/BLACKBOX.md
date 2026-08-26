@@ -50,6 +50,8 @@
 
 任一必要门禁缺失时，整个对应场景为 `BLOCKED`，目标请求数必须为零。
 
+主线 suite 需要 Foundation、Executor 观察和固定只读 Command 三项门禁同时满足。它是一个固定登记场景，不是批量代理：外部仍只能提交单个 suite `scenario_id`，执行器在一个 `run_id` 内按 F2→E2→C2 严格串行执行 17 项。E2 紧邻 C2，既形成 Executor/Registry 轨道结果，也作为 Command 的即时前置；SSE 不进入 suite。
+
 ## 本机 API
 
 | 方法 | 路径 | 说明 |
@@ -58,12 +60,15 @@
 | GET | `/api/status` | 本机监听、配置门禁和活动运行摘要 |
 | GET | `/api/scenarios` | 当前代码登记的固定场景和阻断原因 |
 | GET | `/api/schedules` | 读取固定计划、授权、下次 occurrence、最后触发和暂停摘要；不触发执行 |
+| PUT | `/api/schedules/weekday-foundation-v1` | 一次性保存 `enabled`、单个允许的 `scenario_id`、`weekdays` 和 `time_local`；不立即执行 |
 | POST | `/api/runs` | 请求体只接受一个登记的 `scenario_id` |
 | GET | `/api/runs/{run_id}` | 读取脱敏运行和步骤摘要 |
 | GET | `/api/runs` | 读取已提交历史；旧 v1 记录保持原 ID |
 | POST | `/api/runs/{run_id}/cancel` | 请求取消当前运行 |
 
 `202 Accepted` 只代表本机已接受并异步启动该 run，不代表目标已响应或存在等待队列。只有运行进入明确终态并形成完整 `final.commit`，才能复核该 Runner 场景。
+
+ProofBoard 的回归趋势和基线对比是 `/api/runs` 已提交历史的派生视图：只比较相同 `scenario_id` 的终态记录，不纳入活动运行或被证据仓库隔离的记录，也不改写原始证据。趋势、耗时差和“新增异常/恢复”只用于定位退化；历史基线即使为 `PASSED`，也不能证明正式服务器当前状态或替代新的唯一 `run_id`。
 
 ## 受控调度契约
 
@@ -75,9 +80,9 @@
 | `plan_id` | `weekday.foundation.v1` |
 | 场景 | `service.blackbox.foundation.v2` |
 | 时区 | `Asia/Shanghai` |
-| 工作日 | 周一至周五 |
-| 触发时间 | `10:00` |
-| 服务器窗口 | `09:00–18:00` |
+| 默认工作日 | 周一至周五；页面可选择星期一至星期日中的任意非空组合 |
+| 默认触发时间 | `10:00`；页面可调整为服务器窗口内的任意 `HH:mm` |
+| 可编辑时间窗口 | `09:00–18:00` |
 | 自动重试 | `0` |
 | 非 PASS 策略 | 暂停并等待人工复核 |
 
@@ -87,11 +92,21 @@
 
 调度触发状态与黑盒运行终态是两个契约。触发摘要可表达 `STARTED`、`SKIPPED_ACTIVE_RUN`、授权窗口外跳过或 `MISSED_DOWNTIME`；复核状态由独立的 `SUSPENDED` 和暂停原因表达，不得把这些值映射成某个场景的 `BLOCKED`。只有 `STARTED` 才关联新 `run_id`；关联运行不是 `PASSED`、`final.commit` 不完整或证据校验异常时，计划必须暂停，不能重新发送请求。
 
-调度状态和追加台账位于 `runtime_root/schedules/`，与 `runtime_root/runs/<run_id>/` 分开。公开摘要不包含完整设备身份、Token、响应正文或授权材料正文。`GET /api/schedules` 是只读接口；当前不提供任意 Cron、URL、endpoint、Header、正文、Command ID、计划编辑、立即运行或外部通知接口。
+调度配置、状态和追加台账位于 `runtime_root/schedules/`，与 `runtime_root/runs/<run_id>/` 分开。公开摘要不包含完整设备身份、Token、响应正文或授权材料正文。页面和 `PUT /api/schedules/weekday-foundation-v1` 只允许一次性保存 `enabled`、单个 `scenario_id`、`weekdays`、`time_local`；未知字段和不在服务器 `allowed_scenario_ids` 中的场景一律拒绝。保存不会调用调度 tick、创建 `run_id`、claim occurrence、追加运行台账或补跑当前已经到时的 occurrence。当前长期授权只覆盖 Foundation；其他轨道必须先建立各自的调度授权契约。接口仍不提供任意 Cron、URL、endpoint、Header、正文、Command ID、场景数组、立即运行或外部通知。
 
 被调度的 Foundation v2 即使为 `PASSED`，仍只证明该固定场景的局部自动化结论，不是系统或正式切流 PASS。
 
 ## 当前登记场景
+
+### `service.blackbox.acceptance-suite.v1`
+
+ProofBoard 的一键主线入口。固定执行顺序如下：
+
+1. F2-01～F2-12：Foundation v2；
+2. E2-01～E2-02：Executor/Registry v2，同时作为随后 Command 的即时前置；
+3. C2-01～C2-03：固定只读 Command v2。
+
+整个 suite 只创建一个 `run_id` 和一份最终提交证据，自动重试为 0。任一 `INCONCLUSIVE` 或 Runner `ERROR` 会阻止后续请求；C2 之前任一前置不是 `PASSED` 时，C2 保持 `BLOCKED`。suite `PASSED` 仍只是这 17 项自动化的局部结论，不替代客户端、协议、Revit Oracle 或正式切流授权。
 
 ### `service.blackbox.foundation.v2`
 

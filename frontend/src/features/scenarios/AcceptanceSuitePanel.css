@@ -1,0 +1,125 @@
+.acceptance-suite-panel {
+  display: grid;
+  gap: 16px;
+  margin-bottom: 16px;
+  padding: 18px;
+  border: 1px solid #c8d9e4;
+  border-radius: 9px;
+  background: #f8fbfd;
+  box-shadow: var(--shadow);
+}
+
+.suite-header,
+.suite-footer,
+.suite-track-item,
+.suite-actions {
+  display: flex;
+  align-items: center;
+}
+
+.suite-header,
+.suite-footer {
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.suite-header h3 {
+  margin: 4px 0 0;
+  color: var(--ink);
+  font-size: 17px;
+}
+
+.suite-header p {
+  max-width: 72ch;
+  margin: 7px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.suite-scope-count {
+  flex: none;
+  padding: 5px 8px;
+  border-radius: 999px;
+  color: #315f7d;
+  background: #e5f0f6;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.suite-track-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.suite-track-item {
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  padding: 11px 12px;
+  border: 1px solid #dce6ec;
+  border-radius: 7px;
+  background: #fff;
+}
+
+.suite-track-item > div {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.suite-track-item > div strong {
+  color: var(--ink);
+  font-size: 11px;
+}
+
+.suite-track-item > div span,
+.suite-track-state {
+  color: var(--subtle);
+  font-size: 9px;
+}
+
+.suite-track-state {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.suite-track-count {
+  min-width: 36px;
+  color: #315f7d;
+  font-size: 13px;
+  text-align: right;
+}
+
+.suite-policy {
+  display: grid;
+  gap: 4px;
+  color: var(--subtle);
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.suite-policy strong {
+  color: var(--ink);
+  font-size: 11px;
+}
+
+.suite-blocked-reason {
+  color: #8a641e;
+}
+
+.suite-actions {
+  flex: none;
+  gap: 8px;
+}
+
+.suite-run-button {
+  min-width: 172px;
+}
+
+@media (max-width: 900px) {
+  .suite-track-list { grid-template-columns: 1fr; }
+  .suite-footer { align-items: flex-start; flex-direction: column; }
+  .suite-actions { width: 100%; justify-content: flex-end; }
+}

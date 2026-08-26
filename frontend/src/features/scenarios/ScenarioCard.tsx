@@ -1,6 +1,7 @@
 import type { BlackboxRun, BlackboxScenario } from "../../api/types";
 import { formatDateTime, getBlockedReasonLabel, getStateLabel, isTerminalState } from "../../constants/states";
 import { getRiskLabel, getStepTitle } from "../../constants/testContract";
+import "./ScenarioCard.css";
 
 interface ScenarioCardProps {
   scenario: BlackboxScenario;
@@ -8,15 +9,18 @@ interface ScenarioCardProps {
   latest?: BlackboxRun;
   onRun: (id: string) => void;
   pendingScenarioId?: string | null;
+  activeScenarioId?: string | null;
   onViewActive?: () => void;
+  onViewLatest?: (runId: string) => void;
 }
 
-export function ScenarioCard({ scenario, activeRunId, latest, onRun, pendingScenarioId, onViewActive }: ScenarioCardProps) {
+export function ScenarioCard({ scenario, activeRunId, latest, onRun, pendingScenarioId, activeScenarioId, onViewActive, onViewLatest }: ScenarioCardProps) {
   const enabled = scenario.enabled === true;
   const pending = pendingScenarioId === scenario.id;
-  const active = Boolean(activeRunId && (!latest || !isTerminalState(latest.state)));
-  const disabled = !enabled || Boolean(activeRunId) || pending;
-  const label = pending ? "正在创建运行…" : activeRunId ? "等待当前运行完成" : enabled ? "运行此场景" : "当前不可运行";
+  const creatingRun = Boolean(pendingScenarioId);
+  const active = Boolean(activeRunId && activeScenarioId === scenario.id);
+  const disabled = !enabled || Boolean(activeRunId) || creatingRun;
+  const label = pending ? "正在创建运行…" : creatingRun ? "等待运行创建" : activeRunId ? "等待当前运行完成" : enabled ? "运行此场景" : "当前不可运行";
 
   return <article className="scenario-card">
     <div className="scenario-top"><div><h3>{scenario.title || scenario.id}</h3><p className="scenario-id monospace">{scenario.id}</p></div><span className="risk-tag">{getRiskLabel(scenario.risk)}</span></div>
@@ -24,7 +28,11 @@ export function ScenarioCard({ scenario, activeRunId, latest, onRun, pendingScen
     {scenario.detail ? <p className="scenario-detail">{scenario.detail}</p> : null}
     <div className="case-list">{(scenario.case_ids || []).map((id) => <span className="case-id" key={id}>{id} · {getStepTitle(id)}</span>)}</div>
     <p className="scenario-latest-meta">{latest ? `最近运行：${getStateLabel(latest.state)} · ${formatDateTime(latest.started_at_utc)}` : "尚未有运行记录"}</p>
-    <div className="scenario-action-row">{active ? <button type="button" className="button-quiet" onClick={onViewActive}>查看当前检查</button> : <button type="button" className="scenario-run-button" disabled={disabled} aria-busy={pending} aria-describedby={!enabled ? `${scenario.id}-reason` : undefined} onClick={() => onRun(scenario.id)}>{label}</button>}</div>
+    <div className="scenario-action-row">
+      {active ? <button type="button" className="button-quiet" onClick={onViewActive}>查看当前检查</button> : null}
+      {latest && isTerminalState(latest.state) && onViewLatest ? <button type="button" className="button-quiet" onClick={() => onViewLatest(latest.run_id)}>查看最近结果</button> : null}
+      <button type="button" className="scenario-run-button" disabled={disabled} aria-busy={pending} aria-describedby={!enabled ? `${scenario.id}-reason` : undefined} onClick={() => onRun(scenario.id)}>{label}</button>
+    </div>
     {!enabled && <p id={`${scenario.id}-reason`} className="scenario-reason">{getBlockedReasonLabel(scenario.blocked_reason)}</p>}
   </article>;
 }

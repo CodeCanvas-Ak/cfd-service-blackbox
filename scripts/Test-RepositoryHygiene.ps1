@@ -71,9 +71,11 @@ $catalog = Read-RequiredFile 'src/CFDServiceBlackbox/Execution/BlackboxCaseCatal
 if (([regex]::Matches($catalog, 'new\(\s*"F2-\d{2}"')).Count -ne 12) {
     Fail 'Foundation v2 scenario must contain exactly twelve registered cases'
 }
-if (([regex]::Matches($catalog, 'new BlackboxScenarioDefinition')).Count -ne 4) {
-    Fail 'scenario catalog must contain exactly four registered scenarios'
+if (([regex]::Matches($catalog, 'new BlackboxScenarioDefinition')).Count -ne 5) {
+    Fail 'scenario catalog must contain exactly five registered scenarios'
 }
+Assert-Contains $catalog 'AcceptanceSuiteCases \{ get; \} =\s*\[\.\. FoundationCases, \.\. CommandReadOnlyCases\]' 'acceptance suite must contain Foundation plus the Command track with one immediate E2 precheck'
+Assert-Contains $catalog 'IncludedScenarioIds =\s*\[\s*BlackboxScenarioIds\.Foundation,\s*BlackboxScenarioIds\.ExecutorReadOnly,\s*BlackboxScenarioIds\.CommandReadOnly\s*\]' 'acceptance suite must identify exactly the three mainline tracks'
 Assert-Contains $catalog '\{"software":"Revit"\}' 'Registry request must keep the fixed Revit request body'
 Assert-Contains $catalog '"endpoint":"command/list","params":\{"software":"Revit"\}' 'command/list must keep the fixed Revit request body'
 if ($catalog -match '请只回复|/api/conversations|AllowBrowserTests|blackbox/unknown|static/updates|api/update/check') {
@@ -84,7 +86,35 @@ Assert-Contains $models 'HistoricalFoundationV1 = "service\.blackbox\.foundation
 Assert-Contains $models 'service\.blackbox\.foundation\.v2' 'registered Foundation v2 scenario id is missing'
 Assert-Contains $models 'service\.blackbox\.executor-readonly\.v2' 'registered Executor read-only v2 scenario id is missing'
 Assert-Contains $models 'service\.blackbox\.command-readonly\.v2' 'registered Command read-only v2 scenario id is missing'
+Assert-Contains $models 'service\.blackbox\.acceptance-suite\.v1' 'registered acceptance suite scenario id is missing'
 Assert-Contains $models 'service\.blackbox\.sse-negative\.v1' 'registered SSE negative scenario id is missing'
+
+$scheduleModels = Read-RequiredFile 'src/CFDServiceBlackbox/Scheduling/BlackboxScheduleModels.cs'
+$scheduleService = Read-RequiredFile 'src/CFDServiceBlackbox/Scheduling/BlackboxScheduleService.cs'
+$program = Read-RequiredFile 'src/CFDServiceBlackbox/Program.cs'
+$scheduleApi = Read-RequiredFile 'frontend/src/api/blackboxApi.ts'
+Assert-Contains $options 'public bool SchedulerEnabled \{ get; set; \}(?!\s*=)' 'source default scheduler_enabled must remain false'
+Assert-Contains $scheduleModels 'public sealed class BlackboxScheduleUpdateRequest' 'controlled schedule update request is missing'
+$scheduleUpdateRequest = [regex]::Match(
+    $scheduleModels,
+    'public sealed class BlackboxScheduleUpdateRequest[\s\S]*?(?=public sealed record BlackboxScheduleUpdateResult)'
+).Value
+if ([string]::IsNullOrWhiteSpace($scheduleUpdateRequest)) {
+    Fail 'controlled schedule update request body could not be isolated'
+}
+foreach ($field in @('enabled', 'scenario_id', 'weekdays', 'time_local')) {
+    Assert-Contains $scheduleUpdateRequest ('\[JsonPropertyName\("' + [regex]::Escape($field) + '"\)\]') "schedule update field is missing: $field"
+}
+Assert-Contains $scheduleService 'return new\[\] \{ BlackboxScenarioIds\.Foundation \}' 'current long-lived schedule authorization must remain Foundation-only'
+Assert-Contains $scheduleService 'ConfiguredAtUtc = _clock\.GetUtcNow\(\)' 'schedule updates must prevent backfilling an already due occurrence'
+Assert-Contains $program 'MapPut\("/api/schedules/\{scheduleId\}"' 'controlled schedule update endpoint is missing'
+if ($program -match 'MapPost\("/api/schedules|MapPost\("/api/schedule') {
+    Fail 'schedule API must not expose an immediate-run POST endpoint'
+}
+Assert-Contains $scheduleApi 'method: "PUT"' 'frontend schedule writes must use the controlled PUT endpoint'
+if ($scheduleUpdateRequest -match 'JsonPropertyName\("(?:url|endpoint|headers?|body|command_id|prompt|cron|scenario_ids)"\)') {
+    Fail 'schedule update contract contains an arbitrary request or scenario-array field'
+}
 
 $markdownFiles = Get-ChildItem -LiteralPath $repoRoot -Recurse -File -Filter '*.md' |
     Where-Object { $_.FullName -notmatch '[\\/](bin|obj|runtime|node_modules|dist)[\\/]' }

@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using System.Text.Json;
 using CFDServiceBlackbox.Models;
 
 namespace CFDServiceBlackbox.Scheduling;
@@ -9,6 +10,30 @@ public static class BlackboxScheduleConstants
     public const string PlanId = "weekday.foundation.v1";
     public const string TimeZone = "Asia/Shanghai";
 }
+
+public sealed class BlackboxScheduleUpdateRequest
+{
+    [JsonPropertyName("enabled")]
+    public bool? Enabled { get; init; }
+
+    [JsonPropertyName("scenario_id")]
+    public string? ScenarioId { get; init; }
+
+    [JsonPropertyName("weekdays")]
+    public List<int>? Weekdays { get; init; }
+
+    [JsonPropertyName("time_local")]
+    public string? TimeLocal { get; init; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? AdditionalFields { get; init; }
+}
+
+public sealed record BlackboxScheduleUpdateResult(
+    bool Updated,
+    BlackboxScheduleSnapshot? Schedule,
+    string? ErrorCode = null,
+    string? ErrorMessage = null);
 
 public sealed record BlackboxSchedulePlan(
     string ScheduleId,
@@ -62,6 +87,12 @@ public sealed class BlackboxScheduleSnapshot
     [JsonPropertyName("scenario_ids")]
     public IReadOnlyList<string> ScenarioIds { get; init; } = [];
 
+    [JsonPropertyName("scenario_id")]
+    public string ScenarioId { get; init; } = string.Empty;
+
+    [JsonPropertyName("allowed_scenario_ids")]
+    public IReadOnlyList<string> AllowedScenarioIds { get; init; } = [];
+
     [JsonPropertyName("enabled")]
     public bool Enabled { get; init; }
 
@@ -113,6 +144,9 @@ public sealed class BlackboxScheduleSnapshot
 
 internal sealed class BlackboxSchedulePersistentState
 {
+    [JsonPropertyName("configuration")]
+    public BlackboxScheduleConfiguration? Configuration { get; set; }
+
     [JsonPropertyName("suspended_reason")]
     public string? SuspendedReason { get; set; }
 
@@ -124,6 +158,27 @@ internal sealed class BlackboxSchedulePersistentState
 
     [JsonPropertyName("last_trigger")]
     public BlackboxScheduleTrigger? LastTrigger { get; set; }
+}
+
+internal sealed class BlackboxScheduleConfiguration
+{
+    [JsonPropertyName("enabled")]
+    public bool Enabled { get; set; }
+
+    [JsonPropertyName("scenario_id")]
+    public string ScenarioId { get; set; } = BlackboxScenarioIds.Foundation;
+
+    [JsonPropertyName("weekdays")]
+    public List<int> Weekdays { get; set; } = [1, 2, 3, 4, 5];
+
+    [JsonPropertyName("time_local")]
+    public string TimeLocal { get; set; } = "10:00";
+
+    [JsonPropertyName("valid")]
+    public bool Valid { get; set; } = true;
+
+    [JsonPropertyName("configured_at_utc")]
+    public DateTimeOffset? ConfiguredAtUtc { get; set; }
 }
 
 internal sealed class BlackboxScheduleLedgerEntry

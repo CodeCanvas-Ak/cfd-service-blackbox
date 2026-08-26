@@ -30,6 +30,7 @@ public static class BlackboxScenarioIds
     public const string Foundation = "service.blackbox.foundation.v2";
     public const string ExecutorReadOnly = "service.blackbox.executor-readonly.v2";
     public const string CommandReadOnly = "service.blackbox.command-readonly.v2";
+    public const string AcceptanceSuite = "service.blackbox.acceptance-suite.v1";
     public const string SseNegative = "service.blackbox.sse-negative.v1";
     public const string ReadOnlyCommandId = "revit.Copilot.Context.GetCurrentDocumentInfoCommand";
 }
@@ -62,6 +63,12 @@ public sealed class BlackboxScenarioDefinition
 
     [JsonPropertyName("risk")]
     public string Risk { get; init; } = "P0_READ_ONLY";
+
+    [JsonPropertyName("is_suite")]
+    public bool IsSuite { get; init; }
+
+    [JsonPropertyName("included_scenario_ids")]
+    public IReadOnlyList<string> IncludedScenarioIds { get; init; } = [];
 }
 
 public sealed class BlackboxAssertionSummary

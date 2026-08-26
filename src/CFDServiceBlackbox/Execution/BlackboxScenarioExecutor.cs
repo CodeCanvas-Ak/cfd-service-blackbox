@@ -85,7 +85,10 @@ public sealed class BlackboxScenarioExecutor
                 await AddStepAsync(run, item, blocked, response: null, durationMs: 0, cancellationToken).ConfigureAwait(false);
                 continue;
             }
-            if (item.RequiresPreviousPassed && outcomes.Any(outcome => outcome.State != BlackboxRunState.PASSED))
+            var preconditionOutcomes = string.Equals(run.ScenarioId, BlackboxScenarioIds.AcceptanceSuite, StringComparison.OrdinalIgnoreCase)
+                ? outcomes.Skip(BlackboxCaseCatalog.FoundationCases.Count)
+                : outcomes;
+            if (item.RequiresPreviousPassed && preconditionOutcomes.Any(outcome => outcome.State != BlackboxRunState.PASSED))
             {
                 var blocked = new BlackboxValidationResult(
                     BlackboxRunState.BLOCKED,
@@ -117,6 +120,7 @@ public sealed class BlackboxScenarioExecutor
     private static IReadOnlyList<BlackboxCase>? ResolveCases(string scenarioId) =>
         scenarioId.ToLowerInvariant() switch
         {
+            var id when id == BlackboxScenarioIds.AcceptanceSuite => BlackboxCaseCatalog.AcceptanceSuiteCases,
             var id when id == BlackboxScenarioIds.Foundation => BlackboxCaseCatalog.FoundationCases,
             var id when id == BlackboxScenarioIds.ExecutorReadOnly => BlackboxCaseCatalog.ExecutorReadOnlyCases,
             var id when id == BlackboxScenarioIds.CommandReadOnly => BlackboxCaseCatalog.CommandReadOnlyCases,
@@ -200,23 +204,35 @@ public sealed class BlackboxScenarioExecutor
         IReadOnlyList<BlackboxValidationResult> outcomes,
         string scenarioId)
     {
-        var prefix = string.Equals(scenarioId, BlackboxScenarioIds.ExecutorReadOnly, StringComparison.OrdinalIgnoreCase)
-            ? "Executor"
+        var isSuite = string.Equals(scenarioId, BlackboxScenarioIds.AcceptanceSuite, StringComparison.OrdinalIgnoreCase);
+        var codePrefix = isSuite
+            ? "ACCEPTANCE_SUITE"
+            : string.Equals(scenarioId, BlackboxScenarioIds.ExecutorReadOnly, StringComparison.OrdinalIgnoreCase)
+                ? "EXECUTOR"
             : string.Equals(scenarioId, BlackboxScenarioIds.CommandReadOnly, StringComparison.OrdinalIgnoreCase)
-                ? "Command"
+                ? "COMMAND"
                 : string.Equals(scenarioId, BlackboxScenarioIds.SseNegative, StringComparison.OrdinalIgnoreCase)
                     ? "SSE"
-                    : "Foundation";
+                    : "FOUNDATION";
+        var label = isSuite ? "主线 suite" : codePrefix switch
+        {
+            "EXECUTOR" => "Executor",
+            "COMMAND" => "Command",
+            "SSE" => "SSE",
+            _ => "Foundation"
+        };
         if (outcomes.Any(item => item.State == BlackboxRunState.ERROR))
-            return (BlackboxRunState.ERROR, $"{prefix.ToUpperInvariant()}_RUNNER_ERROR", "黑盒执行器自身发生错误。");
+            return (BlackboxRunState.ERROR, $"{codePrefix}_RUNNER_ERROR", "黑盒执行器自身发生错误。");
         if (outcomes.Any(item => item.State == BlackboxRunState.INCONCLUSIVE))
-            return (BlackboxRunState.INCONCLUSIVE, $"{prefix.ToUpperInvariant()}_RESULT_INCONCLUSIVE", $"至少一个 {prefix} 用例未形成明确终态，未执行自动重试。");
+            return (BlackboxRunState.INCONCLUSIVE, $"{codePrefix}_RESULT_INCONCLUSIVE", $"至少一个 {label} 用例未形成明确终态，未执行自动重试。");
         if (outcomes.Any(item => item.State == BlackboxRunState.FAILED))
-            return (BlackboxRunState.FAILED, $"{prefix.ToUpperInvariant()}_CONTRACT_FAILED", $"至少一个 {prefix} 用例返回了不符合清单的结果。");
+            return (BlackboxRunState.FAILED, $"{codePrefix}_CONTRACT_FAILED", $"至少一个 {label} 用例返回了不符合清单的结果。");
         if (outcomes.Any(item => item.State == BlackboxRunState.BLOCKED))
-            return (BlackboxRunState.BLOCKED, $"{prefix.ToUpperInvariant()}_BLOCKED", $"至少一个 {prefix} 用例被安全门阻断。");
-        return string.Equals(scenarioId, BlackboxScenarioIds.ExecutorReadOnly, StringComparison.OrdinalIgnoreCase)
-            ? (BlackboxRunState.PASSED, "EXECUTOR_V2_ALL_PASSED", "E2-01～E2-02 全部满足正式 Executor 与 Registry 只读契约。")
+            return (BlackboxRunState.BLOCKED, $"{codePrefix}_BLOCKED", $"至少一个 {label} 用例被安全门阻断。");
+        return string.Equals(scenarioId, BlackboxScenarioIds.AcceptanceSuite, StringComparison.OrdinalIgnoreCase)
+            ? (BlackboxRunState.PASSED, "ACCEPTANCE_SUITE_ALL_PASSED", "F2、E2 与 C2 共 17 项主线自动化检查全部满足各自局部契约；本结论不替代完整切流验收。")
+            : string.Equals(scenarioId, BlackboxScenarioIds.ExecutorReadOnly, StringComparison.OrdinalIgnoreCase)
+                ? (BlackboxRunState.PASSED, "EXECUTOR_V2_ALL_PASSED", "E2-01～E2-02 全部满足正式 Executor 与 Registry 只读契约。")
             : string.Equals(scenarioId, BlackboxScenarioIds.CommandReadOnly, StringComparison.OrdinalIgnoreCase)
                 ? (BlackboxRunState.PASSED, "COMMAND_V2_ALL_PASSED", "Executor 前置、固定 Command 列表、schema 和只读执行均满足契约。")
                 : string.Equals(scenarioId, BlackboxScenarioIds.SseNegative, StringComparison.OrdinalIgnoreCase)

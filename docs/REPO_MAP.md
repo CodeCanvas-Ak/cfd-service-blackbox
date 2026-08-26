@@ -28,7 +28,7 @@ cfd-service-blackbox/
 │  │  ├─ BlackboxRunManager.cs       单活动 run、取消、最终提交
 │  │  └─ BlackboxResponseValidator.cs
 │  ├─ Scheduling/
-│  │  ├─ BlackboxScheduleModels.cs   固定计划、只读摘要和触发/台账模型
+│  │  ├─ BlackboxScheduleModels.cs   固定计划、受限配置、摘要和触发/台账模型
 │  │  ├─ BlackboxScheduleStore.cs    occurrence 去重、追加台账与原子状态
 │  │  └─ BlackboxScheduleService.cs  可控时钟、授权/窗口门禁和运行跟踪
 │  ├─ Models/BlackboxModels.cs       场景 ID、状态、运行与证据 DTO
@@ -88,6 +88,7 @@ BackgroundService
 
 | 场景 ID | Case | 作用 |
 | --- | --- | --- |
+| `service.blackbox.acceptance-suite.v1` | F2-01～F2-12、E2-01～E2-02、C2-01～C2-03 | 单 `run_id` 严格串行执行 17 项主线验收；SSE 独立 |
 | `service.blackbox.foundation.v2` | F2-01～F2-12 | 正式入口、Floating、2.0.3 下载、404/405、Agent state/ping/错误负例 |
 | `service.blackbox.executor-readonly.v2` | E2-01～E2-02 | Revit 2019 / Executor 2.0.3 状态和 `software=Revit` Registry |
 | `service.blackbox.command-readonly.v2` | E2-01/E2-02、C2-01～C2-03 | 前置、Command list/schema、固定只读执行 |
@@ -107,8 +108,8 @@ BackgroundService
 | `BlackboxTransport.cs` | 新目标 allowlist、Header、限时/限流、正文丢弃 | `TryBuildUri`、`SendAsync` |
 | `BlackboxRunManager.cs` | 单活动运行、取消、历史读取与最终提交 | `StartAsync`、`GetAsync` |
 | `BlackboxEvidenceStore.cs` | 追加事件、结果、SHA 绑定和提交后不可写 | `CommitAsync`、读取隔离 |
-| `Scheduling/` | 固定工作日计划、授权/时间门禁、单 active run 协调、持久化触发台账和暂停 | `/api/schedules`、`runtime_root/schedules/` |
-| `frontend/` | 动态读取场景、状态和历史；不构造目标请求 | `src/api/`、`src/features/` |
+| `Scheduling/` | 固定工作日计划、受限配置保存、授权/时间门禁、单 active run 协调、持久化触发台账和暂停 | `/api/schedules`、`runtime_root/schedules/` |
+| `frontend/` | 动态读取场景、状态和历史；展示并编辑受控计划，展示固定主线 suite、按轨道结果和每场景最近结果；不构造目标请求 | `src/api/`、`src/features/schedules/`、`src/features/scenarios/`、`src/features/runs/` |
 
 ## 6. 配置
 
@@ -141,14 +142,15 @@ BackgroundService
 | `GET /api/status` | 当前本机服务、门禁、版本和 active run 摘要；不访问目标 |
 | `GET /api/scenarios` | 动态读取当前目录和阻断原因 |
 | `GET /api/schedules` | 只读固定计划、授权有效期、下次 occurrence、最后 trigger 和暂停原因；不访问目标 |
+| `PUT /api/schedules/weekday-foundation-v1` | 只保存启停、一个允许场景、星期和北京时间；不立即执行或补跑 |
 | `POST /api/runs` | 仅登记 `scenario_id`；单活动运行 |
 | `GET /api/runs` | 读取已提交历史并隔离坏证据 |
 | `GET /api/runs/{run_id}` | 读取单次脱敏证据 |
 | `POST /api/runs/{run_id}/cancel` | 请求取消当前 run |
 
-ProofBoard 使用同源相对路径和动态场景，不需要为新场景硬编码任意目标参数。
+ProofBoard 使用同源相对路径和动态场景，不需要为新场景硬编码任意目标参数。`RunComparisonPanel` 在前端对同一 `scenario_id` 的已提交终态历史做派生比较，默认以最新一轮对比上一次，也可切换更早基线；选择只影响当前视图，不写回运行或证据。
 
-调度状态保存在 `runtime_root/schedules/state.json`，追加 occurrence 台账保存在 `runtime_root/schedules/ledger.jsonl`；它们不代替 `runs/<run_id>/` 下的最终证据。当前 API 不接受任意 Cron、URL、Header、正文、Command ID 或计划修改。
+调度配置和状态保存在 `runtime_root/schedules/state.json`，追加 occurrence 台账保存在 `runtime_root/schedules/ledger.jsonl`；它们不代替 `runs/<run_id>/` 下的最终证据。配置写入口拒绝任意 Cron、URL、Header、正文、Command ID、场景数组和未知字段，当前只允许 Foundation，保存不等于立即运行。
 
 ## 8. 构建和测试
 
@@ -185,7 +187,7 @@ git diff --check
 
 当前 HTTP Runner 不提供：
 
-- 通用 Cron、任意请求计划、调度编辑/立即执行或外部通知；
+- 通用 Cron、任意请求计划、超出固定字段/allowlist 的调度编辑、立即执行或外部通知；
 - WebSocket 客户端或认证模拟；
 - Windows 安装器执行、卸载或回滚检查；
 - 真实 Revit/Floating UI 自动化；

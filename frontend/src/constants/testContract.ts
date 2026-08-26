@@ -84,6 +84,7 @@ const assertionLabels: Record<string, string> = {
 };
 
 const riskLabels: Record<string, string> = {
+  ACCEPTANCE_SUITE_FIXED_READ_ONLY: "固定主线批次",
   FOUNDATION_V2_READ_ONLY: "安全 HTTP",
   EXECUTOR_V2_READ_ONLY: "只读观察",
   COMMAND_V2_FIXED_READ_ONLY: "固定只读 Command",

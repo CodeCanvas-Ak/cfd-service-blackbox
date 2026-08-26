@@ -35,6 +35,7 @@ public sealed class BlackboxOptions
     public DateTimeOffset? ScheduleAuthorizedFromUtc { get; set; }
     public DateTimeOffset? ScheduleAuthorizedUntilUtc { get; set; }
     public bool IsScheduleConfigurationValid { get; private set; } = true;
+    public bool IsScheduleWindowConfigurationValid { get; private set; } = true;
 
     public bool IsApprovedTarget =>
         TryParseApprovedTarget(TargetServiceBaseUrl, out _);
@@ -135,11 +136,12 @@ public sealed class BlackboxOptions
         var start = TimeOnly.ParseExact(ScheduleWindowStartLocal, "HH:mm", CultureInfo.InvariantCulture);
         var trigger = TimeOnly.ParseExact(ScheduleTimeLocal, "HH:mm", CultureInfo.InvariantCulture);
         var end = TimeOnly.ParseExact(ScheduleWindowEndLocal, "HH:mm", CultureInfo.InvariantCulture);
+        IsScheduleWindowConfigurationValid &= windowStartValid &&
+                                              windowEndValid &&
+                                              start < end;
         IsScheduleConfigurationValid &= scheduleTimeValid &&
-                                        windowStartValid &&
-                                        windowEndValid &&
                                         weekdaysValid &&
-                                        start < end &&
+                                        IsScheduleWindowConfigurationValid &&
                                         trigger >= start &&
                                         trigger <= end;
         ScheduleAuthorizationReference = IsValidAuthorizationReference(ScheduleAuthorizationReference)

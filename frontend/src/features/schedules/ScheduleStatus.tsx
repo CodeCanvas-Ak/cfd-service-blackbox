@@ -1,5 +1,6 @@
+import { useState } from "react";
 import { AlertTriangle, CalendarClock, CheckCircle2, CirclePause, CircleSlash2, Clock3, History, KeyRound } from "lucide-react";
-import type { BlackboxSchedule, BlackboxScheduleTrigger } from "../../api/types";
+import type { BlackboxScenario, BlackboxSchedule, BlackboxScheduleTrigger, BlackboxScheduleUpdateRequest } from "../../api/types";
 import { EmptyState } from "../../components/EmptyState";
 import { ErrorState } from "../../components/ErrorState";
 import { LoadingState } from "../../components/LoadingState";
@@ -7,9 +8,12 @@ import "./ScheduleStatus.css";
 
 interface ScheduleStatusProps {
   schedules?: BlackboxSchedule[];
+  scenarios?: BlackboxScenario[];
   loading: boolean;
   error?: unknown;
   onRetry: () => void;
+  savingScheduleId?: string | null;
+  onSave: (scheduleId: string, request: BlackboxScheduleUpdateRequest) => Promise<BlackboxSchedule>;
 }
 
 type ScheduleSurfaceState = "disabled" | "authorization" | "blocked" | "ready" | "running" | "skipped" | "suspended";
@@ -92,11 +96,107 @@ function getTriggerStatus(trigger: BlackboxScheduleTrigger) {
   return triggerStatusLabels[status] || trigger.status || "状态未记录";
 }
 
-function ScheduleCard({ schedule }: { schedule: BlackboxSchedule }) {
+interface ScheduleDraft {
+  enabled: boolean;
+  scenarioId: string;
+  weekdays: number[];
+  timeLocal: string;
+}
+
+function createDraft(schedule: BlackboxSchedule): ScheduleDraft {
+  const currentScenarioId = schedule.scenario_id || (schedule.scenario_ids.length === 1 ? schedule.scenario_ids[0] : "");
+  return {
+    enabled: schedule.enabled,
+    scenarioId: schedule.allowed_scenario_ids?.includes(currentScenarioId) ? currentScenarioId : "",
+    weekdays: [...new Set(schedule.weekdays)].sort((left, right) => left - right),
+    timeLocal: schedule.time_local,
+  };
+}
+
+function validateDraft(draft: ScheduleDraft): string | null {
+  if (!draft.scenarioId) return "请选择一个服务端允许的固定场景。";
+  if (!draft.weekdays.length) return "请至少选择一个星期。";
+  if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(draft.timeLocal)) return "请输入有效的北京时间（HH:mm）。";
+  return null;
+}
+
+function ScheduleEditor({ schedule, scenarioTitles, saving, onCancel, onSave }: {
+  schedule: BlackboxSchedule;
+  scenarioTitles: ReadonlyMap<string, string>;
+  saving: boolean;
+  onCancel: () => void;
+  onSave: (request: BlackboxScheduleUpdateRequest) => Promise<void>;
+}) {
+  const [draft, setDraft] = useState(() => createDraft(schedule));
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const allowedScenarioIds = schedule.allowed_scenario_ids ?? [];
+  const validationError = validateDraft(draft);
+  const toggleWeekday = (weekday: number) => setDraft((current) => ({
+    ...current,
+    weekdays: current.weekdays.includes(weekday)
+      ? current.weekdays.filter((item) => item !== weekday)
+      : [...current.weekdays, weekday].sort((left, right) => left - right),
+  }));
+  const save = async () => {
+    const error = validateDraft(draft);
+    if (error) {
+      setSaveError(error);
+      return;
+    }
+    setSaveError(null);
+    try {
+      await onSave({
+        enabled: draft.enabled,
+        scenario_id: draft.scenarioId,
+        weekdays: draft.weekdays,
+        time_local: draft.timeLocal,
+      });
+    } catch (reason) {
+      setSaveError(reason instanceof Error ? reason.message : "定时计划保存失败，请检查输入后重试。");
+    }
+  };
+
+  return <form className="schedule-editor" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+    <p className="schedule-editor-intro">本次修改会一次性保存场景、星期、北京时间和启停状态。工作窗口、零重试与授权门禁保持由服务端控制。</p>
+    <div className="schedule-editor-grid">
+      <label className="schedule-editor-field">
+        <span>固定场景</span>
+        <select value={draft.scenarioId} disabled={saving} onChange={(event) => setDraft((current) => ({ ...current, scenarioId: event.target.value }))}>
+          <option value="">请选择已允许场景</option>
+          {allowedScenarioIds.map((scenarioId) => <option key={scenarioId} value={scenarioId}>{scenarioTitles.get(scenarioId) || scenarioId} · {scenarioId}</option>)}
+        </select>
+      </label>
+      <label className="schedule-editor-field">
+        <span>触发时间 · 北京时间</span>
+        <input type="time" step="60" value={draft.timeLocal} disabled={saving} onChange={(event) => setDraft((current) => ({ ...current, timeLocal: event.target.value }))} />
+      </label>
+    </div>
+    <fieldset className="schedule-weekday-fieldset" disabled={saving}>
+      <legend>重复星期</legend>
+      <div className="schedule-weekday-options">
+        {Object.entries(weekdayLabels).map(([weekday, label]) => {
+          const value = Number(weekday);
+          return <label key={weekday}><input type="checkbox" checked={draft.weekdays.includes(value)} onChange={() => toggleWeekday(value)} /><span>{label}</span></label>;
+        })}
+      </div>
+    </fieldset>
+    <label className="schedule-enabled-control"><input type="checkbox" checked={draft.enabled} disabled={saving} onChange={(event) => setDraft((current) => ({ ...current, enabled: event.target.checked }))} /><span><strong>启用定时计划</strong><small>关闭后仅保存配置，不会自动创建运行。</small></span></label>
+    {saveError ? <p className="schedule-save-error" role="alert">{saveError}</p> : validationError ? <p className="schedule-validation-hint">{validationError}</p> : null}
+    <div className="schedule-editor-actions">
+      <button type="button" className="button-quiet" disabled={saving} onClick={onCancel}>取消</button>
+      <button type="submit" className="schedule-save-button" disabled={saving || Boolean(validationError)} aria-busy={saving}>{saving ? "正在保存…" : "保存计划"}</button>
+    </div>
+  </form>;
+}
+
+function ScheduleCard({ schedule, scenarioTitles, saving, onSave }: { schedule: BlackboxSchedule; scenarioTitles: ReadonlyMap<string, string>; saving: boolean; onSave: (request: BlackboxScheduleUpdateRequest) => Promise<BlackboxSchedule> }) {
+  const [editing, setEditing] = useState(false);
+  const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const surfaceState = getSurfaceState(schedule);
   const copy = getStateCopy(surfaceState);
   const nextOccurrence = schedule.next_scheduled_for_local || schedule.next_scheduled_for_utc;
   const lastTrigger = schedule.last_trigger;
+  const canEdit = Boolean(schedule.allowed_scenario_ids?.length);
 
   return <article className={`schedule-card schedule-${surfaceState}`}>
     <div className="schedule-card-head">
@@ -104,11 +204,11 @@ function ScheduleCard({ schedule }: { schedule: BlackboxSchedule }) {
         <span className="eyebrow">{schedule.schedule_id}</span>
         <h3>{schedule.plan_id}</h3>
       </div>
-      <span className={`schedule-state schedule-state-${surfaceState}`}>{copy.icon}{copy.label}</span>
+      <div className="schedule-card-actions"><span className={`schedule-state schedule-state-${surfaceState}`}>{copy.icon}{copy.label}</span>{!editing && canEdit ? <button type="button" className="button-quiet" onClick={() => { setSaveNotice(null); setEditing(true); }}>编辑计划</button> : null}</div>
     </div>
     <p className="schedule-state-detail">{copy.detail}</p>
     {schedule.suspended_reason ? <p className="schedule-reason"><strong>暂停原因</strong><span className="monospace">{schedule.suspended_reason}</span></p> : null}
-    <dl className="schedule-facts">
+    {editing ? <ScheduleEditor schedule={schedule} scenarioTitles={scenarioTitles} saving={saving} onCancel={() => setEditing(false)} onSave={async (request) => { await onSave(request); setEditing(false); setSaveNotice("计划已保存，未立即运行。"); }} /> : <><dl className="schedule-facts">
       <div><dt><Clock3 size={14} />工作窗口</dt><dd>{schedule.window_start_local}–{schedule.window_end_local} · 北京时间</dd></div>
       <div><dt><CalendarClock size={14} />固定触发</dt><dd>{schedule.time_local} · {formatWeekdays(schedule.weekdays)}</dd></div>
       <div><dt><CheckCircle2 size={14} />下次计划</dt><dd>{nextOccurrence ? formatBeijingDateTime(nextOccurrence) : "尚未安排"}</dd></div>
@@ -118,7 +218,9 @@ function ScheduleCard({ schedule }: { schedule: BlackboxSchedule }) {
       <span>固定场景 {schedule.scenario_ids.join("、") || "未登记"}</span>
       <span>自动重试 {schedule.retry_count} 次</span>
       <span>{schedule.stop_on_non_passed ? "任一非通过后暂停" : "按计划继续"}</span>
-    </div>
+    </div></>}
+    {saveNotice ? <p className="schedule-save-notice" role="status">{saveNotice}</p> : null}
+    {!editing && !canEdit ? <p className="schedule-edit-boundary">服务未提供本计划的可选场景清单，当前保持只读。</p> : null}
     <div className="schedule-last-trigger">
       <div className="schedule-last-trigger-title"><History size={14} /><strong>上次触发</strong></div>
       {lastTrigger ? <dl>
@@ -132,14 +234,15 @@ function ScheduleCard({ schedule }: { schedule: BlackboxSchedule }) {
   </article>;
 }
 
-export function ScheduleStatus({ schedules, loading, error, onRetry }: ScheduleStatusProps) {
+export function ScheduleStatus({ schedules, scenarios = [], loading, error, onRetry, savingScheduleId, onSave }: ScheduleStatusProps) {
+  const scenarioTitles = new Map(scenarios.map((scenario) => [scenario.id, scenario.title || scenario.short || scenario.id]));
   return <section id="schedules" className="schedule-section" aria-label="定时计划状态">
     <div className="section-heading section-heading-spaced">
       <div><span className="eyebrow">CONTROLLED SCHEDULE</span><h2>定时计划</h2></div>
-      <span className="timestamp">只读 · 固定计划</span>
+      <span className="timestamp">固定登记场景 · 显式保存</span>
     </div>
     {error && schedules ? <div className="query-stale-warning" role="status">调度状态刷新失败，仍显示上次读取结果。<button type="button" className="button-quiet" onClick={onRetry}>重新读取</button></div> : null}
-    {loading && !schedules ? <LoadingState message="正在读取定时计划…" /> : error && !schedules ? <ErrorState message="定时计划读取失败。" onRetry={onRetry} /> : schedules?.length ? <div className="schedule-list">{schedules.map((schedule) => <ScheduleCard key={schedule.schedule_id} schedule={schedule} />)}</div> : <EmptyState message="本机服务尚未返回固定定时计划。" />}
+    {loading && !schedules ? <LoadingState message="正在读取定时计划…" /> : error && !schedules ? <ErrorState message="定时计划读取失败。" onRetry={onRetry} /> : schedules?.length ? <div className="schedule-list">{schedules.map((schedule) => <ScheduleCard key={schedule.schedule_id} schedule={schedule} scenarioTitles={scenarioTitles} saving={savingScheduleId === schedule.schedule_id} onSave={(request) => onSave(schedule.schedule_id, request)} />)}</div> : <EmptyState message="本机服务尚未返回固定定时计划。" />}
     <p className="schedule-boundary-note">调度状态不属于黑盒运行状态；定时运行中的局部通过，不等于系统或完整切流通过。</p>
   </section>;
 }
