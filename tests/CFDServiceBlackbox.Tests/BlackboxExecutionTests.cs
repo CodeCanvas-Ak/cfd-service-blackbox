@@ -1,3 +1,5 @@
+using CFDServiceBlackbox.Scheduling;
+
 namespace CFDServiceBlackbox.Tests;
 
 public sealed class BlackboxExecutionTests
@@ -353,6 +355,74 @@ public sealed class BlackboxExecutionTests
             Assert.Equal(BlackboxRunState.PASSED, terminal.State);
             Assert.False(string.IsNullOrWhiteSpace(terminal.FinalCommitId));
             Assert.True(File.Exists(Path.Combine(store.RootDirectory, "runs", terminal.RunId, "final.commit")));
+        }
+        finally
+        {
+            TryDelete(testRoot);
+        }
+    }
+
+    [Fact]
+    public async Task Run_manager_freezes_sanitized_manual_provenance()
+    {
+        var testRoot = NewTempRoot();
+        try
+        {
+            var options = EnabledOptions();
+            var store = new BlackboxEvidenceStore(testRoot);
+            var executor = new BlackboxScenarioExecutor(options, store, new FakeBlackboxTransport(FoundationResponseFor));
+            await using var manager = new BlackboxRunManager(store, executor, options);
+
+            var started = await manager.StartAsync(BlackboxScenarioIds.Foundation);
+            var terminal = await TestWait.UntilTerminalAsync(manager, started.Run!.RunId);
+
+            Assert.NotNull(terminal.Provenance);
+            Assert.Equal("MANUAL", terminal.Provenance.RunOrigin);
+            Assert.Equal(BlackboxScenarioIds.Foundation, terminal.Provenance.ScenarioContractId);
+            Assert.Equal("approved-formal-server", terminal.Provenance.TargetAlias);
+            Assert.Equal("2019", terminal.Provenance.ExpectedRevitVersion);
+            Assert.Equal("2.0.3", terminal.Provenance.ExpectedExecutorVersion);
+            Assert.False(string.IsNullOrWhiteSpace(terminal.Provenance.RunnerVersion));
+            Assert.False(string.IsNullOrWhiteSpace(terminal.Provenance.DeviceFingerprint));
+            Assert.DoesNotContain(options.TestDeviceId!, terminal.Provenance.DeviceFingerprint!, StringComparison.OrdinalIgnoreCase);
+            Assert.Null(terminal.Provenance.AuthorizationReferenceFingerprint);
+        }
+        finally
+        {
+            TryDelete(testRoot);
+        }
+    }
+
+    [Fact]
+    public async Task Run_manager_persists_only_fingerprints_for_scheduled_identity_and_authorization()
+    {
+        var testRoot = NewTempRoot();
+        try
+        {
+            var options = EnabledOptions();
+            const string authorizationReference = "internal-approval-secret-42";
+            var store = new BlackboxEvidenceStore(testRoot);
+            var executor = new BlackboxScenarioExecutor(options, store, new FakeBlackboxTransport(FoundationResponseFor));
+            await using var manager = new BlackboxRunManager(store, executor, options);
+
+            var started = await manager.StartAsync(
+                BlackboxScenarioIds.Foundation,
+                new BlackboxRunStartContext(
+                    BlackboxRunOrigins.Scheduled,
+                    BlackboxScheduleConstants.ScheduleId,
+                    authorizationReference,
+                    DateTimeOffset.Parse("2026-08-26T00:00:00Z"),
+                    DateTimeOffset.Parse("2026-08-27T00:00:00Z")));
+            var terminal = await TestWait.UntilTerminalAsync(manager, started.Run!.RunId);
+
+            Assert.Equal(BlackboxRunOrigins.Scheduled, terminal.Provenance!.RunOrigin);
+            Assert.Equal(BlackboxScheduleConstants.ScheduleId, terminal.Provenance.ScheduleId);
+            Assert.StartsWith("sha256:", terminal.Provenance.AuthorizationReferenceFingerprint, StringComparison.Ordinal);
+            Assert.StartsWith("sha256:", terminal.Provenance.DeviceFingerprint, StringComparison.Ordinal);
+
+            var persisted = await File.ReadAllTextAsync(Path.Combine(store.RootDirectory, "runs", terminal.RunId, "result.json"));
+            Assert.DoesNotContain(authorizationReference, persisted, StringComparison.Ordinal);
+            Assert.DoesNotContain(options.TestDeviceId!, persisted, StringComparison.Ordinal);
         }
         finally
         {

@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 
@@ -10,6 +10,9 @@ const hookMocks = vi.hoisted(() => ({
   activeRun: vi.fn(),
   schedules: vi.fn(),
   updateSchedule: vi.fn(),
+  acceptanceBatches: vi.fn(),
+  createAcceptanceBatch: vi.fn(),
+  updateAcceptanceTrack: vi.fn(),
 }));
 
 vi.mock("./hooks/useBlackboxStatus", () => ({ useBlackboxStatus: hookMocks.status }));
@@ -17,16 +20,20 @@ vi.mock("./hooks/useScenarios", () => ({ useScenarios: hookMocks.scenarios }));
 vi.mock("./hooks/useRuns", () => ({ useRuns: hookMocks.runs, useCreateRun: hookMocks.createRun }));
 vi.mock("./hooks/useActiveRunPolling", () => ({ useActiveRunPolling: hookMocks.activeRun }));
 vi.mock("./features/schedules/useSchedules", () => ({ useSchedules: hookMocks.schedules, useUpdateSchedule: hookMocks.updateSchedule }));
+vi.mock("./features/acceptance/useAcceptanceBatches", () => ({ useAcceptanceBatches: hookMocks.acceptanceBatches, useCreateAcceptanceBatch: hookMocks.createAcceptanceBatch, useUpdateAcceptanceTrack: hookMocks.updateAcceptanceTrack }));
 
 const queryResult = (data: unknown) => ({
   data,
   error: null,
+  isError: false,
   isLoading: false,
   isFetching: false,
-  refetch: vi.fn().mockResolvedValue({ data }),
+  refetch: vi.fn().mockResolvedValue({ data, error: null, isError: false }),
 });
 
 beforeEach(() => {
+  window.history.replaceState(null, "", "/#overview");
+  vi.stubGlobal("scrollTo", vi.fn());
   vi.stubGlobal(
     "IntersectionObserver",
     class IntersectionObserver {
@@ -41,6 +48,9 @@ beforeEach(() => {
   hookMocks.activeRun.mockReturnValue(queryResult(undefined));
   hookMocks.schedules.mockReturnValue(queryResult({ schedules: [] }));
   hookMocks.updateSchedule.mockReturnValue({ isPending: false, variables: undefined, mutateAsync: vi.fn() });
+  hookMocks.acceptanceBatches.mockReturnValue(queryResult({ batches: [] }));
+  hookMocks.createAcceptanceBatch.mockReturnValue({ mutateAsync: vi.fn() });
+  hookMocks.updateAcceptanceTrack.mockReturnValue({ mutateAsync: vi.fn() });
 });
 
 afterEach(() => {
@@ -81,5 +91,36 @@ describe("ProofBoard enhancement regressions", () => {
     expect(screen.getByText("当前运行状态未知")).toBeInTheDocument();
     expect(screen.getByText(/无法读取 run_id run-active 的最新状态/)).toBeInTheDocument();
     expect(screen.queryByText("scenario-old · 通过")).not.toBeInTheDocument();
+  });
+
+  it("uses the sidebar as hash-backed module navigation", () => {
+    render(<App />);
+
+    expect(screen.getByRole("heading", { name: "质量总览" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "回归趋势与基线对比" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("link", { name: "回归对比" }));
+    expect(window.location.hash).toBe("#comparison");
+    expect(document.title).toBe("CFD ProofBoard · 回归对比");
+    expect(screen.getByRole("heading", { name: "回归趋势与基线对比" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "质量总览" })).not.toBeInTheDocument();
+
+    window.location.hash = "#unknown-module";
+    fireEvent(window, new HashChangeEvent("hashchange"));
+    expect(window.location.hash).toBe("#overview");
+    expect(screen.getByRole("heading", { name: "质量总览" })).toBeInTheDocument();
+  });
+
+  it("does not publish a successful refresh timestamp when one query reports an error", async () => {
+    hookMocks.acceptanceBatches.mockReturnValue({
+      ...queryResult({ batches: [] }),
+      refetch: vi.fn().mockResolvedValue({ data: undefined, error: new Error("offline"), isError: true }),
+    });
+    render(<App />);
+
+    fireEvent.click(screen.getByRole("button", { name: "刷新数据" }));
+
+    expect(await screen.findByText("最新数据读取失败，请稍后重试。")).toBeInTheDocument();
+    expect(screen.queryByText(/^更新时间 /)).not.toBeInTheDocument();
   });
 });

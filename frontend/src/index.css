@@ -459,3 +459,4 @@ button:disabled {
 .case-id {
   font-weight: 600;
 }
+.module-page[hidden]{display:none}.module-page>.run-comparison-section,.module-page>.schedule-section{margin-top:0}.module-page>#scenarios,.module-page>#runs,.module-page>.evidence-strip{margin-top:0}

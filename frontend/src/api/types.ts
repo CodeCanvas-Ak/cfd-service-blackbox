@@ -76,6 +76,22 @@ export interface BlackboxEvidenceSummary {
   [key: string]: unknown;
 }
 
+export interface BlackboxRunProvenance {
+  run_origin?: string;
+  scenario_contract_id?: string;
+  runner_version?: string;
+  target_alias?: string | null;
+  target_endpoint_fingerprint?: string | null;
+  device_fingerprint?: string | null;
+  expected_revit_version?: string;
+  expected_executor_version?: string;
+  schedule_id?: string | null;
+  authorization_reference_fingerprint?: string | null;
+  authorized_from_utc?: string | null;
+  authorized_until_utc?: string | null;
+  [key: string]: unknown;
+}
+
 export interface BlackboxRun {
   run_id: string;
   scenario_id: string;
@@ -86,6 +102,8 @@ export interface BlackboxRun {
   target_accessed?: boolean;
   steps?: BlackboxRunStep[];
   evidence?: BlackboxEvidenceSummary;
+  provenance?: BlackboxRunProvenance | null;
+  evidence_integrity?: string | null;
   observed_code?: string | null;
   message?: string | null;
   error_code?: string | null;
@@ -183,3 +201,60 @@ export interface BlackboxScheduleUpdateRequest {
   weekdays: number[];
   time_local: string;
 }
+
+export type AcceptanceBatchStatus = "INCOMPLETE" | "BLOCKED" | "READY_FOR_OWNER_REVIEW";
+export type AcceptanceManualStatus = "PASSED" | "FAILED" | "BLOCKED" | "INCONCLUSIVE";
+
+export interface AcceptanceTrack {
+  track_id: string;
+  kind: "AUTOMATED" | "MANUAL" | string;
+  scenario_id?: string | null;
+  status: string;
+  run_id?: string | null;
+  reviewer_alias?: string | null;
+  evidence_reference?: string | null;
+  observed_at_utc?: string | null;
+  updated_at_utc?: string | null;
+}
+
+export interface AcceptanceBatch {
+  batch_id: string;
+  label: string;
+  device_alias: string;
+  test_model_alias: string;
+  authorization_reference_fingerprint: string;
+  authorized_from_utc: string;
+  authorized_until_utc: string;
+  created_at_utc: string;
+  updated_at_utc: string;
+  automated_environment?: {
+    target_endpoint_fingerprint: string;
+    device_fingerprint: string;
+    expected_revit_version: string;
+    expected_executor_version: string;
+  } | null;
+  status: AcceptanceBatchStatus | string;
+  tracks: AcceptanceTrack[];
+}
+
+export interface AcceptanceBatchesResult {
+  batches: AcceptanceBatch[];
+}
+
+export interface AcceptanceBatchCreateRequest {
+  label: string;
+  device_alias: string;
+  test_model_alias: string;
+  authorization_reference: string;
+  authorized_from_utc: string;
+  authorized_until_utc: string;
+}
+
+export type AcceptanceTrackUpdateRequest =
+  | { run_id: string }
+  | {
+      status: AcceptanceManualStatus;
+      reviewer_alias: string;
+      evidence_reference: string;
+      observed_at_utc: string;
+    };

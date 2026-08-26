@@ -31,6 +31,7 @@ public sealed class BlackboxEvidenceAndRedactionTests
             Assert.NotNull(read);
             Assert.Equal(BlackboxRunState.PASSED, read!.State);
             Assert.False(string.IsNullOrWhiteSpace(read.FinalCommitId));
+            Assert.Equal(BlackboxEvidenceIntegrityStates.Verified, read.EvidenceIntegrity);
 
             var resultPath = Path.Combine(store.RootDirectory, "runs", run.RunId, "result.json");
             var eventsPath = Path.Combine(store.RootDirectory, "runs", run.RunId, "events.jsonl");
@@ -53,6 +54,7 @@ public sealed class BlackboxEvidenceAndRedactionTests
             var tampered = await store.ReadRunAsync(run.RunId);
             Assert.Equal(BlackboxRunState.ERROR, tampered!.State);
             Assert.Equal("FINAL_EVIDENCE_NOT_COMMITTED", tampered.ObservedCode);
+            Assert.Equal(BlackboxEvidenceIntegrityStates.Failed, tampered.EvidenceIntegrity);
         }
         finally
         {
@@ -72,6 +74,53 @@ public sealed class BlackboxEvidenceAndRedactionTests
         Assert.DoesNotContain("abc123", message, StringComparison.Ordinal);
         Assert.DoesNotContain("xyz", message, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public async Task Read_run_rejects_result_identity_from_another_committed_directory()
+    {
+        var root = NewTempRoot();
+        try
+        {
+            var store = new BlackboxEvidenceStore(root);
+            await store.InitializeAsync();
+            var first = NewTerminalRun();
+            var second = NewTerminalRun();
+            await store.CreateRunAsync(first);
+            await store.CreateRunAsync(second);
+            Assert.True((await store.CommitFinalAsync(
+                first,
+                new BlackboxRunEvent(DateTimeOffset.UtcNow, "run.completed", State: first.State))).Committed);
+            Assert.True((await store.CommitFinalAsync(
+                second,
+                new BlackboxRunEvent(DateTimeOffset.UtcNow, "run.completed", State: second.State))).Committed);
+
+            var firstResultPath = Path.Combine(store.RootDirectory, "runs", first.RunId, "result.json");
+            var secondResultPath = Path.Combine(store.RootDirectory, "runs", second.RunId, "result.json");
+            File.Copy(secondResultPath, firstResultPath, overwrite: true);
+
+            var read = await store.ReadRunAsync(first.RunId);
+
+            Assert.NotNull(read);
+            Assert.Equal(first.RunId, read!.RunId);
+            Assert.Equal(BlackboxRunState.ERROR, read.State);
+            Assert.Equal(BlackboxEvidenceIntegrityStates.Failed, read.EvidenceIntegrity);
+        }
+        finally
+        {
+            TryDelete(root);
+        }
+    }
+
+    private static BlackboxRunResult NewTerminalRun() => new()
+    {
+        RunId = Guid.NewGuid().ToString("D"),
+        ScenarioId = BlackboxScenarioIds.Foundation,
+        State = BlackboxRunState.PASSED,
+        StartedAtUtc = DateTimeOffset.UtcNow.AddSeconds(-1),
+        EndedAtUtc = DateTimeOffset.UtcNow,
+        ObservedCode = "FOUNDATION_ALL_PASSED",
+        Message = "pass"
+    };
 
     private static string NewTempRoot() =>
         Path.Combine(Path.GetTempPath(), "cfd-proof-runner-blackbox-evidence-tests", Guid.NewGuid().ToString("N"));

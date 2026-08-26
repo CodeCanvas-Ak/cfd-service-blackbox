@@ -147,7 +147,15 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
                 return;
             }
 
-            var started = await _runs.StartAsync(configuration.ScenarioId, cancellationToken).ConfigureAwait(false);
+            var started = await _runs.StartAsync(
+                configuration.ScenarioId,
+                new BlackboxRunStartContext(
+                    BlackboxRunOrigins.Scheduled,
+                    BlackboxScheduleConstants.ScheduleId,
+                    _options.ScheduleAuthorizationReference,
+                    _options.ScheduleAuthorizedFromUtc,
+                    _options.ScheduleAuthorizedUntilUtc),
+                cancellationToken).ConfigureAwait(false);
             if (!started.Started)
             {
                 var status = string.Equals(started.ErrorCode, "RUN_ALREADY_ACTIVE", StringComparison.Ordinal)

@@ -1,5 +1,9 @@
 import { requestJson } from "./client";
 import type {
+  AcceptanceBatch,
+  AcceptanceBatchCreateRequest,
+  AcceptanceBatchesResult,
+  AcceptanceTrackUpdateRequest,
   BlackboxCancelResult,
   BlackboxHistoryResult,
   BlackboxRun,
@@ -15,6 +19,22 @@ export const blackboxApi = {
   getStatus: () => requestJson<BlackboxStatus>("/api/status"),
   getScenarios: () => requestJson<BlackboxScenario[]>("/api/scenarios"),
   getSchedules: () => requestJson<BlackboxSchedulesResult>("/api/schedules"),
+  getAcceptanceBatches: async (): Promise<AcceptanceBatchesResult> => {
+    const payload = await requestJson<unknown>("/api/acceptance-batches");
+    if (!isRecord(payload) || !Array.isArray(payload.batches) || !payload.batches.every(isAcceptanceBatch))
+      throw new Error("服务返回的验收批次列表不完整。");
+    return { batches: payload.batches };
+  },
+  createAcceptanceBatch: async (request: AcceptanceBatchCreateRequest): Promise<AcceptanceBatch> => {
+    const payload = await requestJson<unknown>("/api/acceptance-batches", { method: "POST", body: JSON.stringify(request) });
+    if (!isAcceptanceBatch(payload)) throw new Error("服务返回的验收批次摘要不完整。");
+    return payload;
+  },
+  updateAcceptanceTrack: async (batchId: string, trackId: string, request: AcceptanceTrackUpdateRequest): Promise<AcceptanceBatch> => {
+    const payload = await requestJson<unknown>(`/api/acceptance-batches/${encodeURIComponent(batchId)}/tracks/${encodeURIComponent(trackId)}`, { method: "PUT", body: JSON.stringify(request) });
+    if (!isAcceptanceBatch(payload)) throw new Error("服务返回的验收批次摘要不完整。");
+    return payload;
+  },
   updateSchedule: async (scheduleId: string, request: BlackboxScheduleUpdateRequest): Promise<BlackboxSchedule> => {
     const payload = await requestJson<unknown>(`/api/schedules/${encodeURIComponent(scheduleId)}`, {
       method: "PUT",
@@ -72,4 +92,31 @@ function isBlackboxSchedule(value: unknown): value is BlackboxSchedule {
     && typeof value.retry_count === "number"
     && typeof value.stop_on_non_passed === "boolean"
     && typeof value.authorization_configured === "boolean";
+}
+
+function isAcceptanceBatch(value: unknown): value is AcceptanceBatch {
+  const expectedTrackIds = ["foundation", "executor", "command", "sse", "client_revit", "command_oracle", "websocket_recovery", "multi_device", "exit_restart"];
+  if (!isRecord(value) || !Array.isArray(value.tracks)) return false;
+  const tracks: unknown[] = value.tracks;
+  return typeof value.batch_id === "string"
+    && typeof value.label === "string"
+    && typeof value.device_alias === "string"
+    && typeof value.test_model_alias === "string"
+    && typeof value.authorization_reference_fingerprint === "string"
+    && typeof value.authorized_from_utc === "string"
+    && typeof value.authorized_until_utc === "string"
+    && typeof value.created_at_utc === "string"
+    && typeof value.updated_at_utc === "string"
+    && ["INCOMPLETE", "BLOCKED", "READY_FOR_OWNER_REVIEW"].includes(String(value.status))
+    && tracks.length === expectedTrackIds.length
+    && tracks.every(isAcceptanceTrack)
+    && expectedTrackIds.every((id) => tracks.some((track) => isRecord(track) && track.track_id === id));
+}
+
+function isAcceptanceTrack(value: unknown) {
+  return isRecord(value)
+    && typeof value.track_id === "string"
+    && (value.kind === "AUTOMATED" || value.kind === "MANUAL")
+    && typeof value.status === "string"
+    && (value.kind !== "AUTOMATED" || typeof value.scenario_id === "string");
 }

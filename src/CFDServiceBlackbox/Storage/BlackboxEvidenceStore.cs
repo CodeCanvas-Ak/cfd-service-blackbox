@@ -150,6 +150,10 @@ public sealed class BlackboxEvidenceStore : IBlackboxEvidenceStore
             await using var stream = File.OpenRead(path);
             var result = await JsonSerializer.DeserializeAsync<BlackboxRunResult>(stream, JsonOptions, cancellationToken).ConfigureAwait(false);
             if (result is null) return null;
+            // The directory selected by the caller is the evidence identity. Never let a
+            // deserialized run_id redirect integrity verification to another run directory.
+            if (!string.Equals(result.RunId, runId, StringComparison.Ordinal))
+                return Uncommitted(runId);
             if (!result.State.IsTerminal()) return result;
             if (string.IsNullOrWhiteSpace(result.FinalCommitId) ||
                 !File.Exists(FinalCommitPath(runId)) ||
@@ -223,6 +227,7 @@ public sealed class BlackboxEvidenceStore : IBlackboxEvidenceStore
             if (!events.Contains("\"type\":\"run.completed\"", StringComparison.Ordinal) ||
                 !events.Contains($"\"final_commit_id\":\"{result.FinalCommitId}\"", StringComparison.Ordinal))
                 return Uncommitted(result.RunId);
+            result.EvidenceIntegrity = BlackboxEvidenceIntegrityStates.Verified;
             return result;
         }
         catch
@@ -298,6 +303,7 @@ public sealed class BlackboxEvidenceStore : IBlackboxEvidenceStore
         State = BlackboxRunState.ERROR,
         ObservedCode = "FINAL_EVIDENCE_NOT_COMMITTED",
         ErrorCode = "FINAL_EVIDENCE_NOT_COMMITTED",
+        EvidenceIntegrity = BlackboxEvidenceIntegrityStates.Failed,
         Message = "最终黑盒证据缺少匹配提交标记；本轮不能判定为通过。"
     };
 

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using CFDServiceBlackbox.Configuration;
 using CFDServiceBlackbox.Models;
 using CFDServiceBlackbox.Storage;
 
@@ -10,6 +11,10 @@ public interface IBlackboxRunManager
     string? ActiveRunId { get; }
     Task InitializeAsync(CancellationToken cancellationToken = default);
     Task<BlackboxStartRunResult> StartAsync(string? scenarioId, CancellationToken cancellationToken = default);
+    Task<BlackboxStartRunResult> StartAsync(
+        string? scenarioId,
+        BlackboxRunStartContext startContext,
+        CancellationToken cancellationToken = default);
     Task<BlackboxRunResult?> GetAsync(string runId, CancellationToken cancellationToken = default);
     Task<BlackboxHistoryResult> ListAsync(CancellationToken cancellationToken = default);
     Task<BlackboxCancelResult> CancelAsync(string runId, CancellationToken cancellationToken = default);
@@ -19,6 +24,7 @@ public sealed class BlackboxRunManager : IBlackboxRunManager, IAsyncDisposable
 {
     private readonly IBlackboxEvidenceStore _evidence;
     private readonly BlackboxScenarioExecutor _executor;
+    private readonly BlackboxOptions _options;
     private readonly IReadOnlyDictionary<string, BlackboxScenarioDefinition> _scenarios;
     private readonly ConcurrentDictionary<string, RunHandle> _runs = new(StringComparer.OrdinalIgnoreCase);
     private readonly SemaphoreSlim _startGate = new(1, 1);
@@ -27,10 +33,12 @@ public sealed class BlackboxRunManager : IBlackboxRunManager, IAsyncDisposable
 
     public BlackboxRunManager(
         IBlackboxEvidenceStore evidence,
-        BlackboxScenarioExecutor executor)
+        BlackboxScenarioExecutor executor,
+        BlackboxOptions? options = null)
     {
         _evidence = evidence;
         _executor = executor;
+        _options = options ?? new BlackboxOptions();
         _scenarios = BlackboxCaseCatalog.Scenarios.ToDictionary(item => item.Id, StringComparer.OrdinalIgnoreCase);
     }
 
@@ -43,7 +51,13 @@ public sealed class BlackboxRunManager : IBlackboxRunManager, IAsyncDisposable
             await _evidence.InitializeAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task<BlackboxStartRunResult> StartAsync(string? scenarioId, CancellationToken cancellationToken = default)
+    public Task<BlackboxStartRunResult> StartAsync(string? scenarioId, CancellationToken cancellationToken = default) =>
+        StartAsync(scenarioId, BlackboxRunStartContext.Manual, cancellationToken);
+
+    public async Task<BlackboxStartRunResult> StartAsync(
+        string? scenarioId,
+        BlackboxRunStartContext startContext,
+        CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(scenarioId) ||
             !_scenarios.ContainsKey(scenarioId.Trim()))
@@ -68,7 +82,8 @@ public sealed class BlackboxRunManager : IBlackboxRunManager, IAsyncDisposable
                 ScenarioId = scenarioId.Trim(),
                 State = BlackboxRunState.PENDING,
                 StartedAtUtc = now,
-                Message = "等待黑盒执行器启动"
+                Message = "等待黑盒执行器启动",
+                Provenance = BlackboxRunProvenanceFactory.Create(_options, scenarioId.Trim(), startContext)
             };
             var handle = new RunHandle(run);
             if (!_runs.TryAdd(run.RunId, handle))
@@ -253,6 +268,22 @@ public sealed class BlackboxRunManager : IBlackboxRunManager, IAsyncDisposable
                 EventsPath = source.Evidence.EventsPath,
                 FinalCommitPath = source.Evidence.FinalCommitPath
             },
+            Provenance = source.Provenance is null ? null : new BlackboxRunProvenance
+            {
+                RunOrigin = source.Provenance.RunOrigin,
+                ScenarioContractId = source.Provenance.ScenarioContractId,
+                RunnerVersion = source.Provenance.RunnerVersion,
+                TargetAlias = source.Provenance.TargetAlias,
+                TargetEndpointFingerprint = source.Provenance.TargetEndpointFingerprint,
+                DeviceFingerprint = source.Provenance.DeviceFingerprint,
+                ExpectedRevitVersion = source.Provenance.ExpectedRevitVersion,
+                ExpectedExecutorVersion = source.Provenance.ExpectedExecutorVersion,
+                ScheduleId = source.Provenance.ScheduleId,
+                AuthorizationReferenceFingerprint = source.Provenance.AuthorizationReferenceFingerprint,
+                AuthorizedFromUtc = source.Provenance.AuthorizedFromUtc,
+                AuthorizedUntilUtc = source.Provenance.AuthorizedUntilUtc
+            },
+            EvidenceIntegrity = source.EvidenceIntegrity,
             ObservedCode = source.ObservedCode,
             Message = source.Message,
             ErrorCode = source.ErrorCode,

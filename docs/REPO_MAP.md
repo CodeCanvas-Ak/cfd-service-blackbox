@@ -21,19 +21,21 @@ cfd-service-blackbox/
 ├─ frontend/                         React/TypeScript/Vite ProofBoard
 ├─ src/CFDServiceBlackbox/
 │  ├─ Program.cs                     本机 API、DI、静态文件与安全响应头
+│  ├─ Acceptance/                    固定九轨验收批次、重新校验与原子状态
 │  ├─ Configuration/BlackboxOptions.cs
 │  ├─ Execution/
 │  │  ├─ BlackboxCaseCatalog.cs      唯一固定目标请求目录
 │  │  ├─ BlackboxScenarioExecutor.cs 门禁、串行、前置阻断与聚合
 │  │  ├─ BlackboxRunManager.cs       单活动 run、取消、最终提交
+│  │  ├─ BlackboxRunProvenanceFactory.cs 非秘密运行来源与环境指纹
 │  │  └─ BlackboxResponseValidator.cs
 │  ├─ Scheduling/
 │  │  ├─ BlackboxScheduleModels.cs   固定计划、受限配置、摘要和触发/台账模型
 │  │  ├─ BlackboxScheduleStore.cs    occurrence 去重、追加台账与原子状态
 │  │  └─ BlackboxScheduleService.cs  可控时钟、授权/窗口门禁和运行跟踪
-│  ├─ Models/BlackboxModels.cs       场景 ID、状态、运行与证据 DTO
+│  ├─ Models/BlackboxModels.cs       场景 ID、状态、provenance、运行与证据 DTO
 │  ├─ Transport/BlackboxTransport.cs 固定 allowlist HTTP 传输
-│  ├─ Security/BlackboxRedactor.cs   路径和秘密脱敏
+│  ├─ Security/                      本机 Host/写来源防护、路径和秘密脱敏
 │  └─ Storage/                       证据存储和公开路径策略
 ├─ tests/CFDServiceBlackbox.Tests/   xUnit 离线测试
 ├─ tests/frontend/                   旧静态页面回归
@@ -147,8 +149,13 @@ BackgroundService
 | `GET /api/runs` | 读取已提交历史并隔离坏证据 |
 | `GET /api/runs/{run_id}` | 读取单次脱敏证据 |
 | `POST /api/runs/{run_id}/cancel` | 请求取消当前 run |
+| `POST / GET /api/acceptance-batches` | 创建或列出固定九轨验收批次 |
+| `GET /api/acceptance-batches/{batch_id}` | 读取批次并重新校验自动化证据 |
+| `PUT /api/acceptance-batches/{batch_id}/tracks/{track_id}` | 关联受控 run 或保存人工复核 |
 
-ProofBoard 使用同源相对路径和动态场景，不需要为新场景硬编码任意目标参数。`RunComparisonPanel` 在前端对同一 `scenario_id` 的已提交终态历史做派生比较，默认以最新一轮对比上一次，也可切换更早基线；选择只影响当前视图，不写回运行或证据。
+ProofBoard 使用同源相对路径和动态场景，不需要为新场景硬编码任意目标参数。桌面网页端左侧栏使用 hash 导航，一次只显示一个模块；刷新和浏览器历史会恢复模块。`RunComparisonPanel` 在前端对同一 `scenario_id` 的已提交终态历史做派生比较，默认以最新一轮对比上一次，也可切换更早基线；选择只影响当前视图，不写回运行或证据。运行模型同时携带非秘密 provenance 和后端校验的 `evidence_integrity`。
+
+验收批次将 4 条自动化轨道与 5 条人工轨道汇总为 `INCOMPLETE`、`BLOCKED` 或 `READY_FOR_OWNER_REVIEW`。自动证据必须满足场景、终态、完整性、授权窗口和冻结环境，并在读取时重新校验；最后一种状态不是 PASS 或切流授权。批次状态位于 `runtime_root/acceptance-batches/state.json`，不替代 run 原始证据。当前 `/api/runs` 仍逐条读取并校验证据；分页和可重建派生索引为后续容量优化。
 
 调度配置和状态保存在 `runtime_root/schedules/state.json`，追加 occurrence 台账保存在 `runtime_root/schedules/ledger.jsonl`；它们不代替 `runs/<run_id>/` 下的最终证据。配置写入口拒绝任意 Cron、URL、Header、正文、Command ID、场景数组和未知字段，当前只允许 Foundation，保存不等于立即运行。
 

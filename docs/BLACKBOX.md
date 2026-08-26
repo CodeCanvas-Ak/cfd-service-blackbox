@@ -65,10 +65,19 @@
 | GET | `/api/runs/{run_id}` | 读取脱敏运行和步骤摘要 |
 | GET | `/api/runs` | 读取已提交历史；旧 v1 记录保持原 ID |
 | POST | `/api/runs/{run_id}/cancel` | 请求取消当前运行 |
+| POST / GET | `/api/acceptance-batches` | 创建或列出受控验收批次；创建只保存授权引用指纹 |
+| GET | `/api/acceptance-batches/{batch_id}` | 读取批次并重新校验已关联自动化证据 |
+| PUT | `/api/acceptance-batches/{batch_id}/tracks/{track_id}` | 关联固定自动化轨道或保存受控人工复核 |
 
 `202 Accepted` 只代表本机已接受并异步启动该 run，不代表目标已响应或存在等待队列。只有运行进入明确终态并形成完整 `final.commit`，才能复核该 Runner 场景。
 
-ProofBoard 的回归趋势和基线对比是 `/api/runs` 已提交历史的派生视图：只比较相同 `scenario_id` 的终态记录，不纳入活动运行或被证据仓库隔离的记录，也不改写原始证据。趋势、耗时差和“新增异常/恢复”只用于定位退化；历史基线即使为 `PASSED`，也不能证明正式服务器当前状态或替代新的唯一 `run_id`。
+ProofBoard 的回归趋势和基线对比是 `/api/runs` 已提交历史的派生视图：只比较相同 `scenario_id` 的终态记录，不纳入活动运行或被证据仓库隔离的记录，也不改写原始证据。每个新 run 冻结来源、场景契约、Runner 版本、目标/设备脱敏指纹和 Revit/Executor 基线；后端以最终提交和两份 SHA 返回 `evidence_integrity`。趋势、耗时差、基线到本轮的证据完整性及步骤/断言级“新增异常/恢复”只用于定位退化；历史基线即使为 `PASSED`，也不能证明正式服务器当前状态或替代新的唯一 `run_id`。当前历史读取仍逐条校验原始证据；分页和可重建派生索引留作后续容量优化，原始 `result.json`、`events.jsonl`、`final.commit` 始终是权威。
+
+## 验收批次契约
+
+验收批次固定包含 4 条自动化轨道（Foundation、Executor、只读 Command、SSE 安全负例）和 5 条人工轨道（客户端/Revit、Command Oracle、WebSocket 恢复、多设备、退出重启），不得新增任意轨道。自动轨道只接受同场景、终态、`evidence_integrity=VERIFIED` 且完整落在批次授权 UTC 窗口内的 `run_id`；首条自动化证据冻结目标、设备脱敏指纹及 Revit/Executor 版本，后续轨道必须一致。批次每次读取都会重新校验证据，证据失效时状态改为阻断。人工轨道只接受登记状态、复核人别名、`controlled-evidence:` 引用和授权窗口内的 UTC 观察时间。
+
+批次状态只可能是 `INCOMPLETE`、`BLOCKED` 或 `READY_FOR_OWNER_REVIEW`。最后一种只表示九条轨道材料齐备，仍需所有者独立复核；它不是整体 PASS，也不构成切流授权。可变汇总保存在 `runtime_root/acceptance-batches/state.json`，不替代 `runs/<run_id>/` 的不可变原始证据。
 
 ## 受控调度契约
 
