@@ -132,7 +132,9 @@ gh pr view <PR_NUMBER> --json mergeable,mergeStateStatus,statusCheckRollup
 gh run view <FAILED_RUN_ID> --log-failed
 ```
 
-最后一条命令只在检查失败时执行，`FAILED_RUN_ID` 可从 `gh pr checks` 输出链接或 GitHub Actions 页面取得。当前 `main` 的必需检查是 `quality`。`Dependency governance` 若失败，不得只看红色状态就反复重跑：先读取失败日志。只有日志精确显示 `Dependency review is not supported on this repository`，并确认本次未修改依赖清单或锁文件时，才把它记录为当前仓库未启用 Dependency Graph / GitHub Advanced Security 所造成的能力限制；如果日志报告真实高危依赖或禁用许可证，必须停止合并并处理问题。任何非必需检查失败都不能替代或绕过 `quality`。
+最后一条命令只在检查失败时执行，`FAILED_RUN_ID` 可从 `gh pr checks` 输出链接或 GitHub Actions 页面取得。当前 `main` 的必需检查是 `quality`。
+
+`Dependency governance` 当前在 GitHub 上保持 `disabled_manually`：个人私有仓库尚未启用其所需的付费 Dependency Graph / GitHub Advanced Security 能力，因此 PR 不应等待该检查，也不应反复重跑历史失败。工作流 YAML 保留为可恢复模板；只有所有者明确授权且仓库能力已可用时才允许重新启用。停用在线 Dependency Review 不等于依赖安全已通过，依赖变更仍必须经过 Dependabot、锁文件、`quality`、离线 SBOM/许可证清单，以及正式发布时的批准漏洞报告门禁，具体见 [`docs/security/SUPPLY_CHAIN.md`](./docs/security/SUPPLY_CHAIN.md)。
 
 确认 PR 目标为 `main`、`quality` 通过、讨论已解决后，按线性历史合并。不要给 `gh pr merge` 添加 `--delete-branch`；远端分支删除仍需所有者明确授权。
 
@@ -144,4 +146,4 @@ git merge --ff-only origin/main
 git status --short --branch
 ```
 
-如果预检确认本次必须使用空代理覆盖，只给上述 `fetch` 命令增加同样的 `-c http.proxy= -c https.proxy=`。合并完成后保留 CI、评审记录和干净工作区。
+如果预检确认本次必须使用空代理覆盖，只给上述 `fetch` 命令增加同样的 `-c http.proxy= -c https.proxy=`。合并完成后保留 CI、评审记录和干净工作区。远端 workflow 状态只能按所有者授权调整；查看当前状态使用 `gh workflow list --all`，不要根据仓库中的 YAML 文件推断它一定处于启用状态。
