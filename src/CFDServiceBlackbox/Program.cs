@@ -95,15 +95,7 @@ builder.Services.AddSingleton(options);
 builder.Services.AddSingleton<IBlackboxEvidenceStore>(sp =>
     new BlackboxEvidenceStore(launchDirectory, options.RuntimeRoot));
 builder.Services.AddSingleton<HttpClient>(_ =>
-{
-    var handler = new HttpClientHandler
-    {
-        AllowAutoRedirect = false,
-        UseCookies = false,
-        UseProxy = false
-    };
-    return new HttpClient(handler, disposeHandler: true);
-});
+    DirectIntranetHttpClientFactory.CreateClient());
 builder.Services.AddSingleton<IBlackboxTransport>(sp =>
     new HttpBlackboxTransport(options, sp.GetRequiredService<HttpClient>()));
 builder.Services.AddSingleton<BlackboxScenarioExecutor>();
@@ -208,7 +200,10 @@ app.MapGet("/api/status", (IBlackboxRunManager runs, BlackboxOptions cfg) =>
 
 app.MapGet("/health/live", () => Results.Ok(new
 {
-    status = "UP",
+    // Keep the public health contract aligned with the formal test plan.
+    // `UP` was an older local-only value and caused a false contract failure
+    // when the same endpoint was exercised through the black-box validator.
+    status = "live",
     target_accessed = false
 }));
 
