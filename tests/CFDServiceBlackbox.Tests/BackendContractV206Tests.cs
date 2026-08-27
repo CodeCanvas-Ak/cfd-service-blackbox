@@ -130,7 +130,7 @@ public sealed class BackendContractV206Tests
         var wrongTypes = TestResponses.Json(200,
             """{"ok":true,"wait":true,"request_id":"req-1","result":{"status":"completed","content":[{"document_title":42,"revit_version":true,"active_view":{}}]}}""");
         var secret = TestResponses.Json(200,
-            """{"ok":true,"wait":true,"request_id":"req-1","access_token":"secret-value","result":{"status":"completed","content":[{"document_title":"Demo","revit_version":"2019","active_view":"Level 1"}]}}""");
+            """{"ok":true,"wait":true,"request_id":"req-1","access_token":"redacted","result":{"status":"completed","content":[{"document_title":"Demo","revit_version":"2019","active_view":"Level 1"}]}}""");
 
         Assert.Equal(BlackboxRunState.PASSED, BlackboxResponseValidator.Validate("C3-P012-EXECUTE", accepted, expectedCommandOutputFields: expectedFields).State);
         Assert.Equal(BlackboxRunState.FAILED, BlackboxResponseValidator.Validate("C3-P012-EXECUTE", wrapped, expectedCommandOutputFields: expectedFields).State);
