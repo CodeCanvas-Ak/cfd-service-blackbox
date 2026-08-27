@@ -219,15 +219,7 @@ public sealed class HttpBlackboxTransport : IBlackboxTransport
     }
 
     private static HttpClient CreateClient()
-    {
-        var handler = new HttpClientHandler
-        {
-            AllowAutoRedirect = false,
-            UseCookies = false,
-            UseProxy = false
-        };
-        return new HttpClient(handler, disposeHandler: true);
-    }
+        => DirectIntranetHttpClientFactory.CreateClient();
 
     private static string? NormalizeContentType(MediaTypeHeaderValue? header) =>
         header is null ? null : header.MediaType;
