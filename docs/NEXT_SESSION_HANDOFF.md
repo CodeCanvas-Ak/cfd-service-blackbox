@@ -14,8 +14,8 @@
 
 - 项目根：`C:\Users\w_ankaieryasen\Desktop\cfd-service-blackbox`。
 - 迁移已通过 [PR #29](https://github.com/CodeCanvas-Ak/cfd-service-blackbox/pull/29) 以 rebase 线性方式合并；两条 `quality` 均通过，review thread 为 0。
-- 当前本地 `main` 已快进到 `origin/main` 的 `d2cf065e94c51b62dda58b6e5e2e10c2b018f3ca`；迁移主提交为 `aba2d15`，卫生扫描夹具修正为 `d2cf065`。
-- 原 topic branch `codex/migrate-executor-2.0.6-contract` 按所有者边界保留在远端，未擅自删除。
+- 最终事实已通过 [PR #30](https://github.com/CodeCanvas-Ak/cfd-service-blackbox/pull/30) 同步；本地 `main` 随后已快进到当时最新的 `origin/main`。下一会话仍须重新 fetch 核对最新 HEAD，不把交接中的历史提交当成永远不变的远端状态。
+- 迁移在 `main` 上的主提交为 `aba2d15`，卫生扫描夹具修正为 `d2cf065`；PR 来源分支按所有者边界保留在远端，未擅自删除。
 - 批准的唯一远端仍为私有 `https://github.com/CodeCanvas-Ak/cfd-service-blackbox.git`。
 - 永久 Git 代理仍指向未监听的 `127.0.0.1:7890`；只能对本次 fetch/push 使用命令级空代理覆盖，不修改永久配置。
 - `127.0.0.1:43120` 在本轮开始时无监听。本机验证前发现 PID 29416 是父进程已退出、无 TCP 连接但锁定 Debug apphost 的本项目孤儿进程；核对路径后已停止。迁移实现后的首次只读检查使用 PID 28380；最终收尾检查再次从根目录脚本启动并核对 PID 26064 的可执行路径和命令行属于本项目。两次临时进程均已停止；交接时 43120 已恢复无监听，其他旧 PID、旧分支和旧服务快照均已失效。
