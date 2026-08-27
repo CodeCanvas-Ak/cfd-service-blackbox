@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { historyFixture, runFixture } from "../test/fixtures";
+import type { BlackboxHistoryQuery } from "./types";
 import { blackboxApi } from "./blackboxApi";
 
 const requestJsonMock = vi.hoisted(() => vi.fn());
@@ -18,17 +19,48 @@ describe("blackboxApi.getRuns", () => {
     await expect(blackboxApi.getRuns()).resolves.toEqual({
       runs: [runFixture],
       warnings: [{ code: "EVIDENCE_ISOLATED", run_id: runFixture.run_id, reason: "final.commit missing" }],
+      next_cursor: null,
+      has_more: false,
     });
   });
 
   it("normalizes legacy array responses to an empty warning list", async () => {
     requestJsonMock.mockResolvedValueOnce(historyFixture.runs);
-    await expect(blackboxApi.getRuns()).resolves.toEqual({ runs: historyFixture.runs, warnings: [] });
+    await expect(blackboxApi.getRuns()).resolves.toEqual({ runs: historyFixture.runs, warnings: [], next_cursor: null, has_more: false });
   });
 
   it("defaults missing runs and warnings fields without inventing a result", async () => {
     requestJsonMock.mockResolvedValueOnce({});
-    await expect(blackboxApi.getRuns()).resolves.toEqual({ runs: [], warnings: [] });
+    await expect(blackboxApi.getRuns()).resolves.toEqual({ runs: [], warnings: [], next_cursor: null, has_more: false });
+  });
+
+  it("encodes controlled paging, scenario, time, and terminal-state filters", async () => {
+    requestJsonMock.mockResolvedValueOnce({ runs: [], warnings: [], next_cursor: "next", has_more: true });
+
+    await expect(blackboxApi.getRuns({
+      cursor: "cursor-value",
+      page_size: 25,
+      scenario_id: "service.blackbox.foundation.v2",
+      started_from_utc: "2026-08-26T00:00:00Z",
+      started_to_utc: "2026-08-27T00:00:00Z",
+      states: ["FAILED", "INTERRUPTED"],
+    })).resolves.toMatchObject({ next_cursor: "next", has_more: true });
+
+    expect(requestJsonMock).toHaveBeenCalledWith(expect.stringContaining("page_size=25"));
+    expect(requestJsonMock).toHaveBeenCalledWith(expect.stringContaining("cursor=cursor-value"));
+    expect(requestJsonMock).toHaveBeenCalledWith(expect.stringContaining("scenario_id=service.blackbox.foundation.v2"));
+    expect(requestJsonMock).toHaveBeenCalledWith(expect.stringContaining("started_from_utc=2026-08-26T00%3A00%3A00Z"));
+    expect(requestJsonMock).toHaveBeenCalledWith(expect.stringContaining("started_to_utc=2026-08-27T00%3A00%3A00Z"));
+    expect(requestJsonMock).toHaveBeenCalledWith(expect.stringContaining("state=FAILED%2CINTERRUPTED"));
+  });
+
+  it("keeps non-terminal states out of the history query type", () => {
+    const terminalQuery: BlackboxHistoryQuery = { states: ["FAILED", "INTERRUPTED"] };
+    // @ts-expect-error History filtering is a terminal-result contract.
+    const runningQuery: BlackboxHistoryQuery = { states: ["RUNNING"] };
+
+    expect(terminalQuery.states).toEqual(["FAILED", "INTERRUPTED"]);
+    expect(runningQuery.states).toEqual(["RUNNING"]);
   });
 });
 

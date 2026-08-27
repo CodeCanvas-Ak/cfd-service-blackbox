@@ -233,3 +233,20 @@ test("场景通过不会显示为完整切流通过", () => {
   assert.equal(harness.document.getElementById("latest-run-title").textContent, "本场景全部步骤通过");
   assert.match(harness.document.getElementById("latest-run-message").textContent, /不代表完整切流通过/);
 });
+
+test("异常退出后的运行显示为中断且不暗示自动重试", () => {
+  const harness = makeContext({ status, scenarios, runs: [] });
+  harness.dashboard.renderLatestRun([{
+    run_id: "run-interrupted",
+    scenario_id: "service.blackbox.foundation.v2",
+    state: "INTERRUPTED",
+    target_accessed: false,
+    started_at_utc: "2026-08-26T00:00:00Z",
+    ended_at_utc: "2026-08-26T00:00:01Z",
+    final_commit_id: "commit-interrupted",
+    steps: [],
+  }]);
+
+  assert.equal(harness.document.getElementById("latest-run-title").textContent, "检查异常中断");
+  assert.match(harness.document.getElementById("latest-run-message").textContent, /没有补跑或自动重试/);
+});

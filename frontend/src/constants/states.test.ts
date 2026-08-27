@@ -4,6 +4,7 @@ import { countStepStates, formatDuration, getBlockedReasonLabel, getStateLabel, 
 describe("state helpers", () => {
   it("maps known and unknown states", () => {
     expect(getStateLabel("PASSED")).toBe("通过");
+    expect(getStateLabel("INTERRUPTED")).toBe("异常中断");
     expect(getStateLabel("future_state")).toBe("状态未知");
     expect(getBlockedReasonLabel("BLACKBOX_NOT_ENABLED")).toContain("目标访问开关");
     expect(getBlockedReasonLabel("SSE_NEGATIVE_TESTS_NOT_ENABLED")).toContain("SSE");
@@ -11,6 +12,7 @@ describe("state helpers", () => {
   });
   it("identifies terminal states and formats duration", () => {
     expect(isTerminalState("FAILED")).toBe(true);
+    expect(isTerminalState("INTERRUPTED")).toBe(true);
     expect(isTerminalState("RUNNING")).toBe(false);
     expect(formatDuration(250)).toBe("250 ms");
     expect(formatDuration(1200)).toBe("1.2 秒");

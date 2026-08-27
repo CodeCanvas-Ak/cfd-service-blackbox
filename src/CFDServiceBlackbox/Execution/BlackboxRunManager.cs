@@ -1,7 +1,10 @@
 using System.Collections.Concurrent;
 using CFDServiceBlackbox.Configuration;
 using CFDServiceBlackbox.Models;
+using CFDServiceBlackbox.Observability;
+using CFDServiceBlackbox.Security;
 using CFDServiceBlackbox.Storage;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CFDServiceBlackbox.Execution;
 
@@ -17,6 +20,9 @@ public interface IBlackboxRunManager
         CancellationToken cancellationToken = default);
     Task<BlackboxRunResult?> GetAsync(string runId, CancellationToken cancellationToken = default);
     Task<BlackboxHistoryResult> ListAsync(CancellationToken cancellationToken = default);
+    Task<BlackboxHistoryResult> ListAsync(
+        BlackboxHistoryQuery query,
+        CancellationToken cancellationToken = default) => ListAsync(cancellationToken);
     Task<BlackboxCancelResult> CancelAsync(string runId, CancellationToken cancellationToken = default);
 }
 
@@ -25,6 +31,8 @@ public sealed class BlackboxRunManager : IBlackboxRunManager, IAsyncDisposable
     private readonly IBlackboxEvidenceStore _evidence;
     private readonly BlackboxScenarioExecutor _executor;
     private readonly BlackboxOptions _options;
+    private readonly ILogger<BlackboxRunManager> _logger;
+    private readonly OperationalMetrics _metrics;
     private readonly IReadOnlyDictionary<string, BlackboxScenarioDefinition> _scenarios;
     private readonly ConcurrentDictionary<string, RunHandle> _runs = new(StringComparer.OrdinalIgnoreCase);
     private readonly SemaphoreSlim _startGate = new(1, 1);
@@ -34,16 +42,21 @@ public sealed class BlackboxRunManager : IBlackboxRunManager, IAsyncDisposable
     public BlackboxRunManager(
         IBlackboxEvidenceStore evidence,
         BlackboxScenarioExecutor executor,
-        BlackboxOptions? options = null)
+        BlackboxOptions? options = null,
+        ILogger<BlackboxRunManager>? logger = null,
+        OperationalMetrics? metrics = null)
     {
         _evidence = evidence;
         _executor = executor;
         _options = options ?? new BlackboxOptions();
+        _logger = logger ?? NullLogger<BlackboxRunManager>.Instance;
+        _metrics = metrics ?? new OperationalMetrics();
         _scenarios = BlackboxCaseCatalog.Scenarios.ToDictionary(item => item.Id, StringComparer.OrdinalIgnoreCase);
     }
 
     public IReadOnlyCollection<BlackboxScenarioDefinition> Scenarios => _scenarios.Values.ToArray();
     public string? ActiveRunId => Volatile.Read(ref _activeRunId);
+    internal int TrackedRunCount => _runs.Count;
 
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
@@ -92,6 +105,13 @@ public sealed class BlackboxRunManager : IBlackboxRunManager, IAsyncDisposable
             try
             {
                 await _evidence.CreateRunAsync(run, cancellationToken).ConfigureAwait(false);
+                _metrics.RecordRunStarted();
+                _logger.LogInformation(
+                    OperationalEventIds.RunStarted,
+                    "Blackbox run started. run_id={run_id} scenario_id={scenario_id} run_origin={run_origin}",
+                    run.RunId,
+                    run.ScenarioId,
+                    run.Provenance?.RunOrigin ?? startContext.RunOrigin);
                 handle.Task = Task.Run(() => ExecuteLifecycleAsync(handle), CancellationToken.None);
                 return new BlackboxStartRunResult(true, Snapshot(run));
             }
@@ -121,6 +141,11 @@ public sealed class BlackboxRunManager : IBlackboxRunManager, IAsyncDisposable
     public Task<BlackboxHistoryResult> ListAsync(CancellationToken cancellationToken = default) =>
         _evidence.ListRunsAsync(cancellationToken);
 
+    public Task<BlackboxHistoryResult> ListAsync(
+        BlackboxHistoryQuery query,
+        CancellationToken cancellationToken = default) =>
+        _evidence.ListRunsAsync(query, cancellationToken);
+
     public async Task<BlackboxCancelResult> CancelAsync(string runId, CancellationToken cancellationToken = default)
     {
         if (!IsSafeRunId(runId)) return new BlackboxCancelResult(false, false, null);
@@ -132,7 +157,15 @@ public sealed class BlackboxRunManager : IBlackboxRunManager, IAsyncDisposable
 
         if (handle.Run.State.IsTerminal() || Volatile.Read(ref handle.Finalizing) != 0)
             return new BlackboxCancelResult(true, false, Snapshot(handle.Run));
-        handle.Cancellation.Cancel();
+        try
+        {
+            handle.Cancellation.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            var terminal = await _evidence.ReadRunAsync(runId, cancellationToken).ConfigureAwait(false);
+            return new BlackboxCancelResult(terminal is not null, false, terminal);
+        }
         try
         {
             await _evidence.AppendEventAsync(
@@ -172,6 +205,12 @@ public sealed class BlackboxRunManager : IBlackboxRunManager, IAsyncDisposable
         }
         catch (Exception ex)
         {
+            _logger.LogError(
+                OperationalEventIds.RunFailed,
+                "Blackbox run lifecycle failed. run_id={run_id} scenario_id={scenario_id} exception_type={exception_type}",
+                run.RunId,
+                run.ScenarioId,
+                BlackboxRedactor.FixedExceptionType(ex.GetType().Name));
             outcome = new BlackboxExecutionOutcome(
                 BlackboxRunState.ERROR,
                 "BLACKBOX_RUNNER_EXCEPTION",
@@ -214,12 +253,31 @@ public sealed class BlackboxRunManager : IBlackboxRunManager, IAsyncDisposable
             CancellationToken.None).ConfigureAwait(false);
         if (commit.Committed)
         {
+            _runs.TryRemove(new KeyValuePair<string, RunHandle>(run.RunId, handle));
             PublishTerminal(run, candidate);
+            _metrics.RecordRunCompleted(candidate.State);
+            _logger.LogInformation(
+                OperationalEventIds.RunCompleted,
+                "Blackbox run completed. run_id={run_id} scenario_id={scenario_id} state={state} duration_ms={duration_ms} observed_code={observed_code} target_accessed={target_accessed}",
+                candidate.RunId,
+                candidate.ScenarioId,
+                candidate.State,
+                candidate.DurationMs ?? 0,
+                candidate.ObservedCode,
+                candidate.TargetAccessed);
             Volatile.Write(ref handle.FinalEvidenceCommitted, 1);
             Interlocked.CompareExchange(ref _activeRunId, null, run.RunId);
+            handle.Cancellation.Dispose();
         }
         else
         {
+            _metrics.RecordOperationalError();
+            _logger.LogError(
+                OperationalEventIds.RunFailed,
+                "Blackbox run final evidence commit failed. run_id={run_id} scenario_id={scenario_id} failure_code={failure_code}",
+                run.RunId,
+                run.ScenarioId,
+                BlackboxRedactor.RedactInline(commit.FailureReason ?? "UNKNOWN_FAILURE"));
             run.State = BlackboxRunState.RUNNING;
             run.ObservedCode = "FINAL_EVIDENCE_PERSIST_FAILED";
             run.ErrorCode = "FINAL_EVIDENCE_PERSIST_FAILED";
@@ -254,6 +312,7 @@ public sealed class BlackboxRunManager : IBlackboxRunManager, IAsyncDisposable
     {
         var snapshot = new BlackboxRunResult
         {
+            SchemaVersion = source.SchemaVersion,
             RunId = source.RunId,
             ScenarioId = source.ScenarioId,
             State = source.State,

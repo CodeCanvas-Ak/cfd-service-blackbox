@@ -3,6 +3,8 @@ using CFDServiceBlackbox.Configuration;
 using CFDServiceBlackbox.Execution;
 using CFDServiceBlackbox.Models;
 using CFDServiceBlackbox.Storage;
+using CFDServiceBlackbox.Observability;
+using CFDServiceBlackbox.Security;
 
 namespace CFDServiceBlackbox.Scheduling;
 
@@ -514,7 +516,8 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
 
 public sealed class BlackboxScheduleWorker(
     IBlackboxScheduleService schedules,
-    ILogger<BlackboxScheduleWorker> logger) : BackgroundService
+    ILogger<BlackboxScheduleWorker> logger,
+    OperationalMetrics? metrics = null) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -530,7 +533,12 @@ public sealed class BlackboxScheduleWorker(
             }
             catch (Exception ex)
             {
-                logger.LogError(ex, "Controlled blackbox scheduler tick failed.");
+                metrics?.RecordOperationalError();
+                logger.LogError(
+                    OperationalEventIds.ScheduleTickFailed,
+                    "Controlled blackbox scheduler tick failed. exception_type={ExceptionType} target_retry_count={TargetRetryCount}",
+                    BlackboxRedactor.FixedExceptionType(ex.GetType().Name),
+                    0);
             }
             await Task.Delay(TimeSpan.FromSeconds(30), stoppingToken).ConfigureAwait(false);
         }

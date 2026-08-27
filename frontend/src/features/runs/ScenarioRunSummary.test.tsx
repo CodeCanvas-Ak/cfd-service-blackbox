@@ -27,6 +27,7 @@ describe("ScenarioRunSummary", () => {
           makeRun({ run_id: "run-a-new", scenario_id: "scenario-a", state: "PASSED", steps: [{ state: "PASSED" }] }),
           makeRun({ run_id: "run-a-old", scenario_id: "scenario-a", state: "FAILED" }),
           makeRun({ run_id: "run-b", scenario_id: "scenario-b", state: "INCONCLUSIVE" }),
+          makeRun({ run_id: "run-c", scenario_id: "scenario-c", state: "INTERRUPTED" }),
         ]}
       />,
     );
@@ -34,8 +35,10 @@ describe("ScenarioRunSummary", () => {
     expect(screen.getByLabelText("按场景汇总运行结果")).toBeInTheDocument();
     expect(screen.getByText("scenario-a")).toBeInTheDocument();
     expect(screen.getByText("scenario-b")).toBeInTheDocument();
+    expect(screen.getByText("scenario-c")).toBeInTheDocument();
     expect(screen.getByText("步骤：1/1 通过 · 共 2 次")).toBeInTheDocument();
     expect(screen.getByText("通过 1 · 未通过 1 · 阻断 0 · 待确认 0")).toBeInTheDocument();
     expect(screen.getByText("通过 0 · 未通过 0 · 阻断 0 · 待确认 1")).toBeInTheDocument();
+    expect(screen.getByText("异常 0 · 已停止 0 · 异常中断 1")).toBeInTheDocument();
   });
 });

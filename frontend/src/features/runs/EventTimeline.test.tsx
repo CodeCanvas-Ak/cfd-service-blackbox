@@ -46,6 +46,7 @@ describe("EventTimeline", () => {
     ["BLOCKED", "暂不可检查"],
     ["INCONCLUSIVE", "待确认"],
     ["ERROR", "读取异常"],
+    ["INTERRUPTED", "异常中断"],
   ])("keeps %s distinct as %s", (state, label) => {
     render(<EventTimeline events={[{ type: "run.finished", state }]} />);
     expect(screen.getAllByText(label)).toHaveLength(2);

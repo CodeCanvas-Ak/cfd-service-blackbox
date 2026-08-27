@@ -6,7 +6,10 @@ export type BlackboxRunState =
   | "BLOCKED"
   | "INCONCLUSIVE"
   | "ERROR"
-  | "CANCELLED";
+  | "CANCELLED"
+  | "INTERRUPTED";
+
+export type BlackboxTerminalRunState = Exclude<BlackboxRunState, "PENDING" | "RUNNING">;
 
 export type BlackboxStatusState = "READY" | "ERROR" | "UNKNOWN";
 
@@ -139,6 +142,17 @@ export interface BlackboxHistoryWarning {
 export interface BlackboxHistoryResult {
   runs: BlackboxRun[];
   warnings?: BlackboxHistoryWarning[];
+  next_cursor?: string | null;
+  has_more?: boolean;
+}
+
+export interface BlackboxHistoryQuery {
+  cursor?: string;
+  page_size?: number;
+  scenario_id?: string;
+  started_from_utc?: string;
+  started_to_utc?: string;
+  states?: BlackboxTerminalRunState[];
 }
 
 export interface BlackboxErrorPayload {
@@ -204,6 +218,8 @@ export interface BlackboxScheduleUpdateRequest {
 
 export type AcceptanceBatchStatus = "INCOMPLETE" | "BLOCKED" | "READY_FOR_OWNER_REVIEW";
 export type AcceptanceManualStatus = "PASSED" | "FAILED" | "BLOCKED" | "INCONCLUSIVE";
+export type AcceptanceAttributionCategory = "TARGET_SERVICE" | "ENVIRONMENT" | "EXECUTOR" | "CONTRACT" | "RUNNER" | "EVIDENCE";
+export type AcceptanceAuthorizationState = "AUTHORIZED" | "EXPIRED" | "REVOKED" | "NOT_VERIFIED";
 
 export interface AcceptanceTrack {
   track_id: string;
@@ -215,6 +231,8 @@ export interface AcceptanceTrack {
   evidence_reference?: string | null;
   observed_at_utc?: string | null;
   updated_at_utc?: string | null;
+  attribution_category?: AcceptanceAttributionCategory | null;
+  internal_defect_reference?: string | null;
 }
 
 export interface AcceptanceBatch {
@@ -233,6 +251,14 @@ export interface AcceptanceBatch {
     expected_revit_version: string;
     expected_executor_version: string;
   } | null;
+  environment_profile?: {
+    device_alias: string;
+    test_model_alias: string;
+    revit_version: string;
+    executor_version: string;
+    authorization_state: AcceptanceAuthorizationState;
+    last_online_at_utc: string;
+  } | null;
   status: AcceptanceBatchStatus | string;
   tracks: AcceptanceTrack[];
 }
@@ -248,13 +274,23 @@ export interface AcceptanceBatchCreateRequest {
   authorization_reference: string;
   authorized_from_utc: string;
   authorized_until_utc: string;
+  revit_version?: string;
+  executor_version?: string;
+  authorization_state?: AcceptanceAuthorizationState;
+  last_online_at_utc?: string;
 }
 
 export type AcceptanceTrackUpdateRequest =
-  | { run_id: string }
+  | {
+      run_id: string;
+      attribution_category?: AcceptanceAttributionCategory;
+      internal_defect_reference?: string;
+    }
   | {
       status: AcceptanceManualStatus;
       reviewer_alias: string;
       evidence_reference: string;
       observed_at_utc: string;
+      attribution_category?: AcceptanceAttributionCategory;
+      internal_defect_reference?: string;
     };

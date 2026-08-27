@@ -39,6 +39,34 @@ public static class AcceptanceManualTrackStatuses
     };
 }
 
+public static class AcceptanceAttributionCategories
+{
+    public const string TargetService = "TARGET_SERVICE";
+    public const string Environment = "ENVIRONMENT";
+    public const string Executor = "EXECUTOR";
+    public const string Contract = "CONTRACT";
+    public const string Runner = "RUNNER";
+    public const string Evidence = "EVIDENCE";
+
+    public static IReadOnlySet<string> All { get; } = new HashSet<string>(StringComparer.Ordinal)
+    {
+        TargetService, Environment, Executor, Contract, Runner, Evidence
+    };
+}
+
+public static class AcceptanceAuthorizationStates
+{
+    public const string Authorized = "AUTHORIZED";
+    public const string Expired = "EXPIRED";
+    public const string Revoked = "REVOKED";
+    public const string NotVerified = "NOT_VERIFIED";
+
+    public static IReadOnlySet<string> All { get; } = new HashSet<string>(StringComparer.Ordinal)
+    {
+        Authorized, Expired, Revoked, NotVerified
+    };
+}
+
 public static class AcceptanceTrackIds
 {
     public const string Foundation = "foundation";
@@ -73,7 +101,20 @@ public sealed record AcceptanceBatchCreateRequest(
     [property: JsonPropertyName("test_model_alias")] string? TestModelAlias,
     [property: JsonPropertyName("authorization_reference")] string? AuthorizationReference,
     [property: JsonPropertyName("authorized_from_utc")] DateTimeOffset AuthorizedFromUtc,
-    [property: JsonPropertyName("authorized_until_utc")] DateTimeOffset AuthorizedUntilUtc);
+    [property: JsonPropertyName("authorized_until_utc")] DateTimeOffset AuthorizedUntilUtc)
+{
+    [JsonPropertyName("revit_version")]
+    public string? RevitVersion { get; init; }
+
+    [JsonPropertyName("executor_version")]
+    public string? ExecutorVersion { get; init; }
+
+    [JsonPropertyName("authorization_state")]
+    public string? AuthorizationState { get; init; }
+
+    [JsonPropertyName("last_online_at_utc")]
+    public DateTimeOffset? LastOnlineAtUtc { get; init; }
+}
 
 public sealed record AcceptanceTrackUpdateRequest
 {
@@ -91,6 +132,12 @@ public sealed record AcceptanceTrackUpdateRequest
 
     [JsonPropertyName("observed_at_utc")]
     public DateTimeOffset? ObservedAtUtc { get; init; }
+
+    [JsonPropertyName("attribution_category")]
+    public string? AttributionCategory { get; init; }
+
+    [JsonPropertyName("internal_defect_reference")]
+    public string? InternalDefectReference { get; init; }
 }
 
 public sealed class AcceptanceTrack
@@ -121,6 +168,12 @@ public sealed class AcceptanceTrack
 
     [JsonPropertyName("updated_at_utc")]
     public DateTimeOffset? UpdatedAtUtc { get; set; }
+
+    [JsonPropertyName("attribution_category")]
+    public string? AttributionCategory { get; set; }
+
+    [JsonPropertyName("internal_defect_reference")]
+    public string? InternalDefectReference { get; set; }
 }
 
 public sealed class AcceptanceBatch
@@ -155,6 +208,9 @@ public sealed class AcceptanceBatch
     [JsonPropertyName("automated_environment")]
     public AcceptanceAutomatedEnvironment? AutomatedEnvironment { get; set; }
 
+    [JsonPropertyName("environment_profile")]
+    public AcceptanceEnvironmentProfile? EnvironmentProfile { get; set; }
+
     [JsonPropertyName("status")]
     public string Status => AcceptanceStatusDeriver.Derive(Tracks);
 
@@ -175,6 +231,27 @@ public sealed class AcceptanceAutomatedEnvironment
 
     [JsonPropertyName("expected_executor_version")]
     public string ExpectedExecutorVersion { get; set; } = string.Empty;
+}
+
+public sealed class AcceptanceEnvironmentProfile
+{
+    [JsonPropertyName("device_alias")]
+    public string DeviceAlias { get; set; } = string.Empty;
+
+    [JsonPropertyName("test_model_alias")]
+    public string TestModelAlias { get; set; } = string.Empty;
+
+    [JsonPropertyName("revit_version")]
+    public string RevitVersion { get; set; } = string.Empty;
+
+    [JsonPropertyName("executor_version")]
+    public string ExecutorVersion { get; set; } = string.Empty;
+
+    [JsonPropertyName("authorization_state")]
+    public string AuthorizationState { get; set; } = string.Empty;
+
+    [JsonPropertyName("last_online_at_utc")]
+    public DateTimeOffset LastOnlineAtUtc { get; set; }
 }
 
 public sealed record AcceptanceBatchOperationResult(

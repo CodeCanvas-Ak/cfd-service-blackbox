@@ -48,11 +48,16 @@ Get-NetTCPConnection -LocalAddress '127.0.0.1' -LocalPort 43120 -State Listen -E
 .\Start-CFDServiceBlackbox.ps1
 Invoke-RestMethod http://127.0.0.1:43120/api/status
 Invoke-RestMethod http://127.0.0.1:43120/api/scenarios
+Invoke-RestMethod http://127.0.0.1:43120/health/live
+Invoke-RestMethod http://127.0.0.1:43120/health/ready
+Invoke-RestMethod http://127.0.0.1:43120/api/v1/contracts
 ```
 
 首页 `http://127.0.0.1:43120/` 默认只读取本机状态、固定场景、调度摘要、验收批次和历史。回归对比区会从同一 `scenario_id` 的已提交终态历史中选择最新结果和一条旧基线，展示最近 8 次趋势、结论/耗时、基线到本轮的证据完整性，以及步骤和断言级新增异常、恢复与结构差异；每个新 run 同时冻结非秘密 provenance，切换基线只改变页面比较，不写入证据。只有用户明确点击已登记场景后，才会向本机 `/api/runs` 提交固定 `scenario_id`；“顺序运行 17 项主线检查”提交的是服务器登记的固定 suite ID，不接受场景数组或目标参数。每张独立场景卡保留“查看最近结果”，不需要为了查看旧结果重新运行。`GET /api/schedules` 只读取调度状态；页面显式保存计划只更新未来配置，不会立即触发目标请求或创建 `run_id`。
 
 “验收批次”模块汇总 4 条自动化轨道和 5 条独立人工轨道。自动化关联要求同场景终态、已校验最终证据、批次授权时间窗和冻结环境一致；读取批次时会重新验证已关联证据。`READY_FOR_OWNER_REVIEW` 只表示材料齐备、等待所有者复核，不是整体 PASS，也不是正式服务器切流授权。
+
+公开合同路径为 `/api/v1`，现有 `/api` 是兼容别名；OpenAPI、JSON Schema 和固定场景 Registry 可从本机合同端点读取。写操作还要求 10 分钟本机会话能力，浏览器首页自动取得 HttpOnly cookie；CLI 可先 GET `/api/control-capability` 并复用返回 cookie。能力不会进入 URL、证据或日志。历史接口支持稳定游标及场景、UTC 时间、终态筛选；前端分页显式加载后续结果。`/health/live`、`/health/ready` 和 `/api/metrics` 只说明本机运行条件，不证明正式目标通过。
 
 ## 本机配置
 
@@ -89,6 +94,12 @@ Copy-Item .\blackbox.config.example.json .\blackbox.config.local.json
 调度配置、游标、最后触发摘要和防重复台账保存在 `runtime_root/schedules/`，与每个 run 的证据目录分开且默认不提交。ProofBoard 可显式编辑启停、星期、北京时间和服务端允许的单个固定场景；保存调用 `PUT /api/schedules/weekday-foundation-v1`，不会立即执行、补跑已到时 occurrence 或写运行台账。当前长期调度授权仍只覆盖 Foundation，因此 `allowed_scenario_ids` 只有 `service.blackbox.foundation.v2`；Executor、Command、SSE 和主线 suite 不继承该授权。接口不接受任意 Cron、URL、Header、正文、Command ID、场景数组或授权材料正文，也不提供“立即运行”。
 
 定时 Foundation v2 的 `PASSED` 仍只代表该固定场景在该次 `run_id` 下通过，不能汇总为系统 PASS，也不能替代人工、Revit Oracle、协议轨道或直接切流授权。
+
+## 版本、发布与 runtime 生命周期
+
+[`VERSION`](./VERSION) 是唯一产品 SemVer 来源，前后端随同一 Runner 包交付。内部候选/正式发布、SHA-256 制品清单、升级和回滚见 [`docs/operations/RELEASE.md`](./docs/operations/RELEASE.md)；runtime 保留、批准备份、独立校验和默认 dry-run 恢复见 [`docs/operations/RUNTIME_BACKUP_RESTORE.md`](./docs/operations/RUNTIME_BACKUP_RESTORE.md)；依赖清单、SBOM、高危门禁和例外见 [`docs/security/SUPPLY_CHAIN.md`](./docs/security/SUPPLY_CHAIN.md)。发布和恢复都不会自动授权正式目标访问，也不能形成现场 PASS。
+
+安全问题不得公开报告；当前企业私密报告渠道仍是明确 TODO，边界与临时升级方式见 [`SECURITY.md`](./SECURITY.md)，处置和威胁登记见 [`docs/operations/INCIDENT_RESPONSE.md`](./docs/operations/INCIDENT_RESPONSE.md) 与 [`docs/security/THREAT_MODEL.md`](./docs/security/THREAT_MODEL.md)。
 
 ## 阅读路线
 

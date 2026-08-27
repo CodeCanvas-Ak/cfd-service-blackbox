@@ -14,6 +14,14 @@ const batch: AcceptanceBatch = {
   authorized_until_utc: "2026-08-27T00:00:00Z",
   created_at_utc: "2026-08-26T00:00:00Z",
   updated_at_utc: "2026-08-26T00:00:00Z",
+  environment_profile: {
+    device_alias: "device-01",
+    test_model_alias: "model-copy-01",
+    revit_version: "2019",
+    executor_version: "2.0.3",
+    authorization_state: "AUTHORIZED",
+    last_online_at_utc: "2026-08-26T01:30:00Z",
+  },
   status: "INCOMPLETE",
   tracks: [
     { track_id: "foundation", kind: "AUTOMATED", scenario_id: "service.blackbox.foundation.v2", status: "NOT_LINKED" },
@@ -72,6 +80,10 @@ describe("AcceptanceBatchesPage", () => {
     await user.type(screen.getByLabelText("授权引用"), "approval-ticket-secret-value");
     fireEvent.change(screen.getByLabelText("授权生效时间（UTC）"), { target: { value: "2026-08-26T00:00" } });
     fireEvent.change(screen.getByLabelText("授权失效时间（UTC）"), { target: { value: "2026-08-27T00:00" } });
+    await user.type(screen.getByLabelText("Revit 版本"), "2019");
+    await user.type(screen.getByLabelText("Executor 版本"), "2.0.3");
+    await user.selectOptions(screen.getByLabelText("授权状态"), "AUTHORIZED");
+    fireEvent.change(screen.getByLabelText("最后在线时间（UTC）"), { target: { value: "2026-08-26T01:30" } });
     await user.click(screen.getByRole("button", { name: "创建批次" }));
 
     expect(onCreate).toHaveBeenCalledWith({
@@ -81,6 +93,10 @@ describe("AcceptanceBatchesPage", () => {
       authorization_reference: "approval-ticket-secret-value",
       authorized_from_utc: "2026-08-26T00:00:00Z",
       authorized_until_utc: "2026-08-27T00:00:00Z",
+      revit_version: "2019",
+      executor_version: "2.0.3",
+      authorization_state: "AUTHORIZED",
+      last_online_at_utc: "2026-08-26T01:30:00Z",
     });
     expect(screen.queryByDisplayValue("approval-ticket-secret-value")).not.toBeInTheDocument();
   });
@@ -122,6 +138,32 @@ describe("AcceptanceBatchesPage", () => {
     rejectUpdate(new Error("保存失败"));
     expect(await within(oracle).findByText("保存失败")).toBeInTheDocument();
     expect(within(oracle).getByLabelText("复核人别名")).toHaveValue("reviewer-01");
+  });
+
+  it("submits only controlled attribution categories and internal defect references", async () => {
+    const user = userEvent.setup();
+    const onUpdateTrack = vi.fn().mockResolvedValue(batch);
+    render(<AcceptanceBatchesPage batches={[batch]} runs={[]} onCreate={vi.fn()} onUpdateTrack={onUpdateTrack} />);
+
+    const oracle = document.querySelector<HTMLElement>('[data-track-id="command_oracle"]')!;
+    await user.click(within(oracle).getByRole("button", { name: "填写人工复核" }));
+    await user.selectOptions(within(oracle).getByLabelText("人工结论"), "FAILED");
+    await user.type(within(oracle).getByLabelText("复核人别名"), "reviewer-01");
+    await user.type(within(oracle).getByLabelText("受控证据引用"), "controlled-evidence:oracle-001");
+    fireEvent.change(within(oracle).getByLabelText("观察时间（UTC）"), { target: { value: "2026-08-26T03:00" } });
+    await user.selectOptions(within(oracle).getByLabelText("问题归因（可选）"), "EXECUTOR");
+    await user.type(within(oracle).getByLabelText("内部缺陷引用（可选）"), "internal-defect:CFD-123");
+    await user.click(within(oracle).getByRole("button", { name: "保存人工复核" }));
+
+    expect(onUpdateTrack).toHaveBeenCalledWith(batch.batch_id, "command_oracle", {
+      status: "FAILED",
+      reviewer_alias: "reviewer-01",
+      evidence_reference: "controlled-evidence:oracle-001",
+      observed_at_utc: "2026-08-26T03:00:00Z",
+      attribution_category: "EXECUTOR",
+      internal_defect_reference: "internal-defect:CFD-123",
+    });
+    expect(screen.getByText("2019 / 2.0.3")).toBeInTheDocument();
   });
 
   it("states that owner review readiness is not an overall pass or cutover authorization", () => {

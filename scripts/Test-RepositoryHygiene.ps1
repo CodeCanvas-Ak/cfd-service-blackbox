@@ -33,12 +33,62 @@ if ($LASTEXITCODE -ne 0) { Fail 'git ls-files failed' }
 Read-RequiredFile 'CONTRIBUTING.md' | Out-Null
 Read-RequiredFile '.github/PULL_REQUEST_TEMPLATE.md' | Out-Null
 Read-RequiredFile 'tests/frontend/dashboard.test.mjs' | Out-Null
+$version = (Read-RequiredFile 'VERSION').Trim()
+if ($version -notmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$') {
+    Fail 'VERSION must be valid SemVer 2.0.0'
+}
+foreach ($requiredPath in @(
+    'CHANGELOG.md',
+    'SECURITY.md',
+    'Directory.Build.props',
+    'docs/operations/RELEASE.md',
+    'docs/operations/COMPATIBILITY_MATRIX.md',
+    'docs/operations/RUNTIME_BACKUP_RESTORE.md',
+    'docs/operations/INCIDENT_RESPONSE.md',
+    'docs/operations/RUNBOOK.md',
+    'docs/operations/BACKUP_RESTORE.md',
+    'docs/operations/RELEASE_ROLLBACK.md',
+    'docs/ARCHITECTURE.md',
+    'docs/API_COMPATIBILITY.md',
+    'docs/DATA_RETENTION.md',
+    'docs/adr/README.md',
+    'docs/adr/TEMPLATE.md',
+    'docs/security/THREAT_MODEL.md',
+    'docs/security/SUPPLY_CHAIN.md',
+    'docs/security/dependency-exceptions.json',
+    '.github/workflows/dependency-governance.yml',
+    'scripts/Test-ReleaseVersion.ps1',
+    'scripts/Publish-InternalRelease.ps1',
+    'scripts/Invoke-PackagedPersistenceMigration.ps1',
+    'scripts/Invoke-PersistenceMigration.ps1',
+    'scripts/New-CFDRuntimeBackup.ps1',
+    'scripts/Test-CFDRuntimeBackup.ps1',
+    'scripts/Restore-CFDRuntimeBackup.ps1',
+    'scripts/Test-RuntimeRecoveryTools.ps1'
+    'scripts/New-SupplyChainInventory.ps1'
+    'scripts/Test-SupplyChainPolicy.ps1'
+)) {
+    Read-RequiredFile $requiredPath | Out-Null
+}
+$contributing = Read-RequiredFile 'CONTRIBUTING.md'
+Assert-Contains $contributing 'npm run test:e2e --prefix \.\\frontend' 'CONTRIBUTING standard frontend gate must include Playwright E2E'
+& (Join-Path $repoRoot 'scripts/Test-ReleaseVersion.ps1') | Out-Null
 $dependabot = Read-RequiredFile '.github/dependabot.yml'
 Assert-Contains $dependabot 'package-ecosystem: nuget' 'Dependabot must monitor the NuGet test dependencies'
 Assert-Contains $dependabot 'directory: "/tests/CFDServiceBlackbox\.Tests"' 'Dependabot directory must be the test project'
-if ($dependabot -match 'directory:\s*["'']?/(?:src|$)') {
-    Fail 'Dependabot must not monitor production or repository-wide dependencies'
+Assert-Contains $dependabot 'package-ecosystem: npm' 'Dependabot must monitor frontend npm dependencies'
+Assert-Contains $dependabot 'directory: "/frontend"' 'Dependabot npm directory must be frontend'
+Assert-Contains $dependabot 'package-ecosystem: github-actions' 'Dependabot must monitor GitHub Actions'
+Assert-Contains $dependabot 'directory: "/"' 'Dependabot GitHub Actions directory must be repository root'
+$workflowFiles = Get-ChildItem -LiteralPath (Join-Path $repoRoot '.github/workflows') -File -Filter '*.yml'
+foreach ($workflowFile in $workflowFiles) {
+    foreach ($line in Get-Content -LiteralPath $workflowFile.FullName) {
+        if ($line -match '^\s*uses:\s*[^\s@]+@([^\s#]+)' -and $Matches[1] -notmatch '^[0-9a-f]{40}$') {
+            Fail "GitHub Action must use a full 40-character commit SHA: $($workflowFile.Name): $($line.Trim())"
+        }
+    }
 }
+& (Join-Path $repoRoot 'scripts/Test-SupplyChainPolicy.ps1') | Out-Null
 
 $forbiddenTracked = $tracked | Where-Object {
     $_ -match '(^|/)(runtime|bin|obj)(/|$)' -or
@@ -117,7 +167,7 @@ if ($scheduleUpdateRequest -match 'JsonPropertyName\("(?:url|endpoint|headers?|b
 }
 
 $markdownFiles = Get-ChildItem -LiteralPath $repoRoot -Recurse -File -Filter '*.md' |
-    Where-Object { $_.FullName -notmatch '[\\/](bin|obj|runtime|node_modules|dist)[\\/]' }
+    Where-Object { $_.FullName -notmatch '[\\/](artifacts|publish|TestResults|coverage|output|bin|obj|runtime|node_modules|dist|test-results)[\\/]' }
 $missingLinks = [System.Collections.Generic.List[string]]::new()
 $obsoletePathHits = [System.Collections.Generic.List[string]]::new()
 foreach ($file in $markdownFiles) {

@@ -1,9 +1,11 @@
 using CFDServiceBlackbox.Configuration;
 using CFDServiceBlackbox.Models;
+using CFDServiceBlackbox.Observability;
 using CFDServiceBlackbox.Security;
 using CFDServiceBlackbox.Storage;
 using CFDServiceBlackbox.Transport;
 using System.Diagnostics;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CFDServiceBlackbox.Execution;
 
@@ -12,15 +14,21 @@ public sealed class BlackboxScenarioExecutor
     private readonly BlackboxOptions _options;
     private readonly IBlackboxEvidenceStore _evidence;
     private readonly IBlackboxTransport _transport;
+    private readonly ILogger<BlackboxScenarioExecutor> _logger;
+    private readonly OperationalMetrics _metrics;
 
     public BlackboxScenarioExecutor(
         BlackboxOptions options,
         IBlackboxEvidenceStore evidence,
-        IBlackboxTransport transport)
+        IBlackboxTransport transport,
+        ILogger<BlackboxScenarioExecutor>? logger = null,
+        OperationalMetrics? metrics = null)
     {
         _options = options;
         _evidence = evidence;
         _transport = transport;
+        _logger = logger ?? NullLogger<BlackboxScenarioExecutor>.Instance;
+        _metrics = metrics ?? new OperationalMetrics();
     }
 
     public async Task<BlackboxExecutionOutcome> ExecuteAsync(
@@ -153,6 +161,7 @@ public sealed class BlackboxScenarioExecutor
             new BlackboxRunEvent(now, "step.completed", "scenario-dispatch", BlackboxRunState.BLOCKED, code, message),
             cancellationToken).ConfigureAwait(false);
         await _evidence.WriteResultAsync(run, cancellationToken).ConfigureAwait(false);
+        LogStepCompleted(run, run.Steps[^1]);
         return new BlackboxExecutionOutcome(BlackboxRunState.BLOCKED, code, message, code);
     }
 
@@ -198,6 +207,23 @@ public sealed class BlackboxScenarioExecutor
                 validation.Message),
             cancellationToken).ConfigureAwait(false);
         await _evidence.WriteResultAsync(run, cancellationToken).ConfigureAwait(false);
+        LogStepCompleted(run, step);
+    }
+
+    private void LogStepCompleted(BlackboxRunResult run, BlackboxStepResult step)
+    {
+        _metrics.RecordStepCompleted(step.State);
+        _logger.LogInformation(
+            OperationalEventIds.StepCompleted,
+            "Blackbox step completed. run_id={run_id} scenario_id={scenario_id} case_id={case_id} step_id={step_id} state={state} duration_ms={duration_ms} observed_code={observed_code} http_status={http_status}",
+            run.RunId,
+            run.ScenarioId,
+            step.CaseId,
+            step.StepId,
+            step.State,
+            step.DurationMs ?? 0,
+            step.ObservedCode,
+            step.HttpStatus);
     }
 
     private static (BlackboxRunState State, string Code, string Message) Summarize(

@@ -13,7 +13,8 @@ const stateLabels = {
   ERROR: "读取异常",
   RUNNING: "检查中",
   PENDING: "等待中",
-  CANCELLED: "已停止"
+  CANCELLED: "已停止",
+  INTERRUPTED: "异常中断"
 };
 
 const stepTitles = {
@@ -332,6 +333,7 @@ function latestRunCopy(run, steps, passedCount, attentionCount) {
   if (state === "INCONCLUSIVE") return { title: "结果待确认", message: text(run.message, "现有证据不足以形成最终结论。") };
   if (state === "ERROR") return { title: "检查出现异常", message: text(run.error_message, text(run.message, "检查未能正常完成。")) };
   if (state === "CANCELLED") return { title: "检查已停止", message: text(run.message, "检查在完成前已停止。") };
+  if (state === "INTERRUPTED") return { title: "检查异常中断", message: text(run.message, "进程退出导致检查中断，系统没有补跑或自动重试。") };
   if (pendingStates.has(state)) return { title: state === "RUNNING" ? "检查正在进行" : "检查等待开始", message: text(run.message, "结果尚未形成。") };
   return { title: "状态待确认", message: text(run.message, "当前结果状态无法识别。") };
 }

@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using CFDServiceBlackbox.Scheduling;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -12,6 +13,162 @@ namespace CFDServiceBlackbox.Tests;
 
 public sealed class BlackboxScheduleTests
 {
+    [Fact]
+    public async Task New_schedule_state_and_ledger_entries_write_current_schema_version()
+    {
+        await WithSchedulerAsync(
+            EnabledOptions(),
+            Beijing("2026-08-24 09:00"),
+            async (scheduler, _, root, clock) =>
+            {
+                var schedulesDirectory = Path.Combine(root, "runtime", "blackbox-runs", "schedules");
+                using (var state = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(schedulesDirectory, "state.json"))))
+                    Assert.Equal(1, state.RootElement.GetProperty("schema_version").GetInt32());
+
+                clock.SetUtcNow(Beijing("2026-08-24 10:00"));
+                await scheduler.TickAsync();
+
+                var lines = await File.ReadAllLinesAsync(Path.Combine(schedulesDirectory, "ledger.jsonl"));
+                Assert.NotEmpty(lines);
+                foreach (var line in lines)
+                {
+                    using var entry = JsonDocument.Parse(line);
+                    Assert.Equal(1, entry.RootElement.GetProperty("schema_version").GetInt32());
+                }
+            });
+    }
+
+    [Fact]
+    public async Task Legacy_unversioned_schedule_state_is_normalized_in_memory_and_not_rewritten_on_read()
+    {
+        var root = NewTempRoot();
+        try
+        {
+            var options = new BlackboxOptions();
+            options.Normalize();
+            options.RuntimeRoot = BlackboxOptions.ResolveRuntimeRoot(root, options.RuntimeRoot);
+            var store = new BlackboxEvidenceStore(root, options.RuntimeRoot);
+            var schedulesDirectory = Path.Combine(store.RootDirectory, "schedules");
+            Directory.CreateDirectory(schedulesDirectory);
+            const string legacyState = """
+                {
+                  "configuration": {
+                    "enabled": false,
+                    "scenario_id": "service.blackbox.foundation.v2",
+                    "weekdays": [1, 2, 3, 4, 5],
+                    "time_local": "10:00",
+                    "valid": true
+                  }
+                }
+                """;
+            var statePath = Path.Combine(schedulesDirectory, "state.json");
+            await File.WriteAllTextAsync(statePath, legacyState);
+            const string legacyLedger =
+                "{\"occurrence_key\":\"weekday-foundation-v1:legacy\"," +
+                "\"schedule_id\":\"weekday-foundation-v1\",\"status\":\"COMPLETED\"," +
+                "\"scheduled_for_utc\":\"2026-08-17T02:00:00Z\"," +
+                "\"recorded_at_utc\":\"2026-08-17T02:01:00Z\",\"run_id\":\"legacy-run\"}";
+            var ledgerPath = Path.Combine(schedulesDirectory, "ledger.jsonl");
+            await File.WriteAllTextAsync(ledgerPath, legacyLedger + Environment.NewLine);
+            var scheduler = new BlackboxScheduleService(
+                options,
+                new FakeScheduleRunManager(),
+                store,
+                new ManualTimeProvider(Beijing("2026-08-24 09:00")));
+
+            await scheduler.InitializeAsync();
+
+            Assert.Equal("DISABLED", (await scheduler.ListAsync()).Single().State);
+            Assert.Equal(legacyState, await File.ReadAllTextAsync(statePath));
+            Assert.Equal(legacyLedger + Environment.NewLine, await File.ReadAllTextAsync(ledgerPath));
+
+            var updated = await scheduler.UpdateAsync(
+                BlackboxScheduleConstants.ScheduleId,
+                ValidUpdate());
+            Assert.True(updated.Updated);
+            using var rewritten = JsonDocument.Parse(await File.ReadAllTextAsync(statePath));
+            Assert.Equal(1, rewritten.RootElement.GetProperty("schema_version").GetInt32());
+        }
+        finally
+        {
+            TryDelete(root);
+        }
+    }
+
+    [Fact]
+    public async Task Future_schedule_state_schema_is_suspended_without_overwriting_source()
+    {
+        var root = NewTempRoot();
+        try
+        {
+            var options = EnabledOptions();
+            options.Normalize();
+            options.RuntimeRoot = BlackboxOptions.ResolveRuntimeRoot(root, options.RuntimeRoot);
+            var store = new BlackboxEvidenceStore(root, options.RuntimeRoot);
+            var schedulesDirectory = Path.Combine(store.RootDirectory, "schedules");
+            Directory.CreateDirectory(schedulesDirectory);
+            const string futureState = "{\"schema_version\":2,\"configuration\":{\"enabled\":true}}";
+            var statePath = Path.Combine(schedulesDirectory, "state.json");
+            await File.WriteAllTextAsync(statePath, futureState);
+            var runs = new FakeScheduleRunManager();
+            var scheduler = new BlackboxScheduleService(
+                options,
+                runs,
+                store,
+                new ManualTimeProvider(Beijing("2026-08-24 10:00")));
+
+            await scheduler.InitializeAsync();
+            await scheduler.TickAsync();
+
+            var snapshot = (await scheduler.ListAsync()).Single();
+            Assert.Equal("SUSPENDED", snapshot.State);
+            Assert.Equal("SCHEDULE_STATE_SCHEMA_UNSUPPORTED", snapshot.SuspendedReason);
+            Assert.Equal(0, runs.StartCount);
+            Assert.Equal(futureState, await File.ReadAllTextAsync(statePath));
+        }
+        finally
+        {
+            TryDelete(root);
+        }
+    }
+
+    [Fact]
+    public async Task Future_schedule_ledger_schema_is_ignored_and_suspends_execution()
+    {
+        var root = NewTempRoot();
+        try
+        {
+            var options = EnabledOptions();
+            options.Normalize();
+            options.RuntimeRoot = BlackboxOptions.ResolveRuntimeRoot(root, options.RuntimeRoot);
+            var store = new BlackboxEvidenceStore(root, options.RuntimeRoot);
+            var schedulesDirectory = Path.Combine(store.RootDirectory, "schedules");
+            Directory.CreateDirectory(schedulesDirectory);
+            const string futureLedger = "{\"schema_version\":2,\"occurrence_key\":\"future\",\"schedule_id\":\"weekday-foundation-v1\",\"status\":\"CLAIMED\"}";
+            var ledgerPath = Path.Combine(schedulesDirectory, "ledger.jsonl");
+            await File.WriteAllTextAsync(ledgerPath, futureLedger + Environment.NewLine);
+            var runs = new FakeScheduleRunManager();
+            var scheduler = new BlackboxScheduleService(
+                options,
+                runs,
+                store,
+                new ManualTimeProvider(Beijing("2026-08-24 10:00")));
+
+            await scheduler.InitializeAsync();
+            await scheduler.TickAsync();
+
+            var snapshot = (await scheduler.ListAsync()).Single();
+            Assert.Equal("SUSPENDED", snapshot.State);
+            Assert.Equal("SCHEDULE_LEDGER_SCHEMA_UNSUPPORTED", snapshot.SuspendedReason);
+            Assert.Equal(0, runs.StartCount);
+            Assert.Equal(futureLedger + Environment.NewLine, await File.ReadAllTextAsync(ledgerPath));
+        }
+        finally
+        {
+            TryDelete(root);
+        }
+    }
+
     [Fact]
     public async Task Default_disabled_scheduler_never_creates_a_run()
     {
