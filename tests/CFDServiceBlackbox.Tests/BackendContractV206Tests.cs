@@ -185,7 +185,7 @@ public sealed class BackendContractV206Tests
         var unavailable = TestResponses.Json(503,
             """{"error":"production_update_unavailable","detail":"release metadata mismatch"}""");
         var leaked = TestResponses.Json(503,
-            """{"error":"production_update_unavailable","access_token":"secret"}""");
+            """{"error":"production_update_unavailable","access_token":"redacted"}""");
 
         var accepted = BlackboxResponseValidator.Validate("R1-P009-METADATA-MISMATCH", unavailable);
         var rejected = BlackboxResponseValidator.Validate("R1-P009-UNAVAILABLE", leaked);

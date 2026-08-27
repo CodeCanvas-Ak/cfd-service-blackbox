@@ -77,7 +77,7 @@
 
 GitHub 必需检查：PR #29 的两条 `quality` 均通过；首次 CI 曾因新测试夹具中的 secret-like 假值被卫生扫描正确阻断，改为明确 `redacted` 占位后，卫生扫描和对应敏感字段拒绝测试同时通过，未放宽任何扫描或验证规则。
 
-本机只读端点检查已通过：`/health/live` 为 HTTP 200 / `UP`，`/health/ready` 为 HTTP 200 / `ready=true`，`/api/status` 为本机 `READY`、Revit 2019 / Executor 2.0.6、`active_run_id=null`。`/api/scenarios` 返回 6 个新契约场景，均因未跟踪旧目标不在新 allowlist 而 `TARGET_URL_NOT_ALLOWED`；`release_metadata_configured=false`。该检查只证明本机服务与 fail-closed 门禁，未访问正式目标、未创建 `run_id`，也不是正式服务器 PASS。
+本机只读端点检查已通过：`/health/live` 为 HTTP 200 / `status=live`，`/health/ready` 为 HTTP 200 / `status=ready`，`/api/status` 为本机 `READY`、Revit 2019 / Executor 2.0.6、`active_run_id=null`。`/api/scenarios` 返回 6 个新契约场景，均因未跟踪旧目标不在新 allowlist 而 `TARGET_URL_NOT_ALLOWED`；`release_metadata_configured=false`。该检查只证明本机服务与 fail-closed 门禁，未访问正式目标、未创建 `run_id`，也不是正式服务器 PASS。
 
 ## 5. 本轮明确未做
 
