@@ -293,6 +293,8 @@ public sealed partial class AcceptanceBatchService : IAcceptanceBatchService
             isRiskAccepted && !IsSafeAuthorizationReference(request.RiskAuthorizationReference) ||
             !isRiskAccepted && request.RiskAuthorizationReference is not null)
             return Failure("ACCEPTANCE_MANUAL_STATUS_NOT_ALLOWED", "NOT_APPLICABLE 仅允许 legacy_bootstrap；RISK_ACCEPTED 仅允许 update_e2e 且必须提供直接风险授权引用。");
+        if (!track.AllowedStatuses.Contains(request.Status, StringComparer.Ordinal))
+            return Failure("ACCEPTANCE_MANUAL_STATUS_NOT_ALLOWED", "人工轨道不允许该结论状态。");
 
         track.Status = request.Status;
         track.RunId = null;

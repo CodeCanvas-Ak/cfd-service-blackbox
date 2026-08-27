@@ -19,6 +19,8 @@
 
 正式方案 P0 前三阶段的落地边界：第一阶段 P0-01～P0-05 已由 `foundation.v3` 固定 HTTP 场景覆盖，第二阶段 P0-06～P0-09 已由 `release-contract.v1` 覆盖；两者都必须在配置批准目标和 release metadata 后才可形成现场证据。第三阶段 2.0.6 干净安装、首次 Revit 启动与 enrollment 不由本机 HTTP Runner 执行，`scripts/Test-CleanInstallFixture.ps1` 只验证脱敏离线清单，真实安装必须在 Revit 2019 + WebView2 隔离设备上人工复核。前两阶段的本地 `PASSED`、服务 `READY`、下载响应或离线 fixture 均不等于正式服务器切流 PASS。
 
+后续可离线验证的更新门禁位于 `scripts/Test-UpdateRollbackFixture.ps1`：它仅使用 `%TEMP%` 合成目录覆盖 2.0.6→2.0.7 的版本发现、摘要/大小、pending/partial/staging 生命周期和更新失败回滚，并确保缺失/额外 payload、路径安全、旧文件与用户数据保留。脚本输出 `field_acceptance=NOT_EXECUTED`；真实代理绕过、WebSocket/多设备、正常 AI SSE、退出恢复、安装器和正式部署仍不在本机 Runner 范围内。
+
 ## 离线构建与测试
 
 从项目根目录执行：

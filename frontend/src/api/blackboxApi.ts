@@ -144,11 +144,16 @@ function isAcceptanceBatch(value: unknown): value is AcceptanceBatch {
 function isAcceptanceTrack(value: unknown) {
   if (!isRecord(value) || !Array.isArray(value.allowed_statuses)) return false;
   const knownManualStatuses = new Set(["PASSED", "FAILED", "BLOCKED", "INCONCLUSIVE", "NOT_AUTHORIZED", "NOT_APPLICABLE", "DEFERRED_BY_DESIGN", "RISK_ACCEPTED"]);
+  const knownAutomatedStatuses = new Set(["NOT_LINKED", "INVALIDATED", "PASSED", "FAILED", "BLOCKED", "INCONCLUSIVE", "ERROR", "CANCELLED", "INTERRUPTED"]);
   const allowedStatuses = value.allowed_statuses;
   const statusesAreValid = allowedStatuses.every((item) => typeof item === "string" && knownManualStatuses.has(item))
     && new Set(allowedStatuses).size === allowedStatuses.length;
   const statusScopeIsValid = !allowedStatuses.includes("NOT_APPLICABLE") || value.track_id === "legacy_bootstrap";
   const riskScopeIsValid = !allowedStatuses.includes("RISK_ACCEPTED") || value.track_id === "update_e2e";
+  const currentStatusIsValid = typeof value.status === "string"
+    && (value.kind === "AUTOMATED"
+      ? knownAutomatedStatuses.has(value.status)
+      : value.status === "NOT_REVIEWED" || (knownManualStatuses.has(value.status) && allowedStatuses.includes(value.status)));
   return statusesAreValid
     && statusScopeIsValid
     && riskScopeIsValid
@@ -158,7 +163,7 @@ function isAcceptanceTrack(value: unknown) {
     && typeof value.description === "string"
     && Array.isArray(value.requirement_ids)
     && value.requirement_ids.every((item) => typeof item === "string")
-    && typeof value.status === "string"
+    && currentStatusIsValid
     && (value.kind !== "AUTOMATED" || typeof value.scenario_id === "string")
     && (value.kind !== "AUTOMATED" || allowedStatuses.length === 0)
     && (value.kind !== "MANUAL" || allowedStatuses.length > 0);

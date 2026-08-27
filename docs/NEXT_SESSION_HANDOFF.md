@@ -93,6 +93,8 @@ GitHub 必需检查：PR #29 的两条 `quality` 均通过；首次 CI 曾因新
 - 第一阶段 P0-01～P0-05 已由 `service.blackbox.foundation.v3` 实现，覆盖固定入口、health、Agent、ping 和 JSON 404；仅可在批准目标和专用设备身份配置后执行。
 - 第二阶段 P0-06～P0-09 已由 `service.blackbox.release-contract.v1` 实现，覆盖固定 Setup/Update、拒绝矩阵和 production update；缺少批准 release metadata 时保持 fail-closed。
 - 第三阶段 2.0.6 干净安装、首次 Revit 启动和 enrollment 仍未实现为本机 HTTP 自动化；`scripts/Test-CleanInstallFixture.ps1` 仅校验脱敏离线安装清单和 fail-closed 变异。真实安装必须在 Revit 2019 + WebView2 隔离设备上由安装器/人工轨道完成。前两阶段自动化结果、本机 `READY`、下载 HTTP 200 或离线 fixture 均不能替代第三阶段，也不能构成正式切流 PASS。
+- 后续第 11～15.3 节中可在仓库内安全实现的部分已由 `scripts/Test-UpdateRollbackFixture.ps1` 覆盖：2.0.6→2.0.7 离线 metadata/pending/partial/apply 生命周期、同版本不重复、篡改摘要拒绝，以及五个更新阶段故障和八个 payload/路径/运行状态安全变异；脚本只操作 `%TEMP%`，结果明确为 `field_acceptance=NOT_EXECUTED`。这不是后续版本真实 E2E 或正式现场 PASS。
+- 验收批次人工状态现在按服务端登记的 `allowed_statuses` 重新校验，前端同时拒绝越权人工状态和未知自动化终态。WebSocket 认证/断线/多设备、正常 AI SSE/会话、退出/网络中断、安装/enrollment、代理恢复和正式部署仍保持外部人工或受控协议轨道。
 
 ## 6. 后续现场门禁
 
