@@ -32,7 +32,6 @@ if ($LASTEXITCODE -ne 0) { Fail 'git ls-files failed' }
 
 Read-RequiredFile 'CONTRIBUTING.md' | Out-Null
 Read-RequiredFile '.github/PULL_REQUEST_TEMPLATE.md' | Out-Null
-Read-RequiredFile 'tests/frontend/dashboard.test.mjs' | Out-Null
 $version = (Read-RequiredFile 'VERSION').Trim()
 if ($version -notmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$') {
     Fail 'VERSION must be valid SemVer 2.0.0'
@@ -92,6 +91,8 @@ foreach ($workflowFile in $workflowFiles) {
 
 $forbiddenTracked = $tracked | Where-Object {
     $_ -match '(^|/)(runtime|bin|obj)(/|$)' -or
+    $_ -match '^wwwroot/' -or
+    $_ -eq 'tests/frontend/dashboard.test.mjs' -or
     $_ -match '(^|/)blackbox\.config\.local\.json$'
 }
 if ($forbiddenTracked.Count -gt 0) {

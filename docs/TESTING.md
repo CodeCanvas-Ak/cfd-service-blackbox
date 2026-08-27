@@ -45,8 +45,6 @@ dotnet restore .\CFDServiceBlackbox.sln
 dotnet build .\CFDServiceBlackbox.sln -c Release --no-restore
 dotnet test .\CFDServiceBlackbox.sln -c Release --no-build --no-restore
 
-node --check .\wwwroot\app.js
-node --test .\tests\frontend\dashboard.test.mjs
 & .\scripts\Test-ReleaseVersion.ps1
 & .\scripts\Test-RuntimeRecoveryTools.ps1
 & .\scripts\New-SupplyChainInventory.ps1

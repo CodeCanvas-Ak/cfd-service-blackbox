@@ -70,14 +70,6 @@ jobs:
       - name: Offline tests
         run: dotnet test ./CFDServiceBlackbox.sln -c Release --no-build --no-restore
 
-      - name: JavaScript syntax check
-        shell: pwsh
-        run: node --check ./wwwroot/app.js
-
-      - name: Frontend regression tests
-        shell: pwsh
-        run: node --test ./tests/frontend/dashboard.test.mjs
-
       - name: Repository hygiene and Markdown links
         shell: pwsh
         run: ./scripts/Test-RepositoryHygiene.ps1
