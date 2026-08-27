@@ -19,18 +19,49 @@ if (Test-Path -LiteralPath .git) {
 
 ## 分支与提交
 
-从最新 `main` 创建短生命周期分支。分支名使用以下前缀，并以简短英文描述结尾：
+`main` 是受保护分支，所有变更（包括小型文档修改）都必须通过 PR 合并。开始编辑或提交前，先同步 `main` 并创建短生命周期 topic branch；不要先在 `main` 上提交，也不要尝试直接推送 `main`：
+
+```powershell
+git switch main
+git fetch origin
+git merge --ff-only origin/main
+git switch -c docs/example-description
+```
+
+如果代理预检确认需要命令级空代理覆盖，则只给上面的 `fetch` 命令增加覆盖，具体见下一节。分支名使用以下前缀，并以简短英文描述结尾：
 
 - `feat/<description>`：新增功能或契约能力
 - `fix/<description>`：缺陷修复
 - `docs/<description>`：只修改文档
 - `test/<description>`：测试和测试夹具
+- `chore/<description>`：不改变产品行为的仓库维护
 
 提交消息使用 Conventional Commit 风格的小写类型：
 
 - `feat:`、`fix:`、`test:`、`docs:`、`chore:`
 
-每个提交聚焦一个可解释的改动。不要在提交中混入无关格式化、构建产物、现场运行结果或秘密。较大的改动通过 PR 合并到 `main`；不要 force-push 或删除受保护的 `main` 分支。
+每个提交聚焦一个可解释的改动。不要在提交中混入无关格式化、构建产物、现场运行结果或秘密。所有改动都通过 PR 合并到 `main`；不要使用管理员权限绕过、force-push 或删除受保护的 `main` 分支。
+
+## 推送前的远端与代理预检
+
+提交或推送前先确认当前不在 `main`、`origin` 仍是批准的私有仓库，并检查 Git 是否配置了代理：
+
+```powershell
+git status --short --branch
+git remote get-url origin
+git config --show-origin --get-regexp '^(http|https)\.proxy$'
+Get-NetTCPConnection -LocalAddress '127.0.0.1' -LocalPort 7890 -State Listen -ErrorAction SilentlyContinue
+```
+
+若 Git 没有配置代理，或配置的代理正在监听，按正常命令执行。只有同时满足以下条件时，才使用一次性空代理覆盖：仓库配置指向 `http://127.0.0.1:7890`、该端口没有监听，并且当前网络允许直接访问已批准的 GitHub 私有仓库。不要为了推送修改仓库、全局或系统的永久代理配置。
+
+```powershell
+$topicBranch = (git branch --show-current).Trim()
+git -c http.proxy= -c https.proxy= fetch origin
+git -c http.proxy= -c https.proxy= push -u origin $topicBranch
+```
+
+如果直接访问也失败，应停止并报告网络阻塞，不要循环尝试不同代理、替换 remote 或改用其他外部服务。
 
 ## 质量门
 
@@ -82,6 +113,8 @@ React 前端变化还要进行只读首页加载检查。Markdown 或链接变�
 提交 PR 前请确认：
 
 - 改动范围和动机清楚，未混入无关文件；
+- 提交与推送发生在 topic branch，而不是 `main`，且 `origin` 仍是批准远端；
+- 已完成代理预检；如使用空代理覆盖，只作用于本次命令，未修改永久配置；
 - 已执行适用的 Release build、全量离线测试、网页语法或 Markdown 链接检查；
 - 未访问未经授权目标，未启动现场 Foundation，未创建或重试现场运行；
 - 未提交本机配置、`runtime/`、构建产物或秘密；
@@ -89,4 +122,26 @@ React 前端变化还要进行只读首页加载检查。Markdown 或链接变�
 - PR 描述填写风险、安全边界、验证结果，以及现场验收为“未执行”或唯一 `run_id`；
 - CI `quality` 检查通过，讨论已解决。
 
-PR 模板见 [`.github/PULL_REQUEST_TEMPLATE.md`](./.github/PULL_REQUEST_TEMPLATE.md)。合并前应确认目标分支为 `main`，并保留 CI 和评审记录。
+PR 模板见 [`.github/PULL_REQUEST_TEMPLATE.md`](./.github/PULL_REQUEST_TEMPLATE.md)。推送 topic branch 后创建 PR，并等待检查完成：
+
+```powershell
+$topicBranch = (git branch --show-current).Trim()
+gh pr create --base main --head $topicBranch
+gh pr checks <PR_NUMBER> --watch
+gh pr view <PR_NUMBER> --json mergeable,mergeStateStatus,statusCheckRollup
+gh run view <FAILED_RUN_ID> --log-failed
+```
+
+最后一条命令只在检查失败时执行，`FAILED_RUN_ID` 可从 `gh pr checks` 输出链接或 GitHub Actions 页面取得。当前 `main` 的必需检查是 `quality`。`Dependency governance` 若失败，不得只看红色状态就反复重跑：先读取失败日志。只有日志精确显示 `Dependency review is not supported on this repository`，并确认本次未修改依赖清单或锁文件时，才把它记录为当前仓库未启用 Dependency Graph / GitHub Advanced Security 所造成的能力限制；如果日志报告真实高危依赖或禁用许可证，必须停止合并并处理问题。任何非必需检查失败都不能替代或绕过 `quality`。
+
+确认 PR 目标为 `main`、`quality` 通过、讨论已解决后，按线性历史合并。不要给 `gh pr merge` 添加 `--delete-branch`；远端分支删除仍需所有者明确授权。
+
+```powershell
+gh pr merge <PR_NUMBER> --rebase
+git switch main
+git fetch --prune origin
+git merge --ff-only origin/main
+git status --short --branch
+```
+
+如果预检确认本次必须使用空代理覆盖，只给上述 `fetch` 命令增加同样的 `-c http.proxy= -c https.proxy=`。合并完成后保留 CI、评审记录和干净工作区。
