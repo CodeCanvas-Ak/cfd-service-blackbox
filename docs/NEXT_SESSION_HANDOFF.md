@@ -13,8 +13,9 @@
 ## 2. 当前工作区快照
 
 - 项目根：`C:\Users\w_ankaieryasen\Desktop\cfd-service-blackbox`。
-- topic branch：`codex/migrate-executor-2.0.6-contract`。
-- 起点：最新 `origin/main` 提交 `1a7ccd1be2345cdda21eac58212c451a885e15ad`（`docs: record disabled dependency review`）。
+- 迁移已通过 [PR #29](https://github.com/CodeCanvas-Ak/cfd-service-blackbox/pull/29) 以 rebase 线性方式合并；两条 `quality` 均通过，review thread 为 0。
+- 当前本地 `main` 已快进到 `origin/main` 的 `d2cf065e94c51b62dda58b6e5e2e10c2b018f3ca`；迁移主提交为 `aba2d15`，卫生扫描夹具修正为 `d2cf065`。
+- 原 topic branch `codex/migrate-executor-2.0.6-contract` 按所有者边界保留在远端，未擅自删除。
 - 批准的唯一远端仍为私有 `https://github.com/CodeCanvas-Ak/cfd-service-blackbox.git`。
 - 永久 Git 代理仍指向未监听的 `127.0.0.1:7890`；只能对本次 fetch/push 使用命令级空代理覆盖，不修改永久配置。
 - `127.0.0.1:43120` 在本轮开始时无监听。本机验证前发现 PID 29416 是父进程已退出、无 TCP 连接但锁定 Debug apphost 的本项目孤儿进程；核对路径后已停止。迁移实现后的首次只读检查使用 PID 28380；最终收尾检查再次从根目录脚本启动并核对 PID 26064 的可执行路径和命令行属于本项目。两次临时进程均已停止；交接时 43120 已恢复无监听，其他旧 PID、旧分支和旧服务快照均已失效。
@@ -71,8 +72,10 @@
 - .NET restore：通过；
 - Release build：0 warning / 0 error；
 - xUnit：191/191 通过；
-- 仓库卫生、Markdown 本地链接和明显秘密扫描：通过（tracked 180，Markdown 31）；
+- 仓库卫生、Markdown 本地链接和明显秘密扫描：通过（tracked 181，Markdown 31）；
 - `git diff --check`：通过。
+
+GitHub 必需检查：PR #29 的两条 `quality` 均通过；首次 CI 曾因新测试夹具中的 secret-like 假值被卫生扫描正确阻断，改为明确 `redacted` 占位后，卫生扫描和对应敏感字段拒绝测试同时通过，未放宽任何扫描或验证规则。
 
 本机只读端点检查已通过：`/health/live` 为 HTTP 200 / `UP`，`/health/ready` 为 HTTP 200 / `ready=true`，`/api/status` 为本机 `READY`、Revit 2019 / Executor 2.0.6、`active_run_id=null`。`/api/scenarios` 返回 6 个新契约场景，均因未跟踪旧目标不在新 allowlist 而 `TARGET_URL_NOT_ALLOWED`；`release_metadata_configured=false`。该检查只证明本机服务与 fail-closed 门禁，未访问正式目标、未创建 `run_id`，也不是正式服务器 PASS。
 
@@ -109,4 +112,4 @@
 
 ## 8. 下一步
 
-完成剩余离线门禁和本机只读健康检查后，将本 topic branch 提交并推送到批准的私有 `origin`，通过 PR 等待必需 `quality`、解决讨论并线性合并。不得直接推送 `main`、force-push、删除受保护分支或重新启用 `Dependency governance`。
+2.0.6 契约迁移的代码、ProofBoard、证据模型、文档、离线门禁、本机只读健康检查和 PR 合并均已完成。下一步不是继续扩大本机 Runner，而是在取得每条轨道的独立明确授权、批准目标、专用测试身份和受控证据位置后，按第 6 节分轨开展现场验收；不得把本轮 `quality`、本机 `READY` 或 fail-closed 结果写成正式服务器切流 PASS，也不得重新启用 `Dependency governance`。
