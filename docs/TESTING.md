@@ -47,6 +47,10 @@ dotnet test .\CFDServiceBlackbox.sln -c Release --no-build --no-restore
 
 node --check .\wwwroot\app.js
 node --test .\tests\frontend\dashboard.test.mjs
+& .\scripts\Test-ReleaseVersion.ps1
+& .\scripts\Test-RuntimeRecoveryTools.ps1
+& .\scripts\New-SupplyChainInventory.ps1
+& .\scripts\Test-SupplyChainPolicy.ps1
 & .\scripts\Test-RepositoryHygiene.ps1
 git diff --check
 ```
@@ -66,7 +70,10 @@ git diff --check
 | 证据格式或 EvidenceStore | 最终提交、两份 SHA 绑定、提交后不可写、篡改隔离、脱敏 | BLACKBOX、ADR、handoff |
 | run provenance / `evidence_integrity` | MANUAL/SCHEDULED 来源、场景契约、Runner 版本、目标/设备/授权脱敏指纹、版本基线；目录 `run_id` 绑定、SHA/最终提交篡改后 fail-closed | BLACKBOX、REPO_MAP、handoff |
 | 本机 API 或响应模型 | 允许/拒绝路由、只接受登记 `scenario_id`、查询和取消 | README、BLACKBOX、REPO_MAP |
-| 验收批次 | 固定 9 轨、自动 run 的场景/终态/完整性/授权窗/冻结环境校验、读取时重新校验、人工字段/授权窗、原子持久化、坏状态 fail-closed；`READY_FOR_OWNER_REVIEW` 不映射为 PASS | README、BLACKBOX、REPO_MAP、handoff |
+| API 版本或机器合同 | `/api/v1` 与 legacy alias 同处理器、Location、严格未知字段、OpenAPI/Schema/Registry、构建后的 React 资产、Recording Transport 零目标请求 | API_COMPATIBILITY、REPO_MAP、handoff |
+| 历史分页/索引 | 稳定 cursor 不重不漏、筛选绑定、坏索引回退且原证据字节不变、终态缓存/锁释放、1,000/10,000 容量基准 | BLACKBOX、HISTORY_CAPACITY、handoff |
+| 健康、日志或本机身份 | liveness/readiness/metrics、结构化脱敏日志与 correlation、能力过期/恶意 Origin、第二实例写盘前退出、通知禁用和目标重试 0 | ARCHITECTURE、RUNBOOK、THREAT_MODEL、handoff |
+| 验收批次 | 固定 9 轨、自动 run 的场景/终态/完整性/授权窗/冻结环境校验、读取时重新校验、人工字段/授权窗、受控归因/缺陷引用、脱敏环境档案、原子持久化、坏状态 fail-closed；`READY_FOR_OWNER_REVIEW` 不映射为 PASS | README、BLACKBOX、REPO_MAP、handoff |
 | 调度配置、计划或台账 | 默认零请求、受限字段保存不执行、固定计划/场景 allowlist、授权有效期、时区/窗口、单次触发、防重复、无排队/重试/补跑、非 PASS/坏证据暂停、重启恢复 | README、BLACKBOX、TESTING、REPO_MAP、handoff |
 | React 前端 | typecheck、lint、Vitest、build；桌面网页端 hash 模块导航、单模块显示、刷新和浏览器历史；Playwright 只用模拟 API 或默认阻断态 | 不把页面测试写成现场 PASS |
 | 回归趋势与基线对比 | 同场景终态筛选、默认上一次/切换旧基线、步骤新增异常与恢复、耗时差、证据完整性、单记录空态、浏览器流程 | 历史趋势不外推为当前现场 PASS |
@@ -176,6 +183,8 @@ runtime/blackbox-runs/runs/<run_id>/
 ```
 
 `result.json`、`events.jsonl`、`final.commit` 必须属于同一 run；最终 marker 绑定前两份文件 SHA-256，提交后不可写。任何缺失、ID/SHA 不一致或篡改均为 `ERROR / FINAL_EVIDENCE_NOT_COMMITTED`。
+
+离线恢复回归还必须覆盖：创建 run 后、写事件后、写运行中结果后和写最终 marker 前四个终止点；启动只做本机收敛且 Fake Transport 请求数为 0。`PENDING/RUNNING` 收敛为已提交的 `INTERRUPTED`，终态但未提交的结果保持隔离，不能转成 PASS。测试同时覆盖 JSONL 最后半行、未来开始时间造成的时钟回拨、磁盘满和权限拒绝故障注入；任一耐久写失败都不得留下 `final.commit`。中间 JSONL 坏行或恢复落盘失败应阻止安全初始化，不能静默启动后继续调度。
 
 人工/协议记录至少包含测试编号、人员和设备别名、Windows/Revit/Executor 版本、时间、预期、实际、Pass/Fail、受控截图或日志引用以及是否阻塞后续测试。完整身份和原始响应只能保存在批准的企业内部证据区。
 

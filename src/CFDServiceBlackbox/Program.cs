@@ -1,8 +1,12 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using CFDServiceBlackbox.Api;
 using CFDServiceBlackbox.Acceptance;
 using CFDServiceBlackbox.Configuration;
 using CFDServiceBlackbox.Execution;
+using CFDServiceBlackbox.Infrastructure;
 using CFDServiceBlackbox.Models;
+using CFDServiceBlackbox.Observability;
 using CFDServiceBlackbox.Security;
 using CFDServiceBlackbox.Storage;
 using CFDServiceBlackbox.Scheduling;
@@ -14,11 +18,77 @@ var webRootPath = Path.Combine(AppContext.BaseDirectory, "wwwroot");
 var options = BlackboxOptions.Load(launchDirectory);
 options.RuntimeRoot = BlackboxOptions.ResolveRuntimeRoot(launchDirectory, options.RuntimeRoot);
 
+RuntimeRootProcessLock? runtimeRootLock = null;
+var persistenceDryRun = args.Contains("--migrate-persistence", StringComparer.Ordinal) &&
+                        !args.Contains("--apply", StringComparer.Ordinal);
+if (!persistenceDryRun)
+{
+    runtimeRootLock = RuntimeRootProcessLock.TryAcquire(options.RuntimeRoot);
+    if (!runtimeRootLock.Acquired)
+    {
+        Console.Error.WriteLine(JsonSerializer.Serialize(new
+        {
+            event_id = OperationalEventIds.RuntimeRootAlreadyOwned.Id,
+            event_name = OperationalEventIds.RuntimeRootAlreadyOwned.Name,
+            code = "RUNTIME_ROOT_ALREADY_OWNED",
+            target_accessed = false
+        }, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        runtimeRootLock.Dispose();
+        Environment.ExitCode = 23;
+        return;
+    }
+}
+using (runtimeRootLock)
+{
+
+if (args.Contains("--migrate-persistence", StringComparer.Ordinal))
+{
+    var allowedArguments = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "--migrate-persistence",
+        "--apply",
+        "--confirm-runtime-quiesced",
+        "--confirm-backup-created"
+    };
+    var unknownArguments = args.Where(argument => !allowedArguments.Contains(argument)).ToArray();
+    if (unknownArguments.Length > 0)
+        throw new ArgumentException("Unknown persistence migration argument.");
+
+    var applyMigration = args.Contains("--apply", StringComparer.Ordinal);
+    if (applyMigration &&
+        (!args.Contains("--confirm-runtime-quiesced", StringComparer.Ordinal) ||
+         !args.Contains("--confirm-backup-created", StringComparer.Ordinal)))
+    {
+        throw new InvalidOperationException(
+            "Applied persistence migration requires a quiesced runtime and a verified external backup.");
+    }
+
+    var migration = new PersistenceMigrationService(options.RuntimeRoot);
+    var migrationResults = await migration.MigrateAsync(dryRun: !applyMigration).ConfigureAwait(false);
+    Console.WriteLine(JsonSerializer.Serialize(
+        new
+        {
+            mode = applyMigration ? "APPLY" : "DRY_RUN",
+            target_accessed = false,
+            runtime_root = "<configured-runtime-root>",
+            results = migrationResults
+        },
+        new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+    return;
+}
+
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 {
     Args = args,
     ContentRootPath = launchDirectory,
     WebRootPath = webRootPath
+});
+builder.Logging.ClearProviders();
+builder.Logging.AddJsonConsole(logging =>
+{
+    logging.IncludeScopes = true;
+    logging.UseUtcTimestamp = true;
+    logging.TimestampFormat = "O";
 });
 builder.WebHost.UseUrls(options.ServerUrl);
 builder.Services.AddSingleton(options);
@@ -39,11 +109,18 @@ builder.Services.AddSingleton<IBlackboxTransport>(sp =>
 builder.Services.AddSingleton<BlackboxScenarioExecutor>();
 builder.Services.AddSingleton<IBlackboxRunManager, BlackboxRunManager>();
 builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<LocalWriteCapabilityService>();
+builder.Services.AddSingleton<OperationalMetrics>();
+builder.Services.AddSingleton<IRuntimeDiskProbe, RuntimeDiskProbe>();
+builder.Services.AddSingleton<OperationalHealthService>();
 builder.Services.AddSingleton<IAcceptanceBatchService, AcceptanceBatchService>();
 builder.Services.AddSingleton<IBlackboxScheduleService, BlackboxScheduleService>();
 builder.Services.AddHostedService<BlackboxScheduleWorker>();
+builder.Services.ConfigureHttpJsonOptions(json =>
+    json.SerializerOptions.UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow);
 
 var app = builder.Build();
+app.UseMiddleware<OperationalLoggingMiddleware>();
 app.UseExceptionHandler(errorApp => errorApp.Run(async context =>
 {
     context.Response.StatusCode = StatusCodes.Status500InternalServerError;
@@ -64,6 +141,8 @@ app.Use(async (context, next) =>
     context.Response.Headers.XContentTypeOptions = "nosniff";
     await next(context).ConfigureAwait(false);
 });
+app.UseApiVersionCompatibility();
+app.UseRouting();
 app.UseMiddleware<LocalControlPlaneSecurity>();
 app.UseDefaultFiles();
 app.UseStaticFiles(new StaticFileOptions
@@ -125,6 +204,27 @@ app.MapGet("/api/status", (IBlackboxRunManager runs, BlackboxOptions cfg) =>
         allow_command_tests = cfg.AllowCommandTests,
         allow_sse_negative_tests = cfg.AllowSseNegativeTests
     }));
+
+app.MapGet("/health/live", () => Results.Ok(new
+{
+    status = "UP",
+    target_accessed = false
+}));
+
+app.MapGet("/health/ready", async (
+    OperationalHealthService health,
+    CancellationToken cancellationToken) =>
+{
+    var snapshot = await health.ReadAsync(cancellationToken).ConfigureAwait(false);
+    return Results.Json(snapshot, statusCode: snapshot.Ready
+        ? StatusCodes.Status200OK
+        : StatusCodes.Status503ServiceUnavailable);
+});
+
+app.MapGet("/api/metrics", async (
+    OperationalHealthService health,
+    CancellationToken cancellationToken) =>
+    Results.Ok(await health.ReadAsync(cancellationToken).ConfigureAwait(false)));
 
 app.MapGet("/api/scenarios", (IBlackboxRunManager runs, BlackboxOptions cfg) =>
     Results.Ok(runs.Scenarios.Select(scenario => new
@@ -195,8 +295,23 @@ app.MapPost("/api/runs", async (
     };
 }).WithName("CreateBlackboxRun");
 
-app.MapGet("/api/runs", async (IBlackboxRunManager runs, CancellationToken cancellationToken) =>
-    Results.Ok(await runs.ListAsync(cancellationToken).ConfigureAwait(false)));
+app.MapGet("/api/runs", async (
+    HttpRequest request,
+    IBlackboxRunManager runs,
+    CancellationToken cancellationToken) =>
+{
+    if (!BlackboxHistoryQueryParser.TryParse(request.Query, out var query, out var error))
+    {
+        return Results.BadRequest(new
+        {
+            code = "INVALID_HISTORY_QUERY",
+            error = "INVALID_HISTORY_QUERY",
+            message = error
+        });
+    }
+
+    return Results.Ok(await runs.ListAsync(query, cancellationToken).ConfigureAwait(false));
+});
 
 app.MapPost("/api/acceptance-batches", async (
     AcceptanceBatchCreateRequest request,
@@ -326,6 +441,9 @@ app.MapPost("/api/runs/{runId}/cancel", async (
     });
 });
 
+app.MapApiContractEndpoints();
+
 await app.RunAsync();
+}
 
 public partial class Program { }

@@ -71,7 +71,18 @@
 
 `202 Accepted` 只代表本机已接受并异步启动该 run，不代表目标已响应或存在等待队列。只有运行进入明确终态并形成完整 `final.commit`，才能复核该 Runner 场景。
 
-ProofBoard 的回归趋势和基线对比是 `/api/runs` 已提交历史的派生视图：只比较相同 `scenario_id` 的终态记录，不纳入活动运行或被证据仓库隔离的记录，也不改写原始证据。每个新 run 冻结来源、场景契约、Runner 版本、目标/设备脱敏指纹和 Revit/Executor 基线；后端以最终提交和两份 SHA 返回 `evidence_integrity`。趋势、耗时差、基线到本轮的证据完整性及步骤/断言级“新增异常/恢复”只用于定位退化；历史基线即使为 `PASSED`，也不能证明正式服务器当前状态或替代新的唯一 `run_id`。当前历史读取仍逐条校验原始证据；分页和可重建派生索引留作后续容量优化，原始 `result.json`、`events.jsonl`、`final.commit` 始终是权威。
+ProofBoard 的回归趋势和基线对比是 `/api/runs` 已提交历史的派生视图：只比较相同 `scenario_id` 的终态记录，不纳入活动运行或被证据仓库隔离的记录，也不改写原始证据。每个新 run 冻结来源、场景契约、Runner 版本、目标/设备脱敏指纹和 Revit/Executor 基线；后端以最终提交和两份 SHA 返回 `evidence_integrity`。趋势、耗时差、基线到本轮的证据完整性及步骤/断言级“新增异常/恢复”只用于定位退化；历史基线即使为 `PASSED`，也不能证明正式服务器当前状态或替代新的唯一 `run_id`。历史 API 使用稳定游标分页，并支持场景、UTC 时间和终态筛选；`history-index.v1.json` 只负责摘要定位，缺失、陈旧或损坏时从原证据重建，每个返回 run 仍逐条校验三件套。原始 `result.json`、`events.jsonl`、`final.commit` 始终是权威。
+
+### 中断恢复与耐久提交
+
+- 新写 `result.json`、`events.jsonl` 每一行和 `final.commit` 都包含 `schema_version=1`。旧无版本证据按 legacy 只读兼容并只在内存中规范化；显式未知未来版本保持原文件、以 `PERSISTENCE_SCHEMA_UNSUPPORTED` 隔离，不能猜测迁移或恢复成 PASS。
+- 启动时只扫描本机 `runtime_root/runs/`。没有 `final.commit` 的 `PENDING/RUNNING` 会收敛为终态 `INTERRUPTED / RUN_INTERRUPTED_BY_PROCESS_EXIT`；恢复不调用 Transport、不补跑、不重试目标，并保留原 `target_accessed` 事实。
+- 恢复时若本机时钟早于 `started_at_utc`，`ended_at_utc` 固定为开始时间且 `duration_ms=0`，不制造负时长。恢复再次中断时，只允许继续提交同一个 `INTERRUPTED` 结果。
+- `result.json` 和 `events.jsonl` 的每次更新都先写同目录临时文件、写穿并 `Flush(true)`，再替换目标文件。JSONL 仅允许丢弃进程终止遗留的最后半行；中间坏行会让恢复失败关闭。
+- 最终提交严格按 `result.json` → `events.jsonl` 完整 completion event → `final.commit` 顺序落盘。marker 最后写并绑定前两份文件 SHA；缺失、截断、权限拒绝或容量失败都不能形成已提交 PASS。
+- 进程在终态结果已写、marker 尚未写时退出，该 run 不会被猜测为 `INTERRUPTED`，而是保持 `FINAL_EVIDENCE_NOT_COMMITTED` 隔离。仅创建了目录但没有有效 `result.json` 的记录以 `RUN_EVIDENCE_INCOMPLETE` 告警隔离。
+
+这里的写穿、flush 和同目录替换建立的是本机文件系统耐久协议，不等于不可否认审计签名；拥有目录写权限的人仍可能同时改写全部文件。
 
 ## 验收批次契约
 

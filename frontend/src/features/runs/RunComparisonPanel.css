@@ -27,7 +27,7 @@
 .comparison-bar-slot { display: flex; align-items: flex-end; justify-content: center; width: 100%; height: 100%; }
 .comparison-bar { width: min(24px, 70%); min-height: 10px; border-radius: 4px 4px 0 0; background: #8fa4b3; }
 .comparison-bar.state-passed { background: #58a278; }
-.comparison-bar.state-failed, .comparison-bar.state-error { background: #ca6e65; }
+.comparison-bar.state-failed, .comparison-bar.state-error, .comparison-bar.state-interrupted { background: #ca6e65; }
 .comparison-bar.state-blocked, .comparison-bar.state-inconclusive { background: #c6a14f; }
 .comparison-bar-item small { width: 100%; color: var(--subtle); font-size: 8px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .comparison-bar-item .comparison-trend-date { color: var(--ink); font-weight: 700; }

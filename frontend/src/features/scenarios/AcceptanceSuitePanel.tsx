@@ -74,7 +74,7 @@ function getTrackState(steps: BlackboxRunStep[], total: number, runState?: strin
     return isTerminalState(normalizedRunState) ? normalizedRunState : "PENDING";
   }
   const states = steps.map((step) => normalizeState(step.state));
-  for (const state of ["ERROR", "INCONCLUSIVE", "FAILED", "BLOCKED", "CANCELLED", "RUNNING", "PENDING", "UNKNOWN"])
+  for (const state of ["ERROR", "INTERRUPTED", "INCONCLUSIVE", "FAILED", "BLOCKED", "CANCELLED", "RUNNING", "PENDING", "UNKNOWN"])
     if (states.includes(state)) return state;
   if (steps.length < total)
     return normalizedRunState && isTerminalState(normalizedRunState) ? normalizedRunState : "RUNNING";

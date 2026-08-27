@@ -15,6 +15,8 @@ cfd-service-blackbox/
 ├─ AGENTS.md                         操作和安全边界
 ├─ README.md                         安装、构建、启动入口
 ├─ CONTRIBUTING.md                   Git、CI 和变更规范
+├─ VERSION / Directory.Build.props   唯一 SemVer 与 .NET 版本绑定
+├─ CHANGELOG.md / SECURITY.md        版本记录与私密安全报告边界
 ├─ Start-CFDServiceBlackbox.ps1      根目录启动器
 ├─ blackbox.config.example.json      fail-closed 配置示例
 ├─ global.json                       .NET SDK 8.0.423
@@ -39,12 +41,14 @@ cfd-service-blackbox/
 │  └─ Storage/                       证据存储和公开路径策略
 ├─ tests/CFDServiceBlackbox.Tests/   xUnit 离线测试
 ├─ tests/frontend/                   旧静态页面回归
-├─ scripts/Test-RepositoryHygiene.ps1
+├─ scripts/                          卫生、版本/发布、runtime 备份校验与恢复工具
 ├─ docs/
 │  ├─ BLACKBOX.md                    当前自动化契约
 │  ├─ TESTING.md                     分轨测试和切流判定
 │  ├─ NEXT_SESSION_HANDOFF.md         当前易变状态
 │  ├─ REPO_MAP.md                    本文件
+│  ├─ operations/                    发布回滚、兼容矩阵、备份恢复和事件 Runbook
+│  ├─ security/                      威胁模型
 │  ├─ adr/                            架构决策
 │  └─ reference/
 │     ├─ revit-executor-test-plan.md 当前正式方案输入
@@ -155,7 +159,9 @@ BackgroundService
 
 ProofBoard 使用同源相对路径和动态场景，不需要为新场景硬编码任意目标参数。桌面网页端左侧栏使用 hash 导航，一次只显示一个模块；刷新和浏览器历史会恢复模块。`RunComparisonPanel` 在前端对同一 `scenario_id` 的已提交终态历史做派生比较，默认以最新一轮对比上一次，也可切换更早基线；选择只影响当前视图，不写回运行或证据。运行模型同时携带非秘密 provenance 和后端校验的 `evidence_integrity`。
 
-验收批次将 4 条自动化轨道与 5 条人工轨道汇总为 `INCOMPLETE`、`BLOCKED` 或 `READY_FOR_OWNER_REVIEW`。自动证据必须满足场景、终态、完整性、授权窗口和冻结环境，并在读取时重新校验；最后一种状态不是 PASS 或切流授权。批次状态位于 `runtime_root/acceptance-batches/state.json`，不替代 run 原始证据。当前 `/api/runs` 仍逐条读取并校验证据；分页和可重建派生索引为后续容量优化。
+验收批次将 4 条自动化轨道与 5 条人工轨道汇总为 `INCOMPLETE`、`BLOCKED` 或 `READY_FOR_OWNER_REVIEW`。自动证据必须满足场景、终态、完整性、授权窗口和冻结环境，并在读取时重新校验；最后一种状态不是 PASS 或切流授权。批次还可保存受控问题归因、内部缺陷引用，以及设备/模型别名、Revit/Executor 版本、授权状态和最后在线时间组成的脱敏环境档案；不保存完整身份或 Credential。批次状态位于 `runtime_root/acceptance-batches/state.json`，不替代 run 原始证据。
+
+`/api/runs` 使用 `started_at_utc DESC, run_id DESC` 稳定游标，支持场景、UTC 时间、终态和页大小筛选。`runtime_root/history-index.v1.json` 是可重建派生索引；损坏时从原证据回扫，每个返回 run 仍校验 `final.commit` 和 SHA。终态完成后释放内存句柄和锁。容量基准与预算见 [`operations/HISTORY_CAPACITY.md`](./operations/HISTORY_CAPACITY.md)。
 
 调度配置和状态保存在 `runtime_root/schedules/state.json`，追加 occurrence 台账保存在 `runtime_root/schedules/ledger.jsonl`；它们不代替 `runs/<run_id>/` 下的最终证据。配置写入口拒绝任意 Cron、URL、Header、正文、Command ID、场景数组和未知字段，当前只允许 Foundation，保存不等于立即运行。
 

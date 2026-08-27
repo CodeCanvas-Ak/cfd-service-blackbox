@@ -12,14 +12,16 @@ public enum BlackboxRunState
     BLOCKED,
     INCONCLUSIVE,
     ERROR,
-    CANCELLED
+    CANCELLED,
+    INTERRUPTED
 }
 
 public static class BlackboxRunStateExtensions
 {
     public static bool IsTerminal(this BlackboxRunState state) => state is
         BlackboxRunState.PASSED or BlackboxRunState.FAILED or BlackboxRunState.BLOCKED or
-        BlackboxRunState.INCONCLUSIVE or BlackboxRunState.ERROR or BlackboxRunState.CANCELLED;
+        BlackboxRunState.INCONCLUSIVE or BlackboxRunState.ERROR or BlackboxRunState.CANCELLED or
+        BlackboxRunState.INTERRUPTED;
 }
 
 public static class BlackboxScenarioIds
@@ -206,6 +208,9 @@ public sealed class BlackboxRunProvenance
 
 public sealed class BlackboxRunResult
 {
+    [JsonPropertyName("schema_version")]
+    public int SchemaVersion { get; set; } = 1;
+
     [JsonPropertyName("run_id")]
     public string RunId { get; set; } = string.Empty;
 
@@ -269,7 +274,8 @@ public sealed record BlackboxRunEvent(
     BlackboxRunState? State = null,
     string? Code = null,
     string? Message = null,
-    [property: JsonPropertyName("final_commit_id")] string? FinalCommitId = null);
+    [property: JsonPropertyName("final_commit_id")] string? FinalCommitId = null,
+    [property: JsonPropertyName("schema_version")] int SchemaVersion = 1);
 
 public sealed record BlackboxStartRunResult(
     bool Started,
@@ -283,11 +289,21 @@ public sealed record BlackboxCancelResult(
     BlackboxRunResult? Run);
 
 public sealed record BlackboxHistoryWarning(
-    string Code,
-    string RunId,
-    string Reason,
-    string Message);
+    [property: JsonPropertyName("code")] string Code,
+    [property: JsonPropertyName("run_id")] string RunId,
+    [property: JsonPropertyName("reason")] string Reason,
+    [property: JsonPropertyName("message")] string Message);
+
+public sealed record BlackboxHistoryQuery(
+    string? ScenarioId = null,
+    DateTimeOffset? StartedFromUtc = null,
+    DateTimeOffset? StartedToUtc = null,
+    IReadOnlyCollection<BlackboxRunState>? TerminalStates = null,
+    int? PageSize = null,
+    string? Cursor = null);
 
 public sealed record BlackboxHistoryResult(
-    IReadOnlyList<BlackboxRunResult> Runs,
-    IReadOnlyList<BlackboxHistoryWarning> Warnings);
+    [property: JsonPropertyName("runs")] IReadOnlyList<BlackboxRunResult> Runs,
+    [property: JsonPropertyName("warnings")] IReadOnlyList<BlackboxHistoryWarning> Warnings,
+    [property: JsonPropertyName("next_cursor")] string? NextCursor = null,
+    [property: JsonPropertyName("has_more")] bool HasMore = false);

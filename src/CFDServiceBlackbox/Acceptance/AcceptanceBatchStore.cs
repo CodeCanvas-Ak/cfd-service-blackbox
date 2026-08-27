@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using CFDServiceBlackbox.Models;
+using CFDServiceBlackbox.Storage;
 
 namespace CFDServiceBlackbox.Acceptance;
 
@@ -29,15 +30,19 @@ internal sealed class AcceptanceBatchStore
         try
         {
             await using var stream = File.OpenRead(StatePath());
-            var loaded = await JsonSerializer.DeserializeAsync<AcceptanceBatchPersistentState>(
-                stream,
-                JsonOptions,
-                cancellationToken).ConfigureAwait(false);
+            using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
+            PersistenceSchema.IsLegacyUnversioned(document.RootElement);
+            var loaded = document.RootElement.Deserialize<AcceptanceBatchPersistentState>(JsonOptions);
             if (loaded is null || !IsValidState(loaded))
                 throw new InvalidDataException("Acceptance batch state is invalid.");
+            loaded.SchemaVersion = PersistenceSchema.CurrentVersion;
             _state = loaded;
         }
         catch (OperationCanceledException) { throw; }
+        catch (UnsupportedPersistenceSchemaException ex)
+        {
+            throw new InvalidDataException(ex.Message, ex);
+        }
         catch (InvalidDataException) { throw; }
         catch (Exception ex)
         {
@@ -140,6 +145,19 @@ internal sealed class AcceptanceBatchStore
                 batch.Tracks.Select(track => track.TrackId).Distinct(StringComparer.Ordinal).Count() != batch.Tracks.Count)
                 return false;
 
+            if (batch.EnvironmentProfile is not null &&
+                (!AcceptanceBatchService.IsSafeAlias(batch.EnvironmentProfile.DeviceAlias) ||
+                 !AcceptanceBatchService.IsSafeAlias(batch.EnvironmentProfile.TestModelAlias) ||
+                 batch.EnvironmentProfile.DeviceAlias != batch.DeviceAlias ||
+                 batch.EnvironmentProfile.TestModelAlias != batch.TestModelAlias ||
+                 string.IsNullOrWhiteSpace(batch.EnvironmentProfile.RevitVersion) ||
+                 string.IsNullOrWhiteSpace(batch.EnvironmentProfile.ExecutorVersion) ||
+                 !AcceptanceAuthorizationStates.All.Contains(batch.EnvironmentProfile.AuthorizationState) ||
+                 batch.EnvironmentProfile.LastOnlineAtUtc.Offset != TimeSpan.Zero ||
+                 batch.EnvironmentProfile.LastOnlineAtUtc < batch.AuthorizedFromUtc ||
+                 batch.EnvironmentProfile.LastOnlineAtUtc > batch.AuthorizedUntilUtc))
+                return false;
+
             var linkedAutomated = batch.Tracks.Any(track =>
                 track.Kind == AcceptanceTrackKinds.Automated && track.RunId is not null);
             if (linkedAutomated != (batch.AutomatedEnvironment is not null) ||
@@ -148,6 +166,17 @@ internal sealed class AcceptanceBatchStore
 
             foreach (var track in batch.Tracks)
             {
+                if ((track.AttributionCategory is null) != (track.InternalDefectReference is null) &&
+                    track.AttributionCategory is null)
+                    return false;
+                if (track.AttributionCategory is not null &&
+                    !AcceptanceAttributionCategories.All.Contains(track.AttributionCategory))
+                    return false;
+                if (track.InternalDefectReference is not null &&
+                    (!track.InternalDefectReference.StartsWith("internal-defect:", StringComparison.Ordinal) ||
+                     track.InternalDefectReference.Length > 80 ||
+                     track.InternalDefectReference.Any(char.IsControl)))
+                    return false;
                 if (AcceptanceTrackIds.AutomatedScenarioIds.TryGetValue(track.TrackId, out var scenarioId))
                 {
                     var notLinked = track.Status == AcceptanceTrackStatuses.NotLinked && track.RunId is null;
@@ -208,6 +237,9 @@ internal sealed class AcceptanceBatchStore
 
     private sealed class AcceptanceBatchPersistentState
     {
+        [JsonPropertyName("schema_version")]
+        public int SchemaVersion { get; set; } = PersistenceSchema.CurrentVersion;
+
         [JsonPropertyName("batches")]
         public List<AcceptanceBatch> Batches { get; set; } = [];
     }

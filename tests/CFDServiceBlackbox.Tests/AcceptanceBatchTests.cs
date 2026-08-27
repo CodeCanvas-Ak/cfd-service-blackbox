@@ -1,4 +1,6 @@
 using CFDServiceBlackbox.Acceptance;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace CFDServiceBlackbox.Tests;
 
@@ -21,9 +23,54 @@ public sealed class AcceptanceBatchTests
             Assert.True(File.Exists(statePath));
             Assert.Empty(Directory.EnumerateFiles(Path.GetDirectoryName(statePath)!, "*.tmp.*"));
             var state = await File.ReadAllTextAsync(statePath);
+            using var stateDocument = JsonDocument.Parse(state);
+            Assert.Equal(1, stateDocument.RootElement.GetProperty("schema_version").GetInt32());
             Assert.DoesNotContain("AUTH-secret-value", state, StringComparison.Ordinal);
             Assert.Contains("authorization_reference_fingerprint", state, StringComparison.Ordinal);
             Assert.Matches("[a-f0-9]{16}", created.Batch.AuthorizationReferenceFingerprint);
+        });
+    }
+
+    [Fact]
+    public async Task Legacy_unversioned_acceptance_state_is_read_without_rewrite_then_saved_as_current()
+    {
+        await WithServiceAsync(async (service, store, runs, clock) =>
+        {
+            var created = await service.CreateAsync(ValidCreateRequest());
+            Assert.True(created.Succeeded);
+            var statePath = Path.Combine(store.RootDirectory, "acceptance-batches", "state.json");
+            var root = JsonNode.Parse(await File.ReadAllTextAsync(statePath))!.AsObject();
+            root.Remove("schema_version");
+            var legacyState = root.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+            await File.WriteAllTextAsync(statePath, legacyState);
+
+            var restarted = new AcceptanceBatchService(store, runs, clock);
+            await restarted.InitializeAsync();
+
+            Assert.Single(await restarted.ListAsync());
+            Assert.Equal(legacyState, await File.ReadAllTextAsync(statePath));
+
+            var second = await restarted.CreateAsync(ValidCreateRequest() with { Label = "正式切流验收 02" });
+            Assert.True(second.Succeeded);
+            using var rewritten = JsonDocument.Parse(await File.ReadAllTextAsync(statePath));
+            Assert.Equal(1, rewritten.RootElement.GetProperty("schema_version").GetInt32());
+        });
+    }
+
+    [Fact]
+    public async Task Future_acceptance_state_schema_fails_closed_without_overwriting_source()
+    {
+        await WithServiceAsync(async (_, store, runs, clock) =>
+        {
+            var statePath = Path.Combine(store.RootDirectory, "acceptance-batches", "state.json");
+            const string futureState = "{\"schema_version\":2,\"batches\":[]}";
+            await File.WriteAllTextAsync(statePath, futureState);
+            var restarted = new AcceptanceBatchService(store, runs, clock);
+
+            var error = await Assert.ThrowsAsync<InvalidDataException>(() => restarted.InitializeAsync());
+
+            Assert.Contains("schema_version 2", error.Message, StringComparison.Ordinal);
+            Assert.Equal(futureState, await File.ReadAllTextAsync(statePath));
         });
     }
 
@@ -70,6 +117,35 @@ public sealed class AcceptanceBatchTests
 
             Assert.False((await service.CreateAsync(nonUtc)).Succeeded);
             Assert.False((await service.CreateAsync(reversed)).Succeeded);
+        });
+    }
+
+    [Fact]
+    public async Task Create_persists_only_redacted_controlled_environment_profile()
+    {
+        await WithServiceAsync(async (service, store, _, _) =>
+        {
+            var request = ValidCreateRequest() with
+            {
+                RevitVersion = "2019",
+                ExecutorVersion = "2.0.3",
+                AuthorizationState = AcceptanceAuthorizationStates.Authorized,
+                LastOnlineAtUtc = Utc("2026-08-26T15:45:00Z")
+            };
+
+            var created = await service.CreateAsync(request);
+
+            Assert.True(created.Succeeded);
+            Assert.Equal("device-01", created.Batch!.EnvironmentProfile?.DeviceAlias);
+            Assert.Equal("2.0.3", created.Batch.EnvironmentProfile?.ExecutorVersion);
+            Assert.Equal(AcceptanceAuthorizationStates.Authorized, created.Batch.EnvironmentProfile?.AuthorizationState);
+            var state = await File.ReadAllTextAsync(Path.Combine(store.RootDirectory, "acceptance-batches", "state.json"));
+            Assert.DoesNotContain("AUTH-secret-value", state, StringComparison.Ordinal);
+            Assert.DoesNotContain("device_id", state, StringComparison.OrdinalIgnoreCase);
+
+            var partial = await service.CreateAsync(ValidCreateRequest() with { RevitVersion = "2019" });
+            Assert.False(partial.Succeeded);
+            Assert.Equal("ACCEPTANCE_BATCH_INPUT_INVALID", partial.ErrorCode);
         });
     }
 
@@ -234,6 +310,44 @@ public sealed class AcceptanceBatchTests
             Assert.Equal("controlled-evidence:oracle-001", track.EvidenceReference);
             Assert.Equal(AcceptanceBatchStatuses.Incomplete, valid.Batch.Status);
             Assert.Equal("ACCEPTANCE_MANUAL_TRACK_INPUT_INVALID", rawPath.ErrorCode);
+        });
+    }
+
+    [Fact]
+    public async Task Track_attribution_uses_fixed_categories_and_controlled_internal_defect_references()
+    {
+        await WithServiceAsync(async (service, _, _, _) =>
+        {
+            var batch = (await service.CreateAsync(ValidCreateRequest())).Batch!;
+            var attributed = await service.UpdateTrackAsync(
+                batch.BatchId,
+                AcceptanceTrackIds.CommandOracle,
+                ValidManualUpdate(AcceptanceManualTrackStatuses.Failed) with
+                {
+                    AttributionCategory = AcceptanceAttributionCategories.Executor,
+                    InternalDefectReference = "internal-defect:CFD-123"
+                });
+            var invalidCategory = await service.UpdateTrackAsync(
+                batch.BatchId,
+                AcceptanceTrackIds.ClientRevit,
+                ValidManualUpdate(AcceptanceManualTrackStatuses.Inconclusive) with
+                {
+                    AttributionCategory = "ARBITRARY_PLUGIN"
+                });
+            var rawReference = await service.UpdateTrackAsync(
+                batch.BatchId,
+                AcceptanceTrackIds.ClientRevit,
+                ValidManualUpdate(AcceptanceManualTrackStatuses.Inconclusive) with
+                {
+                    AttributionCategory = AcceptanceAttributionCategories.Evidence,
+                    InternalDefectReference = "https://defect.example/secret"
+                });
+
+            var track = attributed.Batch!.Tracks.Single(item => item.TrackId == AcceptanceTrackIds.CommandOracle);
+            Assert.Equal(AcceptanceAttributionCategories.Executor, track.AttributionCategory);
+            Assert.Equal("internal-defect:CFD-123", track.InternalDefectReference);
+            Assert.Equal("ACCEPTANCE_MANUAL_TRACK_INPUT_INVALID", invalidCategory.ErrorCode);
+            Assert.Equal("ACCEPTANCE_MANUAL_TRACK_INPUT_INVALID", rawReference.ErrorCode);
         });
     }
 

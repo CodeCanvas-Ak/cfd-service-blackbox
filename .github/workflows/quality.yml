@@ -56,6 +56,14 @@ jobs:
       - name: Restore .NET dependencies
         run: dotnet restore ./CFDServiceBlackbox.sln
 
+      - name: Generate locked dependency inventory and SBOM
+        shell: pwsh
+        run: ./scripts/New-SupplyChainInventory.ps1
+
+      - name: Validate dependency exception records
+        shell: pwsh
+        run: ./scripts/Test-SupplyChainPolicy.ps1
+
       - name: Release build
         run: dotnet build ./CFDServiceBlackbox.sln -c Release --no-restore
 
@@ -73,6 +81,10 @@ jobs:
       - name: Repository hygiene and Markdown links
         shell: pwsh
         run: ./scripts/Test-RepositoryHygiene.ps1
+
+      - name: Runtime recovery tools
+        shell: pwsh
+        run: ./scripts/Test-RuntimeRecoveryTools.ps1
 
       - name: Check whitespace errors
         run: git diff --check

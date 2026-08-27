@@ -10,6 +10,7 @@ export const stateLabels: Record<string, string> = {
   RUNNING: "检查中",
   PENDING: "等待中",
   CANCELLED: "已停止",
+  INTERRUPTED: "异常中断",
   UNKNOWN: "状态未知",
 };
 
@@ -32,6 +33,7 @@ export const terminalStates = new Set<BlackboxRunState>([
   "INCONCLUSIVE",
   "ERROR",
   "CANCELLED",
+  "INTERRUPTED",
 ]);
 
 export function normalizeState(state: string | null | undefined): string {

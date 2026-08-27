@@ -42,6 +42,7 @@ npm run typecheck --prefix .\frontend
 npm run lint --prefix .\frontend
 npm run test --prefix .\frontend
 npm run build --prefix .\frontend
+npm run test:e2e --prefix .\frontend
 
 dotnet restore .\CFDServiceBlackbox.sln
 dotnet build .\CFDServiceBlackbox.sln -c Release --no-restore
@@ -56,6 +57,8 @@ node --test .\tests\frontend\dashboard.test.mjs
 ```
 
 React 前端变化还要进行只读首页加载检查；如需检查旧手写页面，仅作迁移对照，不作为生产构建输入。Markdown 或链接变化要检查仓库内本地链接。仓库卫生检查由 `scripts/Test-RepositoryHygiene.ps1` 执行，CI 也会执行同一脚本。
+
+版本或发布流程变化还要执行 `& .\scripts\Test-ReleaseVersion.ps1`；runtime 备份/校验/恢复工具变化还要执行 `& .\scripts\Test-RuntimeRecoveryTools.ps1`。正式发布、升级、runtime 备份/恢复分别遵循 [`docs/operations/RELEASE.md`](./docs/operations/RELEASE.md) 和 [`docs/operations/RUNTIME_BACKUP_RESTORE.md`](./docs/operations/RUNTIME_BACKUP_RESTORE.md)；发布包与备份只能进入企业批准的内部位置，不提交仓库。
 
 质量门只证明本地构建、测试和安全检查结果。它不启动 Foundation、不访问内网目标、不创建现场运行，也不构成业务 PASS。现场验收必须遵循 [`docs/TESTING.md`](./docs/TESTING.md) 的授权、唯一 `run_id`、串行和无自动重试规则。
 

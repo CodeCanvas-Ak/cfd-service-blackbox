@@ -74,6 +74,7 @@ public sealed partial class AcceptanceBatchService : IAcceptanceBatchService
             AuthorizedUntilUtc = normalized.AuthorizedUntilUtc,
             CreatedAtUtc = now,
             UpdatedAtUtc = now,
+            EnvironmentProfile = BuildEnvironmentProfile(normalized),
             Tracks = BuildFixedTracks()
         };
 
@@ -153,7 +154,8 @@ public sealed partial class AcceptanceBatchService : IAcceptanceBatchService
             request.Status is not null ||
             request.ReviewerAlias is not null ||
             request.EvidenceReference is not null ||
-            request.ObservedAtUtc is not null)
+            request.ObservedAtUtc is not null ||
+            !TryNormalizeAttribution(request, out var attributionCategory, out var defectReference))
             return Failure("ACCEPTANCE_AUTOMATED_TRACK_INPUT_INVALID", "自动轨道只接受受控 run_id 关联。");
 
         var run = await _runs.GetAsync(request.RunId!, cancellationToken).ConfigureAwait(false);
@@ -178,6 +180,8 @@ public sealed partial class AcceptanceBatchService : IAcceptanceBatchService
         track.ReviewerAlias = null;
         track.EvidenceReference = null;
         track.ObservedAtUtc = null;
+        track.AttributionCategory = attributionCategory;
+        track.InternalDefectReference = defectReference;
         return null;
     }
 
@@ -259,7 +263,8 @@ public sealed partial class AcceptanceBatchService : IAcceptanceBatchService
             request.ObservedAtUtc is null ||
             request.ObservedAtUtc.Value.Offset != TimeSpan.Zero ||
             request.ObservedAtUtc < batch.AuthorizedFromUtc ||
-            request.ObservedAtUtc > batch.AuthorizedUntilUtc)
+            request.ObservedAtUtc > batch.AuthorizedUntilUtc ||
+            !TryNormalizeAttribution(request, out var attributionCategory, out var defectReference))
             return Failure("ACCEPTANCE_MANUAL_TRACK_INPUT_INVALID", "人工轨道复核字段不符合受控格式或授权时间窗。");
 
         track.Status = request.Status;
@@ -267,6 +272,8 @@ public sealed partial class AcceptanceBatchService : IAcceptanceBatchService
         track.ReviewerAlias = request.ReviewerAlias!.Trim();
         track.EvidenceReference = request.EvidenceReference;
         track.ObservedAtUtc = request.ObservedAtUtc;
+        track.AttributionCategory = attributionCategory;
+        track.InternalDefectReference = defectReference;
         return null;
     }
 
@@ -281,7 +288,8 @@ public sealed partial class AcceptanceBatchService : IAcceptanceBatchService
             !IsSafeAuthorizationReference(request.AuthorizationReference) ||
             request.AuthorizedFromUtc.Offset != TimeSpan.Zero ||
             request.AuthorizedUntilUtc.Offset != TimeSpan.Zero ||
-            request.AuthorizedFromUtc >= request.AuthorizedUntilUtc)
+            request.AuthorizedFromUtc >= request.AuthorizedUntilUtc ||
+            !IsValidOptionalEnvironmentProfile(request))
             return false;
 
         normalized = request with
@@ -289,9 +297,60 @@ public sealed partial class AcceptanceBatchService : IAcceptanceBatchService
             Label = request.Label!.Trim(),
             DeviceAlias = request.DeviceAlias!.Trim(),
             TestModelAlias = request.TestModelAlias!.Trim(),
-            AuthorizationReference = request.AuthorizationReference!.Trim()
+            AuthorizationReference = request.AuthorizationReference!.Trim(),
+            RevitVersion = request.RevitVersion?.Trim(),
+            ExecutorVersion = request.ExecutorVersion?.Trim(),
+            AuthorizationState = request.AuthorizationState?.Trim()
         };
         return true;
+    }
+
+    private static AcceptanceEnvironmentProfile? BuildEnvironmentProfile(AcceptanceBatchCreateRequest request) =>
+        string.IsNullOrWhiteSpace(request.RevitVersion)
+            ? null
+            : new AcceptanceEnvironmentProfile
+            {
+                DeviceAlias = request.DeviceAlias!,
+                TestModelAlias = request.TestModelAlias!,
+                RevitVersion = request.RevitVersion!,
+                ExecutorVersion = request.ExecutorVersion!,
+                AuthorizationState = request.AuthorizationState!,
+                LastOnlineAtUtc = request.LastOnlineAtUtc!.Value
+            };
+
+    private static bool IsValidOptionalEnvironmentProfile(AcceptanceBatchCreateRequest request)
+    {
+        var valuesPresent = new[]
+        {
+            !string.IsNullOrWhiteSpace(request.RevitVersion),
+            !string.IsNullOrWhiteSpace(request.ExecutorVersion),
+            !string.IsNullOrWhiteSpace(request.AuthorizationState),
+            request.LastOnlineAtUtc is not null
+        };
+        if (valuesPresent.All(present => !present)) return true;
+        return valuesPresent.All(present => present) &&
+               VersionAliasPattern().IsMatch(request.RevitVersion!.Trim()) &&
+               VersionAliasPattern().IsMatch(request.ExecutorVersion!.Trim()) &&
+               AcceptanceAuthorizationStates.All.Contains(request.AuthorizationState!.Trim()) &&
+               request.LastOnlineAtUtc!.Value.Offset == TimeSpan.Zero &&
+               request.LastOnlineAtUtc >= request.AuthorizedFromUtc &&
+               request.LastOnlineAtUtc <= request.AuthorizedUntilUtc;
+    }
+
+    private static bool TryNormalizeAttribution(
+        AcceptanceTrackUpdateRequest request,
+        out string? category,
+        out string? defectReference)
+    {
+        category = string.IsNullOrWhiteSpace(request.AttributionCategory)
+            ? null
+            : request.AttributionCategory.Trim();
+        defectReference = string.IsNullOrWhiteSpace(request.InternalDefectReference)
+            ? null
+            : request.InternalDefectReference.Trim();
+        if (category is null) return defectReference is null;
+        return AcceptanceAttributionCategories.All.Contains(category) &&
+               (defectReference is null || InternalDefectPattern().IsMatch(defectReference));
     }
 
     private static List<AcceptanceTrack> BuildFixedTracks()
@@ -364,4 +423,10 @@ public sealed partial class AcceptanceBatchService : IAcceptanceBatchService
 
     [GeneratedRegex("^controlled-evidence:[A-Za-z0-9][A-Za-z0-9._-]{0,95}$", RegexOptions.CultureInvariant)]
     private static partial Regex ControlledEvidencePattern();
+
+    [GeneratedRegex("^[A-Za-z0-9][A-Za-z0-9._+-]{0,31}$", RegexOptions.CultureInvariant)]
+    private static partial Regex VersionAliasPattern();
+
+    [GeneratedRegex("^internal-defect:[A-Za-z0-9][A-Za-z0-9._-]{0,63}$", RegexOptions.CultureInvariant)]
+    private static partial Regex InternalDefectPattern();
 }

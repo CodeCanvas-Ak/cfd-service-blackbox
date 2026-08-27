@@ -6,6 +6,7 @@ import type {
   AcceptanceTrackUpdateRequest,
   BlackboxCancelResult,
   BlackboxHistoryResult,
+  BlackboxHistoryQuery,
   BlackboxRun,
   BlackboxRunRequest,
   BlackboxScenario,
@@ -46,9 +47,24 @@ export const blackboxApi = {
     }
     return schedule;
   },
-  getRuns: async (): Promise<BlackboxHistoryResult> => {
-    const payload = await requestJson<BlackboxHistoryResult | BlackboxRun[]>("/api/runs");
-    return Array.isArray(payload) ? { runs: payload, warnings: [] } : { runs: payload.runs ?? [], warnings: payload.warnings ?? [] };
+  getRuns: async (query: BlackboxHistoryQuery = {}): Promise<BlackboxHistoryResult> => {
+    const values = new URLSearchParams();
+    if (query.cursor) values.set("cursor", query.cursor);
+    if (query.page_size) values.set("page_size", String(query.page_size));
+    if (query.scenario_id) values.set("scenario_id", query.scenario_id);
+    if (query.started_from_utc) values.set("started_from_utc", query.started_from_utc);
+    if (query.started_to_utc) values.set("started_to_utc", query.started_to_utc);
+    if (query.states?.length) values.set("state", query.states.join(","));
+    const suffix = values.size ? `?${values.toString()}` : "";
+    const payload = await requestJson<BlackboxHistoryResult | BlackboxRun[]>(`/api/runs${suffix}`);
+    return Array.isArray(payload)
+      ? { runs: payload, warnings: [], next_cursor: null, has_more: false }
+      : {
+          runs: payload.runs ?? [],
+          warnings: payload.warnings ?? [],
+          next_cursor: payload.next_cursor ?? null,
+          has_more: payload.has_more ?? false,
+        };
   },
   getRun: (runId: string) => requestJson<BlackboxRun>(`/api/runs/${encodeURIComponent(runId)}`),
   createRun: async (request: BlackboxRunRequest): Promise<BlackboxRun> => {

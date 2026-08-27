@@ -13,7 +13,7 @@ export class ApiError extends Error {
 }
 
 export async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const response = await fetch(path, {
+  const request = (): Promise<Response> => fetch(path, {
     ...init,
     headers: {
       Accept: "application/json",
@@ -22,6 +22,15 @@ export async function requestJson<T>(path: string, init: RequestInit = {}): Prom
     },
     cache: "no-store",
   });
+  let response = await request();
+  if (response.status === 401 && isUnsafeMethod(init.method)) {
+    const capability = await fetch("/api/control-capability", {
+      method: "GET",
+      cache: "no-store",
+      headers: { Accept: "application/json" },
+    });
+    if (capability.ok) response = await request();
+  }
 
   const raw = await response.text();
   let payload: unknown = null;
@@ -40,6 +49,11 @@ export async function requestJson<T>(path: string, init: RequestInit = {}): Prom
   }
 
   return payload as T;
+}
+
+function isUnsafeMethod(method: string | undefined) {
+  const normalized = (method ?? "GET").toUpperCase();
+  return normalized !== "GET" && normalized !== "HEAD" && normalized !== "OPTIONS";
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

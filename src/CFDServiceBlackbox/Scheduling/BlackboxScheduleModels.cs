@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using System.Text.Json;
 using CFDServiceBlackbox.Models;
+using CFDServiceBlackbox.Storage;
 
 namespace CFDServiceBlackbox.Scheduling;
 
@@ -144,6 +145,9 @@ public sealed class BlackboxScheduleSnapshot
 
 internal sealed class BlackboxSchedulePersistentState
 {
+    [JsonPropertyName("schema_version")]
+    public int SchemaVersion { get; set; } = PersistenceSchema.CurrentVersion;
+
     [JsonPropertyName("configuration")]
     public BlackboxScheduleConfiguration? Configuration { get; set; }
 
@@ -183,6 +187,9 @@ internal sealed class BlackboxScheduleConfiguration
 
 internal sealed class BlackboxScheduleLedgerEntry
 {
+    [JsonPropertyName("schema_version")]
+    public int SchemaVersion { get; set; } = PersistenceSchema.CurrentVersion;
+
     [JsonPropertyName("occurrence_key")]
     public string OccurrenceKey { get; init; } = string.Empty;
 

@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using CFDServiceBlackbox.Storage;
 
 namespace CFDServiceBlackbox.Scheduling;
 
@@ -28,16 +29,20 @@ internal sealed class BlackboxScheduleStore
             try
             {
                 await using var stream = File.OpenRead(StatePath());
-                State = await JsonSerializer.DeserializeAsync<BlackboxSchedulePersistentState>(stream, JsonOptions, cancellationToken).ConfigureAwait(false)
-                    ?? new BlackboxSchedulePersistentState();
+                using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
+                PersistenceSchema.IsLegacyUnversioned(document.RootElement);
+                State = document.RootElement.Deserialize<BlackboxSchedulePersistentState>(JsonOptions)
+                    ?? throw new InvalidDataException("Schedule state is empty.");
+                State.SchemaVersion = PersistenceSchema.CurrentVersion;
             }
             catch (OperationCanceledException) { throw; }
+            catch (UnsupportedPersistenceSchemaException)
+            {
+                State = IsolatedState("SCHEDULE_STATE_SCHEMA_UNSUPPORTED");
+            }
             catch
             {
-                State = new BlackboxSchedulePersistentState
-                {
-                    SuspendedReason = "SCHEDULE_STATE_INVALID"
-                };
+                State = IsolatedState("SCHEDULE_STATE_INVALID");
             }
         }
 
@@ -47,14 +52,25 @@ internal sealed class BlackboxScheduleStore
             if (string.IsNullOrWhiteSpace(line)) continue;
             try
             {
-                var entry = JsonSerializer.Deserialize<BlackboxScheduleLedgerEntry>(line, JsonOptions);
+                using var document = JsonDocument.Parse(line);
+                PersistenceSchema.IsLegacyUnversioned(document.RootElement);
+                var entry = document.RootElement.Deserialize<BlackboxScheduleLedgerEntry>(JsonOptions);
                 if (entry is not null && !string.IsNullOrWhiteSpace(entry.OccurrenceKey))
                 {
+                    entry.SchemaVersion = PersistenceSchema.CurrentVersion;
                     _occurrences.Add(entry.OccurrenceKey);
                     _lastEntries[entry.OccurrenceKey] = entry;
                 }
             }
+            catch (UnsupportedPersistenceSchemaException)
+            {
+                State.SuspendedReason ??= "SCHEDULE_LEDGER_SCHEMA_UNSUPPORTED";
+            }
             catch (JsonException)
+            {
+                State.SuspendedReason ??= "SCHEDULE_LEDGER_INVALID";
+            }
+            catch (InvalidDataException)
             {
                 State.SuspendedReason ??= "SCHEDULE_LEDGER_INVALID";
             }
@@ -112,6 +128,13 @@ internal sealed class BlackboxScheduleStore
 
     private string StatePath() => Path.Combine(_directory, "state.json");
     private string LedgerPath() => Path.Combine(_directory, "ledger.jsonl");
+
+    private static BlackboxSchedulePersistentState IsolatedState(string reason) => new()
+    {
+        SchemaVersion = PersistenceSchema.CurrentVersion,
+        Configuration = new BlackboxScheduleConfiguration(),
+        SuspendedReason = reason
+    };
 
     private void RecoverLinkageFromLedger()
     {

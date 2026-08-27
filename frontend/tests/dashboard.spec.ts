@@ -8,7 +8,7 @@ test.beforeEach(async ({ page }) => {
 test("dashboard renders only mocked same-origin data", async ({ page }) => {
   await page.route("**/api/status", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ service: "online", state: "READY", active_run_id: null, target_access_enabled: false, target_service_configured: false, target_access_blocked_reason: "BLACKBOX_NOT_ENABLED" }) }));
   await page.route("**/api/scenarios", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([{ id: "service.blackbox.foundation.v2", title: "Foundation v2", description: "固定场景", case_ids: ["F2-01"], enabled: false, blocked_reason: "BLACKBOX_NOT_ENABLED" }]) }));
-  await page.route("**/api/runs", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ runs: [], warnings: [] }) }));
+  await page.route(/\/api\/runs(?:\?.*)?$/, (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ runs: [], warnings: [] }) }));
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "质量总览" })).toBeVisible();
   await expect(page.getByText("完整切流仍需人工实操与协议验收")).toBeVisible();
@@ -30,7 +30,7 @@ test("running a scenario opens the detail modal in the viewport", async ({ page 
   };
   await page.route("**/api/status", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ service: "online", state: "READY", active_run_id: null, target_access_enabled: true, target_service_configured: true }) }));
   await page.route("**/api/scenarios", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([{ id: run.scenario_id, title: "Foundation v2", description: "固定场景", case_ids: ["F2-01"], enabled: true }]) }));
-  await page.route("**/api/runs", (route) => route.request().method() === "POST"
+  await page.route(/\/api\/runs(?:\?.*)?$/, (route) => route.request().method() === "POST"
     ? route.fulfill({ status: 202, contentType: "application/json", body: JSON.stringify(run) })
     : route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ runs: [], warnings: [] }) }));
 
@@ -59,7 +59,7 @@ test("creating one scenario visibly blocks other run actions", async ({ page }) 
   const postReleased = new Promise<void>((resolve) => { releasePost = resolve; });
   await page.route("**/api/status", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ service: "online", state: "READY", active_run_id: null, target_access_enabled: true, target_service_configured: true }) }));
   await page.route("**/api/scenarios", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([{ id: "scenario.one", title: "场景一", enabled: true }, { id: "scenario.two", title: "场景二", enabled: true }]) }));
-  await page.route("**/api/runs", async (route) => {
+  await page.route(/\/api\/runs(?:\?.*)?$/, async (route) => {
     if (route.request().method() === "POST") {
       await postReleased;
       await route.fulfill({ status: 202, contentType: "application/json", body: JSON.stringify(run) });
@@ -82,7 +82,7 @@ test("scenario cards keep the newest run for the same scenario", async ({ page }
   const older = { run_id: "old-run", scenario_id: "scenario.same", state: "FAILED", started_at_utc: "2026-08-20T08:00:00Z", target_accessed: false, steps: [] };
   await page.route("**/api/status", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ service: "online", state: "READY", active_run_id: newest.run_id, target_access_enabled: true, target_service_configured: true }) }));
   await page.route("**/api/scenarios", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([{ id: newest.scenario_id, title: "同一场景", enabled: true }]) }));
-  await page.route("**/api/runs", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ runs: [newest, older], warnings: [] }) }));
+  await page.route(/\/api\/runs(?:\?.*)?$/, (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ runs: [newest, older], warnings: [] }) }));
   await page.route(`**/api/runs/${newest.run_id}`, (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(newest) }));
   await page.goto("/");
   await page.getByRole("link", { name: "检查场景" }).click();
@@ -98,7 +98,7 @@ test("regression comparison uses terminal runs from the same scenario", async ({
   const baseline = { run_id: "compare-baseline", scenario_id: scenario.id, state: "PASSED", started_at_utc: "2026-08-25T02:00:00Z", duration_ms: 900, final_commit_id: "commit-baseline", evidence_integrity: "VERIFIED", evidence, steps: [{ case_id: "X-01", state: "PASSED" }] };
   await page.route("**/api/status", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ service: "online", state: "READY", active_run_id: null }) }));
   await page.route("**/api/scenarios", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([scenario]) }));
-  await page.route("**/api/runs", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ runs: [latest, baseline], warnings: [] }) }));
+  await page.route(/\/api\/runs(?:\?.*)?$/, (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ runs: [latest, baseline], warnings: [] }) }));
 
   await page.goto("/");
   await page.getByRole("link", { name: "回归对比" }).click();
@@ -117,7 +117,7 @@ test("one click starts the fixed mainline suite as a single run", async ({ page 
   let submittedBody = "";
   await page.route("**/api/status", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ service: "online", state: "READY", active_run_id: null, target_access_enabled: true, target_service_configured: true, readonly_access_enabled: true }) }));
   await page.route("**/api/scenarios", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([suite]) }));
-  await page.route("**/api/runs", (route) => {
+  await page.route(/\/api\/runs(?:\?.*)?$/, (route) => {
     if (route.request().method() === "POST") {
       submittedBody = route.request().postData() || "";
       return route.fulfill({ status: 202, contentType: "application/json", body: JSON.stringify(accepted) });
@@ -144,7 +144,7 @@ test("terminal results remain reachable from both scenario cards", async ({ page
   ];
   await page.route("**/api/status", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ service: "online", state: "READY", active_run_id: null, target_access_enabled: true, target_service_configured: true }) }));
   await page.route("**/api/scenarios", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(scenarios) }));
-  await page.route("**/api/runs", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ runs, warnings: [] }) }));
+  await page.route(/\/api\/runs(?:\?.*)?$/, (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ runs, warnings: [] }) }));
 
   await page.goto("/");
   await page.getByRole("link", { name: "检查场景" }).click();
@@ -184,7 +184,7 @@ test("schedule editing saves one allowlisted Foundation configuration without ru
     { id: foundationId, title: "正式服务器 Foundation v2 黑盒基线", enabled: false },
     { id: "service.blackbox.executor-readonly.v2", title: "Executor 不应成为选项", enabled: false },
   ]) }));
-  await page.route("**/api/runs", (route) => {
+  await page.route(/\/api\/runs(?:\?.*)?$/, (route) => {
     if (route.request().method() === "POST") runPosts += 1;
     return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ runs: [], warnings: [] }) });
   });
@@ -216,7 +216,7 @@ test("schedule editing saves one allowlisted Foundation configuration without ru
 test("sidebar navigation restores modules across refresh and browser history", async ({ page }) => {
   await page.route("**/api/status", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ service: "online", state: "READY", active_run_id: null }) }));
   await page.route("**/api/scenarios", (route) => route.fulfill({ status: 200, contentType: "application/json", body: "[]" }));
-  await page.route("**/api/runs", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ runs: [], warnings: [] }) }));
+  await page.route(/\/api\/runs(?:\?.*)?$/, (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ runs: [], warnings: [] }) }));
 
   await page.goto("/#runs");
   await expect(page.getByRole("heading", { name: "运行历史" })).toBeVisible();
@@ -270,7 +270,7 @@ test("acceptance batch workspace uses only mocked controlled APIs", async ({ pag
   });
   await page.route("**/api/status", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ service: "online", state: "READY", active_run_id: null }) }));
   await page.route("**/api/scenarios", (route) => route.fulfill({ status: 200, contentType: "application/json", body: "[]" }));
-  await page.route("**/api/runs", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ runs: [verifiedRun, { ...verifiedRun, run_id: "run-unverified", evidence_integrity: "FAILED" }], warnings: [] }) }));
+  await page.route(/\/api\/runs(?:\?.*)?$/, (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ runs: [verifiedRun, { ...verifiedRun, run_id: "run-unverified", evidence_integrity: "FAILED" }], warnings: [] }) }));
 
   await page.goto("/#acceptance");
   await expect(page.getByText(/尚未创建验收批次/)).toBeVisible();
@@ -281,9 +281,13 @@ test("acceptance batch workspace uses only mocked controlled APIs", async ({ pag
   await page.getByLabel("授权引用").fill("approval-ticket-secret-value");
   await page.getByLabel("授权生效时间（UTC）").fill("2026-08-26T00:00");
   await page.getByLabel("授权失效时间（UTC）").fill("2026-08-27T00:00");
+  await page.getByLabel("Revit 版本").fill("2019");
+  await page.getByLabel("Executor 版本").fill("2.0.3");
+  await page.getByLabel("授权状态").selectOption("AUTHORIZED");
+  await page.getByLabel("最后在线时间（UTC）").fill("2026-08-26T01:30");
   await page.getByRole("button", { name: "创建批次" }).click();
   await expect(page.getByLabel("当前批次")).toHaveValue(batch.batch_id);
-  expect(createPayload).toMatchObject({ authorization_reference: "approval-ticket-secret-value", authorized_from_utc: "2026-08-26T00:00:00Z" });
+  expect(createPayload).toMatchObject({ authorization_reference: "approval-ticket-secret-value", authorized_from_utc: "2026-08-26T00:00:00Z", revit_version: "2019", executor_version: "2.0.3", authorization_state: "AUTHORIZED", last_online_at_utc: "2026-08-26T01:30:00Z" });
   await expect(page.getByLabel("授权引用")).toHaveCount(0);
   await expect(page.locator('[data-testid="acceptance-track"]')).toHaveCount(9);
 

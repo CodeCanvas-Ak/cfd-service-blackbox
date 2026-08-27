@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { Activity, AlertTriangle, CheckCircle2, CircleAlert, Clock3, Database, FileCheck2, Gauge, LockKeyhole, RefreshCw, ShieldCheck } from "lucide-react";
-import type { BlackboxHistoryWarning, BlackboxRun } from "./api/types";
+import type { BlackboxHistoryWarning, BlackboxRun, BlackboxTerminalRunState } from "./api/types";
 import { AppShell } from "./components/AppShell";
 import { EmptyState } from "./components/EmptyState";
 import { ErrorState } from "./components/ErrorState";
@@ -20,9 +20,9 @@ import { AcceptanceBatchesPage } from "./features/acceptance/AcceptanceBatchesPa
 import { useAcceptanceBatches, useCreateAcceptanceBatch, useUpdateAcceptanceTrack } from "./features/acceptance/useAcceptanceBatches";
 import { useBlackboxStatus } from "./hooks/useBlackboxStatus";
 import { useScenarios } from "./hooks/useScenarios";
-import { useRuns, useCreateRun } from "./hooks/useRuns";
+import { useRuns, useRunHistory, useCreateRun } from "./hooks/useRuns";
 import { useActiveRunPolling } from "./hooks/useActiveRunPolling";
-import { blockedReasonLabels, countStepStates, formatDateTime, formatDuration, getStateLabel, isTerminalState, normalizeState, sortRuns } from "./constants/states";
+import { blockedReasonLabels, countStepStates, formatDateTime, formatDuration, getStateLabel, isTerminalState, sortRuns } from "./constants/states";
 
 const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 2_000 } } });
 const dashboardSections = ["overview", "comparison", "acceptance", "schedules", "scenarios", "runs", "evidence"] as const;
@@ -54,6 +54,8 @@ function Dashboard() {
   const [scenarioFilter, setScenarioFilter] = useState("ALL");
   const [stateFilter, setStateFilter] = useState("ALL");
   const [search, setSearch] = useState("");
+  const [startedFrom, setStartedFrom] = useState("");
+  const [startedTo, setStartedTo] = useState("");
   const [pendingScenarioId, setPendingScenarioId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [activeSection, setActiveSection] = useState<DashboardSection>(sectionFromHash);
@@ -64,12 +66,22 @@ function Dashboard() {
   const suiteScenario = scenarioItems.find((scenario) => scenario.is_suite === true);
   const individualScenarioItems = scenarioItems.filter((scenario) => scenario.is_suite !== true);
   const runs = useMemo(() => sortRuns(runsQuery.data?.runs || []), [runsQuery.data?.runs]);
+  const historyQuery = useRunHistory({
+    page_size: 50,
+    scenario_id: scenarioFilter === "ALL" ? undefined : scenarioFilter,
+    states: stateFilter === "ALL" ? undefined : [stateFilter as BlackboxTerminalRunState],
+    started_from_utc: startedFrom ? `${startedFrom}:00.000Z` : undefined,
+    started_to_utc: startedTo ? `${startedTo}:59.999Z` : undefined,
+  });
+  const historyRuns = useMemo(() => sortRuns(historyQuery.runs), [historyQuery.runs]);
   const latest = activeId ? activeQuery.data : runs[0];
   const latestByScenario = useMemo(() => { const map = new Map<string, BlackboxRun>(); for (const run of runs) if (!map.has(run.scenario_id)) map.set(run.scenario_id, run); return map; }, [runs]);
   const activeRun = activeQuery.data ?? (selectedRunSnapshot?.run_id === activeId ? selectedRunSnapshot : null);
-  const selected = selectedRunId ? (activeQuery.data?.run_id === selectedRunId ? activeQuery.data : runs.find((run) => run.run_id === selectedRunId) || (selectedRunSnapshot?.run_id === selectedRunId ? selectedRunSnapshot : null)) : null;
+  const selected = selectedRunId ? (activeQuery.data?.run_id === selectedRunId ? activeQuery.data : historyRuns.find((run) => run.run_id === selectedRunId) || runs.find((run) => run.run_id === selectedRunId) || (selectedRunSnapshot?.run_id === selectedRunId ? selectedRunSnapshot : null)) : null;
   const unknownRunId = activeId && selectedRunId === activeId && !selected ? activeId : null;
-  const filtered = runs.filter((run) => { const haystack = `${run.run_id} ${run.scenario_id} ${run.message || ""} ${run.observed_code || ""}`.toLowerCase(); return (scenarioFilter === "ALL" || run.scenario_id === scenarioFilter) && (stateFilter === "ALL" || normalizeState(run.state) === stateFilter) && (!search || haystack.includes(search.toLowerCase())); });
+  const filtered = historyRuns.filter((run) => { const haystack = `${run.run_id} ${run.scenario_id} ${run.message || ""} ${run.observed_code || ""}`.toLowerCase(); return !search || haystack.includes(search.toLowerCase()); });
+  const committedHistoryIsFiltered = Boolean(historyQuery.committedQuery?.scenario_id || historyQuery.committedQuery?.states?.length || historyQuery.committedQuery?.started_from_utc || historyQuery.committedQuery?.started_to_utc);
+  const historyIsFiltered = committedHistoryIsFiltered || Boolean(search.trim());
   const counts = countStepStates(latest?.steps || []);
   const localReady = status.data?.state === "READY" && status.data?.service === "online";
   const gateMode = status.isLoading ? "loading" : status.error ? "error" : localReady ? "ready" : "blocked";
@@ -95,9 +107,9 @@ function Dashboard() {
     return () => { window.removeEventListener("hashchange", syncSection); window.removeEventListener("popstate", syncSection); };
   }, []);
 
-  const refresh = async () => { setActionError(null); const results = await Promise.allSettled([status.refetch(), scenarios.refetch(), runsQuery.refetch(), schedules.refetch(), acceptanceBatches.refetch()]); if (results.some((result) => result.status === "rejected" || result.value.isError)) setActionError("最新数据读取失败，请稍后重试。"); else setRefreshedAt(new Date().toLocaleTimeString("zh-CN", { hour12: false })); };
+  const refresh = async () => { setActionError(null); const results = await Promise.allSettled([status.refetch(), scenarios.refetch(), runsQuery.refetch(), historyQuery.refetch(), schedules.refetch(), acceptanceBatches.refetch()]); if (results.some((result) => result.status === "rejected" || result.value.isError)) setActionError("最新数据读取失败，请稍后重试。"); else setRefreshedAt(new Date().toLocaleTimeString("zh-CN", { hour12: false })); };
   const runScenario = (id: string) => { if (activeId || pendingScenarioId || createRun.isPending) return; setActionError(null); setPendingScenarioId(id); void createRun.mutateAsync({ scenario_id: id }).then((run) => { setSelectedRunSnapshot(run); setSelectedRunId(run.run_id); }).catch((error: unknown) => setActionError(error instanceof Error ? error.message : "创建运行失败，请稍后重试。")).finally(() => setPendingScenarioId(null)); };
-  const clearFilters = () => { setScenarioFilter("ALL"); setStateFilter("ALL"); setSearch(""); };
+  const clearFilters = () => { setScenarioFilter("ALL"); setStateFilter("ALL"); setSearch(""); setStartedFrom(""); setStartedTo(""); };
   const passedCount = counts.PASSED || 0;
   const attentionCount = Math.max((latest?.steps?.length || 0) - passedCount, 0);
   const navigateSection = (section: string) => {
@@ -107,7 +119,7 @@ function Dashboard() {
     window.scrollTo({ top: 0, behavior: "auto" });
   };
 
-  return <AppShell activeSection={activeSection} onNavigate={navigateSection} onRefresh={refresh} refreshing={status.isFetching || scenarios.isFetching || runsQuery.isFetching || schedules.isFetching || acceptanceBatches.isFetching} lastUpdated={refreshedAt ? `更新时间 ${refreshedAt}` : undefined}>
+  return <AppShell activeSection={activeSection} onNavigate={navigateSection} onRefresh={refresh} refreshing={status.isFetching || scenarios.isFetching || runsQuery.isFetching || historyQuery.isFetching || schedules.isFetching || acceptanceBatches.isFetching} lastUpdated={refreshedAt ? `更新时间 ${refreshedAt}` : undefined}>
     {actionError && <div className="inline-alert" role="alert"><CircleAlert size={16} /><span>{actionError}</span><button type="button" className="button-quiet" onClick={() => setActionError(null)}>关闭</button></div>}
     <div className="module-page" hidden={activeSection !== "overview"}>
     <section id="overview" className="page-intro"><div><span className="eyebrow">QUALITY OVERVIEW</span><h1>质量总览</h1><p>查看正式服务器自动化子场景的局部结论；完整切流仍需人工实操与协议验收。</p></div><span className="read-only-tag"><span className="status-dot" />局部验收</span></section>
@@ -129,7 +141,15 @@ function Dashboard() {
     <section id="scenarios"><div className="section-heading section-heading-spaced"><div><span className="eyebrow">TEST CATALOG</span><h2>检查场景</h2></div><span className="timestamp">主线批次覆盖 F2 / E2 / C2；S1 独立授权</span></div>{scenarios.isLoading && !scenarios.data ? <LoadingState message="正在读取检查范围…" /> : scenarios.error && !scenarios.data ? <ErrorState message="检查场景读取失败。" onRetry={() => void scenarios.refetch()} /> : <>{scenarios.error && <div className="query-stale-warning" role="status">检查场景刷新失败，仍显示上次读取结果。<button type="button" className="button-quiet" onClick={() => void scenarios.refetch()}>重新读取</button></div>}{suiteScenario ? <AcceptanceSuitePanel scenario={suiteScenario} activeRun={activeRun} activeRunId={activeId} latest={latestByScenario.get(suiteScenario.id)} pendingScenarioId={pendingScenarioId} onRun={runScenario} onViewRun={setSelectedRunId} /> : null}<div className="scenario-list">{individualScenarioItems.map((scenario) => <ScenarioCard key={scenario.id} scenario={scenario} activeRunId={activeId} activeScenarioId={activeRun?.scenario_id} latest={latestByScenario.get(scenario.id)} onRun={runScenario} pendingScenarioId={pendingScenarioId} onViewActive={() => activeId && setSelectedRunId(activeId)} onViewLatest={setSelectedRunId} />)}</div></>}</section>
     </div>
     <div className="module-page" hidden={activeSection !== "runs"}>
-    <section id="runs"><div className="section-heading section-heading-spaced"><div><span className="eyebrow">EXECUTION HISTORY</span><h2>运行历史</h2></div><span className="timestamp">{filtered.length}/{runs.length} 条运行记录</span></div><ScenarioRunSummary runs={runs} />{runsQuery.error && runsQuery.data ? <div className="query-stale-warning" role="status">运行历史刷新失败，仍显示上次读取结果。<button type="button" className="button-quiet" onClick={() => void runsQuery.refetch()}>重新读取</button></div> : null}<div className="history-filters"><label>场景<select value={scenarioFilter} onChange={(e) => setScenarioFilter(e.target.value)}><option value="ALL">全部场景</option>{scenarioItems.map((item) => <option key={item.id} value={item.id}>{item.title || item.id}</option>)}</select></label><label>结论<select value={stateFilter} onChange={(e) => setStateFilter(e.target.value)}><option value="ALL">全部状态</option><option value="PASSED">通过</option><option value="FAILED">未通过</option><option value="BLOCKED">暂不可检查</option><option value="INCONCLUSIVE">待确认</option><option value="ERROR">读取异常</option><option value="CANCELLED">已停止</option></select></label><label>运行编号或内容<input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="搜索编号、场景或状态说明" /></label><button type="button" className="button-quiet" onClick={clearFilters}>清除筛选</button></div><div className="table-wrap"><table><caption className="sr-only">运行历史记录</caption><thead><tr><th>结论</th><th>场景</th><th>运行编号</th><th>通过情况</th><th>开始时间</th><th>目标访问</th><th>操作</th></tr></thead><tbody>{runsQuery.isLoading && !runsQuery.data ? <tr><td colSpan={7}><LoadingState message="正在读取运行历史…" /></td></tr> : runsQuery.error && !runsQuery.data ? <tr><td colSpan={7}><ErrorState message="运行历史读取失败。" onRetry={() => void runsQuery.refetch()} /></td></tr> : filtered.length ? filtered.map((run) => <tr key={run.run_id}><td><StateBadge state={run.state} /></td><td>{run.scenario_id}</td><td className="monospace run-link">{run.run_id}</td><td>{countStepStates(run.steps || []).PASSED || 0}/{run.steps?.length || 0}</td><td>{formatDateTime(run.started_at_utc)}</td><td>{run.target_accessed === true ? "已访问" : run.target_accessed === false ? "未访问" : "未确认"}</td><td><button type="button" className="table-action" onClick={() => setSelectedRunId(run.run_id)}>查看详情</button></td></tr>) : <tr><td colSpan={7}><EmptyState message={runs.length ? "当前筛选条件下没有运行记录。" : "暂无检查历史。"} actionLabel={runs.length ? "清除筛选" : undefined} onAction={runs.length ? clearFilters : undefined} /></td></tr>}</tbody></table></div></section>
+    <section id="runs">
+      <div className="section-heading section-heading-spaced"><div><span className="eyebrow">EXECUTION HISTORY</span><h2>运行历史</h2></div><span className="timestamp">已加载 {historyRuns.length} 条 · 当前匹配 {filtered.length} 条</span></div>
+      <ScenarioRunSummary runs={runs} />
+      {historyQuery.error && historyQuery.data ? <div className="query-stale-warning" role="status">当前历史查询刷新失败，仍显示上一次已提交查询快照。<button type="button" className="button-quiet" onClick={() => void historyQuery.refetch()}>重新读取</button></div> : null}
+      <div className="history-filters"><label>场景<select value={scenarioFilter} onChange={(e) => setScenarioFilter(e.target.value)}><option value="ALL">全部场景</option>{scenarioItems.map((item) => <option key={item.id} value={item.id}>{item.title || item.id}</option>)}</select></label><label>结论<select value={stateFilter} onChange={(e) => setStateFilter(e.target.value)}><option value="ALL">全部状态</option><option value="PASSED">通过</option><option value="FAILED">未通过</option><option value="BLOCKED">暂不可检查</option><option value="INCONCLUSIVE">待确认</option><option value="ERROR">读取异常</option><option value="CANCELLED">已停止</option><option value="INTERRUPTED">异常中断</option></select></label><label>开始时间从（UTC）<input type="datetime-local" value={startedFrom} onChange={(e) => setStartedFrom(e.target.value)} /></label><label>开始时间到（UTC）<input type="datetime-local" value={startedTo} onChange={(e) => setStartedTo(e.target.value)} /></label><label>当前已加载内容搜索<input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="搜索编号、场景或状态说明" /></label><button type="button" className="button-quiet" onClick={clearFilters}>清除筛选</button></div>
+      {historyQuery.isFetching && historyQuery.data && !historyQuery.isFetchingNextPage ? <div className="query-stale-warning" role="status">正在读取新的历史查询，以下仍为上一次已提交结果。</div> : null}
+      <div className="table-wrap"><table><caption className="sr-only">运行历史记录</caption><thead><tr><th>结论</th><th>场景</th><th>运行编号</th><th>通过情况</th><th>开始时间</th><th>目标访问</th><th>操作</th></tr></thead><tbody>{historyQuery.isLoading && !historyQuery.data ? <tr><td colSpan={7}><LoadingState message="正在读取运行历史…" /></td></tr> : historyQuery.error && !historyQuery.data ? <tr><td colSpan={7}><ErrorState message="运行历史读取失败。" onRetry={() => void historyQuery.refetch()} /></td></tr> : filtered.length ? filtered.map((run) => <tr key={run.run_id}><td><StateBadge state={run.state} /></td><td>{run.scenario_id}</td><td className="monospace run-link">{run.run_id}</td><td>{countStepStates(run.steps || []).PASSED || 0}/{run.steps?.length || 0}</td><td>{formatDateTime(run.started_at_utc)}</td><td>{run.target_accessed === true ? "已访问" : run.target_accessed === false ? "未访问" : "未确认"}</td><td><button type="button" className="table-action" onClick={() => setSelectedRunId(run.run_id)}>查看详情</button></td></tr>) : <tr><td colSpan={7}><EmptyState message={historyIsFiltered ? "当前筛选条件下没有运行记录。" : "暂无检查历史。"} actionLabel={historyIsFiltered ? "清除筛选" : undefined} onAction={historyIsFiltered ? clearFilters : undefined} /></td></tr>}</tbody></table></div>
+      {historyQuery.hasNextPage && !historyQuery.isShowingPreviousData ? <div className="history-page-actions"><button type="button" className="button-quiet" disabled={historyQuery.isFetchingNextPage} onClick={() => void historyQuery.fetchNextPage()}>{historyQuery.isFetchingNextPage ? "读取中…" : "加载下一页"}</button></div> : null}
+    </section>
     </div>
     <div className="module-page" hidden={activeSection !== "evidence"}>
     <section id="evidence" className="evidence-strip"><div><span className="eyebrow">EVIDENCE</span><h2>证据索引</h2><p>结果、事件和最终提交文件由本机黑盒服务管理；本页面不展示完整响应正文或秘密。</p></div><a className="secondary-link" href="/api/runs" target="_blank" rel="noreferrer">打开运行 API ↗</a></section>

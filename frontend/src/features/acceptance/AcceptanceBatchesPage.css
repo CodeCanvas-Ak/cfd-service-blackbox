@@ -7,7 +7,7 @@
 .acceptance-form-heading p { margin: 5px 0 0; color: var(--subtle); font-size: 10px; }
 .acceptance-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px; margin-top: 14px; }
 .acceptance-form-grid label, .acceptance-manual-form label, .acceptance-link-controls label, .acceptance-selector label { display: grid; gap: 6px; color: var(--subtle); font-size: 10px; font-weight: 600; }
-.acceptance-form-grid input, .acceptance-manual-form input, .acceptance-manual-form select, .acceptance-link-controls select, .acceptance-selector select { width: 100%; min-height: 36px; padding: 7px 9px; border: 1px solid #cfdbe3; border-radius: 6px; color: var(--ink); background: #fff; font-size: 11px; }
+.acceptance-form-grid input, .acceptance-form-grid select, .acceptance-manual-form input, .acceptance-manual-form select, .acceptance-link-controls select, .acceptance-attribution-controls input, .acceptance-attribution-controls select, .acceptance-selector select { width: 100%; min-height: 36px; padding: 7px 9px; border: 1px solid #cfdbe3; border-radius: 6px; color: var(--ink); background: #fff; font-size: 11px; }
 .acceptance-form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 .acceptance-form-error { margin: 9px 0 0; color: #9f433d; font-size: 10px; }
 .acceptance-selector { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-top: 14px; padding: 13px 14px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
@@ -26,6 +26,10 @@
 .acceptance-meta > div { display: grid; gap: 6px; padding: 11px 12px; border: 1px solid var(--line); border-radius: 7px; background: #fff; }
 .acceptance-meta span { color: var(--subtle); font-size: 9px; }
 .acceptance-meta strong { min-width: 0; color: var(--ink); font-size: 10px; overflow-wrap: anywhere; }
+.acceptance-environment-profile { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+.acceptance-environment-profile > div { display: grid; gap: 5px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 7px; background: #f8fafc; }
+.acceptance-environment-profile span { color: var(--subtle); font-size: 9px; }
+.acceptance-environment-profile strong { color: var(--ink); font-size: 10px; overflow-wrap: anywhere; }
 .acceptance-track-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
 .acceptance-track-card { min-width: 0; padding: 14px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
 .acceptance-track-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
@@ -34,6 +38,8 @@
 .acceptance-track-kind { color: #52738a; font-size: 8px; font-weight: 700; letter-spacing: .08em; }
 .acceptance-track-current, .acceptance-field-note { margin: 10px 0 0; color: var(--subtle); font-size: 9px; }
 .acceptance-link-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; margin-top: 10px; }
+.acceptance-attribution-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 9px; }
+.acceptance-attribution-controls label { display: grid; gap: 6px; color: var(--subtle); font-size: 10px; font-weight: 600; }
 .acceptance-review-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; margin: 11px 0; }
 .acceptance-review-summary div { min-width: 0; }
 .acceptance-review-summary dt { color: var(--subtle); font-size: 8px; }

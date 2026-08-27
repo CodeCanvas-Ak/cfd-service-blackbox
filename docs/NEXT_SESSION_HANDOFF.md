@@ -18,13 +18,13 @@ http://XZA000766616.lhwork.net:18000/
 
 - 项目根：`C:\Users\w_ankaieryasen\Desktop\cfd-service-blackbox`。
 - 当前分支：`codex/align-formal-server-contract`。
-- `127.0.0.1:43120` 当前由本仓库最新 Debug apphost 监听，PID 为 `35612`；路径已核对为 `src/CFDServiceBlackbox/bin/Debug/net8.0/CFDServiceBlackbox.exe`。
+- `127.0.0.1:43120` 当前由本仓库最新 Debug apphost 监听，PID 为 `22296`；路径已核对为 `src/CFDServiceBlackbox/bin/Debug/net8.0/CFDServiceBlackbox.exe`。
 - 用户已明确授权：完成本项目代码修改后，确认监听属于本仓库即可自行重启并做本机健康检查，不必逐次请求；该授权不扩展到正式服务器访问、真实场景、未知进程或远端操作。本轮已按该授权重启并重新读取本机接口。
 - 当前工作区已完成第一轮 ProofBoard 结果中心增强、固定主线套件、可编辑受控工作日计划、回归趋势与历史基线对比，以及桌面网页端模块导航。左侧栏一次只显示质量总览、回归对比、验收批次、定时计划、检查场景、运行历史或证据索引中的一个模块，hash 可恢复当前模块。
 - `scheduler_enabled` 源码和示例仍为 `false`；有效计划配置现持久化在 `runtime_root/schedules/state.json`。当前页面配置为工作日北京时间 `09:35`，但没有长期调度授权引用和 UTC 有效期，因此计划状态为 `AUTHORIZATION_REQUIRED`；最近一次计划时点记录为 `SKIPPED_AUTH_WINDOW` 且 `run_id=null`，不会自动补跑。
 - 当前 `/api/runs` 可见 33 条已提交运行证据，`/api/status` 为 `READY`、`active_run_id=null`，登记场景 5 个、固定计划 1 个、验收批次 0 个；此次平台开发与页面验收没有创建新 `run_id`、验收批次或人工复核，也没有访问正式服务器。
 - 已定位并修复场景全部不可运行的本机配置根因：未跟踪的 `blackbox.config.local.json` 仍使用旧目标 `http://10.30.1.106:8000`，与新 allowlist 冲突。只把该字段迁移为批准入口 `http://XZA000766616.lhwork.net:18000`，设备身份和其他门禁原样保留且未回显。
-- 重启已确认属于本项目的旧 PID `8988` 后，本机 `/api/status` 为 `READY`，`target_access_enabled=true`、`target_service_configured=true`。Foundation v2、Executor/Registry v2、固定只读 Command v2 均为可运行；SSE 安全负例仍因 `allow_sse_negative_tests=false` 保持不可运行，未擅自扩大授权。
+- 优先级 B 合并后，再次确认 33 个 run 目录没有 `PENDING/RUNNING` 或缺 `final.commit`，最终停止已确认属于本项目的旧 PID `35992` 并通过根目录启动器拉起 PID `22296`。本机 `/api/v1/status` 为 `READY`、`active_run_id=null`；5 个登记场景、33 条历史、1 个固定计划和 0 个验收批次均可读，历史隔离告警为 0，恶意 Host 返回 400。第二实例在写盘前以退出码 23 拒绝，原监听和 33 个 run 均未变化。
 - 本轮未访问正式服务器，未下载或安装 Executor，未启动 Revit，未执行 Command，未建立 WebSocket/SSE 会话。
 - 新入口尚无本轮 `run_id`，也没有任何可写成新正式服务器现场 PASS 的证据。
 - 正式服务器迁移、ProofBoard、受控调度、回归对比、provenance、证据完整性、桌面模块导航、本机控制面防护和验收批次均已整理到当前分支；远端同步状态以实时 `git status --short --branch` 和 `git log` 为准。
@@ -54,8 +54,19 @@ http://XZA000766616.lhwork.net:18000/
 - 本机控制面新增精确 `Host: 127.0.0.1:43120` 和浏览器同源写请求防护；证据读取将目录和反序列化 `run_id` 严格绑定，避免跨目录校验。
 - `Scheduling/` 模块只登记 `weekday.foundation.v1`，使用持久配置、occurrence 台账和原子状态文件防重复；ProofBoard 可显式保存启停、星期、北京时间和后端允许的单个场景。当前 allowlist 只有 Foundation；保存不立即运行，不接受 Cron、URL、请求体、Command ID 或场景数组，也不把 Foundation 调度授权外推到其他轨道。
 - 文档、配置示例、源码、测试和本机 ProofBoard 已同步到上述新契约；旧 v1 场景不再作为新运行入口。
+- 所有新写 `result.json`、`events.jsonl` 事件、`final.commit`、调度 state/ledger 和验收 state 均带 `schema_version=1`；旧无版本格式只读兼容并在内存规范化，未知未来版本保持原文件并 fail-closed 隔离。当前本机调度 state 的离线迁移 dry-run 为 `WOULD_MIGRATE`，验收 state 为 `NOT_FOUND`；因服务仍在运行且没有企业批准的外部备份位置，本轮没有应用迁移或改写现有 runtime。
+- 启动恢复会把没有最终 marker 的 `PENDING/RUNNING` 收敛为已提交 `INTERRUPTED`，不访问目标、不补跑、不重试；终态缺 marker、坏 JSON 或未知 schema 继续隔离。result/event/marker 已采用同目录临时文件、WriteThrough、`Flush(true)` 和 marker-last 顺序，JSONL 只允许丢弃最后半行。ProofBoard 类型、终态判断、筛选、汇总和旧静态对照页已同步展示“异常中断”。
+- `VERSION=0.1.0` 已成为唯一产品 SemVer 来源，前端不再保留独立 `0.0.0`，.NET/前端发布 manifest 绑定同一版本；内部候选 publish 已验证 commit、UTC 构建时间、逐文件/ZIP SHA-256 和 `runner_version` 对应。当前没有创建或推送正式 `v0.1.0` tag，候选包不等于正式发布或现场 PASS。
+- 已增加 runtime 批准备份、manifest/`final.commit` 校验、默认 dry-run 与显式实际恢复工具；合成副本已通过校验、实际恢复和篡改拒绝测试，现有 `runtime/` 没有被备份、恢复、清理或改写。保留策略当前 fail-safe 为不自动删除，企业批准备份根、记录负责人和删除审批链仍待所有者确认。
+- 已增加 `SECURITY.md`、威胁模型和事件响应 Runbook。企业内部私密报告渠道和值班角色没有权威来源，已明确记录为 `SECURITY_CONTACT_TODO`，没有虚构邮箱、电话或工单地址。
+- 历史 API 现使用 `started_at_utc DESC, run_id DESC` 稳定 cursor，并支持场景、UTC 时间、终态和 `page_size` 筛选；ProofBoard 通过共享 Hook 保持已提交查询快照并显式加载下一页。`history-index.v1.json` 可由原证据重建，损坏索引不改写 run，终态后释放内存句柄和锁。容量基准：1,000 run 重建约 4.7 秒/首 100 条约 0.49 秒；10,000 run 重建约 46.7 秒/首 100 条约 1.14 秒；这只是本机工程预算输入。
+- 新增默认阻断的真实本机 API 集成测试；`/api/v1` 为 canonical，`/api` 为兼容别名；OpenAPI 3.1、run-create JSON Schema 和受控 Scenario Registry 均可机器读取，未知请求字段拒绝。构建后的 React 资产、Host/Origin/capability、坏状态和零目标 Transport 已纳入测试。
+- 新增 JSON 结构化脱敏日志、稳定 event ID、correlation ID、请求/run/case 耗时与 `run_id/scenario_id/case_id`，以及请求、run、step、运维分项错误计数；`/health/live`、`/health/ready` 和 `/api/metrics` 分开暴露存活、runtime 可写、磁盘、坏证据、活动 run、调度暂停和通知状态。当前 `formal_target_verified=false`，固定说明仍需批准的验收批次和独立 Revit Oracle；企业通知固定 `notifications_enabled=false / APPROVED_ENTERPRISE_CHANNEL_NOT_CONFIGURED`，`target_retry_count=0`。
+- 本机写操作增加 10 分钟随机 capability，仅以内存哈希保存；HttpOnly/SameSite cookie 不进入 URL、证据或日志，前端能力过期时只在本机 401 门禁前续期一次。`runtime_root` 命名 mutex 保证第二实例在任何存储初始化前退出；这仍是单用户桌面模型，不是 RBAC。
+- Dependabot 已覆盖测试 NuGet、frontend npm 和 GitHub Actions；所有 workflow Action 固定到已核验的完整 commit SHA，并由仓库卫生检查阻止标签/分支引用；新增离线许可证清单、CycloneDX SBOM、高危正式发布门禁和带 owner/expiry 的例外记录。企业扫描器/许可证责任人仍待批准；没有漏洞报告时只允许 candidate。
+- 已补 `ARCHITECTURE`、运行 Runbook、API 兼容、数据保留、稳定备份/发布入口、ADR 索引/模板和项目化前端 README。验收批次增加固定六类归因、`internal-defect:` 引用和脱敏环境档案；未接企业缺陷 API，也未扩展成 UI 自动化。
 
-本轮最新统一质量门：前端 typecheck、Oxlint、13 个 Vitest 文件 64/64、Vite build、桌面 Playwright 10/10 均通过；旧静态页 Node 回归 4/4 通过；.NET restore 无更新，Release build 为 0 warning/0 error，xUnit 122/122 通过；仓库卫生、Markdown 本地链接和 `git diff --check` 通过。最新 Debug PID `35612` 启动后，本机 `/api/status` 为 `READY`、`active_run_id=null`，`/api/scenarios`、`/api/schedules`、`/api/acceptance-batches` 均可读，恶意 Host 返回 400；桌面真实浏览器检查无控制台错误。以上仍不等于接口现场通过、调度现场已启用或系统具备切流条件。
+本轮最新统一质量门：`npm ci` 审计 0 漏洞；前端 typecheck、Oxlint、16 个 Vitest 文件 85/85、Vite build、桌面 Playwright 10/10 均通过；旧静态页 Node 回归 5/5 通过；.NET restore 成功，Release build 为 0 warning/0 error，xUnit 178/178 通过；版本契约、runtime 恢复工具、供应链清单/候选门禁、仓库卫生、Markdown 本地链接和 `git diff --check` 通过。1,000/10,000 run 合成容量基准均通过。新候选包已包含 SBOM/许可证清单，manifest 与 SHA index 复核为 `0.1.0 / candidate / NOT_EXECUTED`；位于 Git 忽略的本机 `artifacts/`，不是正式发布。最新 Debug PID `22296` 启动后，liveness UP、readiness 200/true、`runtime_root_writable=true`、`formal_target_verified=false`、请求/run/step/运维错误计数均为 0，分页前两页各 5 条且无重复、历史索引存在、通知禁用、目标重试 0、恶意 Host 400、run 目录仍为 33。以上仍不等于接口现场通过、调度现场已启用或系统具备切流条件。
 
 ## 4. 历史证据边界
 
@@ -89,11 +100,15 @@ dotnet test .\CFDServiceBlackbox.sln -c Release --no-build --no-restore
 
 node --check .\wwwroot\app.js
 node --test .\tests\frontend\dashboard.test.mjs
+& .\scripts\Test-ReleaseVersion.ps1
+& .\scripts\Test-RuntimeRecoveryTools.ps1
+& .\scripts\New-SupplyChainInventory.ps1
+& .\scripts\Test-SupplyChainPolicy.ps1
 & .\scripts\Test-RepositoryHygiene.ps1
 git diff --check
 ```
 
-结果均通过；`npm ci` 完成且审计 0 个漏洞，Vitest 47/47、Playwright 8/8、旧 dashboard 4/4、xUnit 87/87 通过，Release build 为 0 warning/0 error，`dotnet restore` 未发现需更新的项目依赖。上述命令只证明本地构建与离线契约，本轮没有访问正式服务器、没有启用调度，也没有形成现场 PASS。
+上述命令适用于当前标准质量门；本轮唯一的最新计数和结果以第 2 节“当前快照”中的统一质量门记录为准，不再并列保留旧测试数量。它们只证明本地构建与离线契约，本轮没有访问正式服务器、没有启用调度，也没有形成现场 PASS。
 
 ### 5.2 正式服务器固定 HTTP 轨道
 
@@ -155,4 +170,4 @@ WebSocket 尚未由本机 Runner 自动化，需独立验收：
 
 ## 8. 一句话交接
 
-正式服务器契约、固定主线套件、ProofBoard 桌面模块导航、受控工作日调度、回归趋势/基线对比和固定九轨验收批次已在当前分支落地并通过离线与本机验收；`READY_FOR_OWNER_REVIEW` 不是 PASS 或切流授权，本轮未访问正式服务器、未执行真实场景、未创建现场 run 或验收批次。
+正式服务器契约、固定主线套件、ProofBoard、受控调度、九轨验收批次，以及优先级 A/B 的格式耐久、发布恢复、历史容量、真实本机 API、机器合同、可观测、本机身份、供应链、运维文档、归因和环境档案首版工程基线均已落地并通过离线与本机验收；正式 tag、企业私密报告/通知渠道、批准备份根、供应链责任人和产品容量 SLA 仍需所有者闭环，`READY`、候选包、索引成功或 `READY_FOR_OWNER_REVIEW` 都不是 PASS 或切流授权，本轮未访问正式服务器、未执行真实场景、未创建现场 run 或验收批次。
