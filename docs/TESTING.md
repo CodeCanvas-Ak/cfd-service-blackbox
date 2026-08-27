@@ -46,6 +46,7 @@ dotnet build .\CFDServiceBlackbox.sln -c Release --no-restore
 dotnet test .\CFDServiceBlackbox.sln -c Release --no-build --no-restore
 
 & .\scripts\Test-ReleaseVersion.ps1
+& .\scripts\Test-CleanInstallFixture.ps1
 & .\scripts\Test-RuntimeRecoveryTools.ps1
 & .\scripts\New-SupplyChainInventory.ps1
 & .\scripts\Test-SupplyChainPolicy.ps1
@@ -103,6 +104,8 @@ git diff --check
 5. **设备隔离**：两台独立 Windows 设备身份和状态不串联。
 6. **外部接口可用**：HTTP、WebSocket、SSE 安全负例、结果持久化。
 7. **切流前复核**：问题关闭、证据归档和直接切流授权。
+
+对应正式方案前三个阶段时，步骤 1 的 P0-01～P0-05 使用 `foundation.v3`，下载/发布部分的 P0-06～P0-09 使用 `release-contract.v1`；步骤 2 中的 2.0.6 干净安装、首次 Revit 启动与 enrollment 属于人工/安装器轨道，不由 HTTP Runner 代执行。前两条 Runner 场景即使 `PASSED`，也不能跳过第三阶段或形成正式切流 PASS。
 
 前一阶段出现 Sev-0/Sev-1、未知终态或证据归属不明时，立即停止，不进入下一阶段。
 

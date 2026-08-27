@@ -109,7 +109,7 @@ test("regression comparison uses terminal runs from the same scenario", async ({
 
 test("one click starts the fixed mainline suite as a single run", async ({ page }) => {
   const foundationCaseIds = Array.from({ length: 9 }, (_, index) => `F3-${index + 1}`);
-  const releaseCaseIds = Array.from({ length: 31 }, (_, index) => `R1-${index + 1}`);
+  const releaseCaseIds = Array.from({ length: 34 }, (_, index) => `R1-${index + 1}`);
   const executorCaseIds = ["E3-P010-STATUS", "E3-P011-REGISTRY"];
   const childScenarios = [
     { id: "service.blackbox.foundation.v3", title: "Foundation", case_ids: foundationCaseIds },
@@ -133,8 +133,8 @@ test("one click starts the fixed mainline suite as a single run", async ({ page 
 
   await page.goto("/");
   await page.getByRole("link", { name: "检查场景" }).click();
-  await expect(page.locator(".suite-track-count")).toHaveText(["0/9", "0/31", "0/2", "0/1"]);
-  await page.getByRole("button", { name: "顺序运行 43 项主线检查" }).click();
+  await expect(page.locator(".suite-track-count")).toHaveText(["0/9", "0/34", "0/2", "0/1"]);
+  await page.getByRole("button", { name: "顺序运行 46 项主线检查" }).click();
 
   await expect(page.getByRole("dialog")).toBeVisible();
   expect(JSON.parse(submittedBody)).toEqual({ scenario_id: suite.id });

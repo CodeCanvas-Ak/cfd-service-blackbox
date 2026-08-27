@@ -447,6 +447,17 @@ app.MapPost("/api/runs/{runId}/cancel", async (
 
 app.MapApiContractEndpoints();
 
+// Keep unknown API paths machine-readable and fail-closed.  Without an
+// explicit fallback ASP.NET may emit an empty 404 (or let the SPA shell win
+// if static-file fallback changes), which violates the public P0-05 contract.
+app.MapFallback("/api/{*path}", () =>
+    Results.Json(new
+    {
+        code = "api_not_found",
+        error = "api_not_found",
+        message = "找不到指定 API。"
+    }, statusCode: StatusCodes.Status404NotFound));
+
 await app.RunAsync();
 }
 

@@ -91,9 +91,9 @@ public static class BlackboxResponseValidator
             "F3-P001-FLOATING" => ValidateHtmlPage(response, caseId, "正式页面"),
             "F3-P002-LIVE" => ValidateHealth(response, "live", caseId),
             "F3-P002-READY" => ValidateHealth(response, "ready", caseId),
-            "F3-P003-AGENT-STATE" => WithCaseCode(caseId, ValidateAgentState(response)),
+            "F3-P003-AGENT-STATE" => WithCaseCode(caseId, ValidateAgentState(response, requireRunning: true)),
             "F3-P004-PING" => WithCaseCode(caseId, ValidatePing(response)),
-            "F3-P004-UNKNOWN-ACTION" => WithCaseCode(caseId, ValidateUnknownAction(response)),
+            "F3-P004-UNKNOWN-ACTION" => WithCaseCode(caseId, ValidateUnknownAction(response, requireExplicitFalse: true)),
             "F3-P005-JSON-404" => ValidateApiNotFound(response),
             "R1-P006-SETUP-CANONICAL" => ValidateArtifact(response, BlackboxArtifactKind.SetupExecutable,
                 ExpectedCanonicalSetupFileName, expectedSetupSizeBytes, expectedSetupSha256, caseId),
@@ -392,20 +392,23 @@ public static class BlackboxResponseValidator
             message,
             [A($"http_{expectedStatus}", response.StatusCode == expectedStatus)]);
 
-    private static BlackboxValidationResult ValidateAgentState(BlackboxResponse response)
+    private static BlackboxValidationResult ValidateAgentState(BlackboxResponse response, bool requireRunning = false)
     {
         if (!TryParseObject(response.Body, out var root))
             return InvalidJson("Agent Runtime 状态响应不是可解析 JSON。");
         var status = GetString(root, "status");
         var activeAgents = GetNonNegativeInt(root, "active_agents");
         var sensitiveValuesEmpty = SensitiveValuesEmpty(root);
+        var statusMatches = !string.IsNullOrWhiteSpace(status) &&
+                            (!requireRunning || string.Equals(status, "running", StringComparison.OrdinalIgnoreCase));
         return Contract(
-            response.StatusCode == 200 && !string.IsNullOrWhiteSpace(status) && activeAgents && sensitiveValuesEmpty,
-            "F2-09",
+            response.StatusCode == 200 && statusMatches && activeAgents && sensitiveValuesEmpty,
+            requireRunning ? "F3-P003-AGENT-STATE" : "F2-09",
             "Agent Runtime 返回状态和活动 Agent 数，且未暴露 Credential 或 Token。",
             [
                 A("http_200", response.StatusCode == 200),
                 A("runtime_status_present", !string.IsNullOrWhiteSpace(status)),
+                A("runtime_status_running", !requireRunning || string.Equals(status, "running", StringComparison.OrdinalIgnoreCase)),
                 A("active_agents_non_negative_integer", activeAgents),
                 A("sensitive_fields_empty", sensitiveValuesEmpty)
             ]);
@@ -432,16 +435,19 @@ public static class BlackboxResponseValidator
             ]);
     }
 
-    private static BlackboxValidationResult ValidateUnknownAction(BlackboxResponse response)
+    private static BlackboxValidationResult ValidateUnknownAction(BlackboxResponse response, bool requireExplicitFalse = false)
     {
         var hasUnknown = ContainsUnknownEndpoint(response.Body);
+        var okFalseOrAbsent = !LooksLikeTrue(response.Body, "ok");
+        var okExplicitFalse = TryParseObject(response.Body, out var root) && GetBool(root, "ok") == false;
         return Contract(
-            response.StatusCode == 404 && !LooksLikeTrue(response.Body, "ok") && hasUnknown,
-            "F2-11",
+            response.StatusCode == 404 && hasUnknown && (requireExplicitFalse ? okExplicitFalse : okFalseOrAbsent),
+            requireExplicitFalse ? "F3-P004-UNKNOWN-ACTION" : "F2-11",
             "未知 Agent endpoint 返回 404 和明确安全失败。",
             [
                 A("http_404", response.StatusCode == 404),
-                A("ok_false_or_absent", !LooksLikeTrue(response.Body, "ok")),
+                A("ok_false_or_absent", okFalseOrAbsent),
+                A("ok_explicit_false", !requireExplicitFalse || okExplicitFalse),
                 A("unknown_endpoint_error", hasUnknown)
             ]);
     }
