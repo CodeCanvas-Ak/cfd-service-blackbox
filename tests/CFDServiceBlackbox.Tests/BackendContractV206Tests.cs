@@ -234,6 +234,46 @@ public sealed class BackendContractV206Tests
     }
 
     [Fact]
+    public void Foundation_agent_contracts_require_running_and_explicit_false()
+    {
+        var running = TestResponses.Json(200, "{\"status\":\"running\",\"active_agents\":0}");
+        var stopped = TestResponses.Json(200, "{\"status\":\"stopped\",\"active_agents\":0}");
+        var unknownFalse = TestResponses.Json(404, "{\"ok\":false,\"error\":\"unknown endpoint\"}");
+        var unknownAbsent = TestResponses.Json(404, "{\"error\":\"unknown endpoint\"}");
+
+        Assert.Equal(BlackboxRunState.PASSED,
+            BlackboxResponseValidator.Validate("F3-P003-AGENT-STATE", running).State);
+        Assert.Equal(BlackboxRunState.FAILED,
+            BlackboxResponseValidator.Validate("F3-P003-AGENT-STATE", stopped).State);
+        Assert.Equal(BlackboxRunState.PASSED,
+            BlackboxResponseValidator.Validate("F3-P004-UNKNOWN-ACTION", unknownFalse).State);
+        Assert.Equal(BlackboxRunState.FAILED,
+            BlackboxResponseValidator.Validate("F3-P004-UNKNOWN-ACTION", unknownAbsent).State);
+
+        // Legacy F2 validation intentionally retains its permissive historical
+        // shape for archived evidence compatibility.
+        Assert.Equal(BlackboxRunState.PASSED,
+            BlackboxResponseValidator.Validate("F2-09", stopped).State);
+        Assert.Equal(BlackboxRunState.PASSED,
+            BlackboxResponseValidator.Validate("F2-11", unknownAbsent).State);
+    }
+
+    [Fact]
+    public void Release_contract_catalog_covers_both_old_and_future_fixed_artifact_paths()
+    {
+        var paths = BlackboxCaseCatalog.ReleaseContractCases
+            .Where(item => item.CaseId.EndsWith("-404", StringComparison.Ordinal))
+            .Select(item => item.DisplayPath)
+            .ToHashSet(StringComparer.Ordinal);
+
+        Assert.Contains("/downloads/revit/2.0.5/CopilotForDesign-Setup.exe", paths);
+        Assert.Contains("/downloads/revit/updates/production/2.0.5/CopilotForDesign-Update.zip", paths);
+        Assert.Contains("/downloads/revit/2.0.7/CopilotForDesign-Setup.exe", paths);
+        Assert.Contains("/downloads/revit/updates/production/2.0.7/CopilotForDesign-Update.zip", paths);
+        Assert.Contains("/downloads/revit/updates/production/2.0.6/other.zip", paths);
+    }
+
+    [Fact]
     public void New_contract_results_never_emit_legacy_observed_codes()
     {
         var response = TestResponses.Json(200,

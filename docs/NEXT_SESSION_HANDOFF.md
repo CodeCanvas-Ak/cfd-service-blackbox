@@ -52,7 +52,7 @@
 ### 3.3 ProofBoard
 
 - 场景、suite 分组、case/requirement、验收轨道、允许人工状态和数量均从后端契约派生；不再硬编码 2.0.3、旧 F2/E2/C2/S1 分组或 17 项产品文案。
-- 主线中的 Command 场景虽复用 Executor 前置，但 ProofBoard 按服务端轨道顺序首次认领 case，当前 43 项互斥显示为 9 / 31 / 2 / 1，不重复计算两个 E3 步骤；Release 轨道包含隐藏兼容下载页和兼容 Setup 的 GET-only 方法矩阵；`/api/contracts` 前端守卫只接受当前 schema v2，继续拒绝 v1 和未知未来版本。
+- 主线中的 Command 场景虽复用 Executor 前置，但 ProofBoard 按服务端轨道顺序首次认领 case，当前 46 项互斥显示为 9 / 34 / 2 / 1，不重复计算两个 E3 步骤；Release 轨道包含隐藏兼容下载页、旧/未来固定路径、其他文件名和兼容 Setup 的 GET-only 方法矩阵；`/api/contracts` 前端守卫只接受当前 schema v2，继续拒绝 v1 和未知未来版本。
 - 调度 UI 明确区分可编辑 v2 与 legacy 只读 v1；验收 UI 只显示脱敏指纹，不显示完整响应、完整制品摘要、设备身份或授权正文。
 - 自动轨道可从已加载候选选择，也可输入更早历史的完整 `run_id`；后端仍重新校验场景、终态、证据完整性、授权窗口和冻结环境，避免最近 200 条视图成为错误的完整候选集。
 - 页面持续明确：`READY`、局部 `PASSED`、`RISK_ACCEPTED` 和 `READY_FOR_OWNER_REVIEW` 均不是完整切流 PASS。
@@ -87,6 +87,12 @@ GitHub 必需检查：PR #29 的两条 `quality` 均通过；首次 CI 曾因新
 - 未修改代理、正式服务器、XZA、VMware、Skill/Plugin、Provider 或测试身份；
 - 未修改未跟踪本地配置，未创建正式 `run_id`、验收批次、人工结论或调度 ledger；
 - 未独立核验开发方提供的 Executor 源码提交、release 提交或正式制品摘要。
+
+## 5.1 正式方案 P0 前三阶段状态
+
+- 第一阶段 P0-01～P0-05 已由 `service.blackbox.foundation.v3` 实现，覆盖固定入口、health、Agent、ping 和 JSON 404；仅可在批准目标和专用设备身份配置后执行。
+- 第二阶段 P0-06～P0-09 已由 `service.blackbox.release-contract.v1` 实现，覆盖固定 Setup/Update、拒绝矩阵和 production update；缺少批准 release metadata 时保持 fail-closed。
+- 第三阶段 2.0.6 干净安装、首次 Revit 启动和 enrollment 仍未实现为本机 HTTP 自动化；`scripts/Test-CleanInstallFixture.ps1` 仅校验脱敏离线安装清单和 fail-closed 变异。真实安装必须在 Revit 2019 + WebView2 隔离设备上由安装器/人工轨道完成。前两阶段自动化结果、本机 `READY`、下载 HTTP 200 或离线 fixture 均不能替代第三阶段，也不能构成正式切流 PASS。
 
 ## 6. 后续现场门禁
 

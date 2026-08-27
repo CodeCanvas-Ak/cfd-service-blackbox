@@ -17,6 +17,8 @@
 
 旧 Foundation v1/v2、Executor/Command v2、SSE v1 与主线 suite v1 只保留在历史证据中，不再登记为新运行。历史结果不能外推为 2.0.6/default-80 契约 PASS。
 
+正式方案 P0 前三阶段的落地边界：第一阶段 P0-01～P0-05 已由 `foundation.v3` 固定 HTTP 场景覆盖，第二阶段 P0-06～P0-09 已由 `release-contract.v1` 覆盖；两者都必须在配置批准目标和 release metadata 后才可形成现场证据。第三阶段 2.0.6 干净安装、首次 Revit 启动与 enrollment 不由本机 HTTP Runner 执行，`scripts/Test-CleanInstallFixture.ps1` 只验证脱敏离线清单，真实安装必须在 Revit 2019 + WebView2 隔离设备上人工复核。前两阶段的本地 `PASSED`、服务 `READY`、下载响应或离线 fixture 均不等于正式服务器切流 PASS。
+
 ## 离线构建与测试
 
 从项目根目录执行：

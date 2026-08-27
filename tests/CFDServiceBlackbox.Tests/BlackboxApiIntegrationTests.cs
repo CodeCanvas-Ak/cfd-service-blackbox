@@ -37,6 +37,22 @@ public sealed class BlackboxApiIntegrationTests
     }
 
     [Fact]
+    public async Task Unknown_api_paths_return_sanitized_json_404_instead_of_spa_html()
+    {
+        await using var factory = new IsolatedBlackboxApiFactory();
+        using var client = factory.CreateLocalClient();
+
+        using var response = await client.GetAsync("/api/blackbox/unknown");
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
+
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal("api_not_found", body.RootElement.GetProperty("error").GetString());
+        Assert.Equal("api_not_found", body.RootElement.GetProperty("code").GetString());
+        Assert.DoesNotContain("<html", await response.Content.ReadAsStringAsync(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task Core_read_apis_use_real_isolated_stores_and_quarantine_bad_history()
     {
         await using var factory = new IsolatedBlackboxApiFactory(seedBadHistory: true);

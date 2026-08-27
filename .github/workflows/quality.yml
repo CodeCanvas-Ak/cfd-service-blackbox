@@ -78,5 +78,9 @@ jobs:
         shell: pwsh
         run: ./scripts/Test-RuntimeRecoveryTools.ps1
 
+      - name: Clean-install offline fixture
+        shell: pwsh
+        run: ./scripts/Test-CleanInstallFixture.ps1
+
       - name: Check whitespace errors
         run: git diff --check
