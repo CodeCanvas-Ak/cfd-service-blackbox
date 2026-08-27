@@ -2,29 +2,31 @@
 
 本文档把 [`reference/revit-executor-test-plan.md`](./reference/revit-executor-test-plan.md) 中适合本机固定 HTTP Runner 的部分转成可执行契约。正式方案决定当前接口、版本和限制；当前源码和测试决定 Runner 实际已经实现的能力。人工安装、Revit UI、WebSocket 协议和业务正确性 Oracle 仍是独立验收轨道，不能由本项目的单个 PASS 替代。
 
-旧 [`reference/ORIGINAL_REQUIREMENTS_V0.1.md`](./reference/ORIGINAL_REQUIREMENTS_V0.1.md)、`service.blackbox.foundation.v1` 及其历史 `run_id` 只描述旧目标和 Stable 1.x，不再是当前正式接口依据，也不允许重新执行。
+旧 [`reference/ORIGINAL_REQUIREMENTS_V0.1.md`](./reference/ORIGINAL_REQUIREMENTS_V0.1.md)、Foundation v1/v2、Executor/Command v2、SSE v1、suite v1 及其历史 `run_id` 只描述旧目标或旧版本契约，不再是当前正式接口依据，也不允许重新执行。
 
 ## 当前目标
 
 | 项目 | 当前契约 |
 | --- | --- |
-| 批准入口 | `http://XZA000766616.lhwork.net:18000/` |
+| 正式审计入口 | `http://XZA000766616.lhwork.net/`，默认 HTTP 80 |
+| 产品短主机入口 | `http://XZA000766616/`，只由代码登记的固定 authority 使用 |
 | 服务拓扑 | XZA 内网入口/NAT → 建设与测试阶段的 Ubuntu 正式服务器 |
-| 客户端 | Autodesk Revit 2019、Executor 2.0.3 |
+| 客户端 | Autodesk Revit 2019、Executor 2.0.6 |
 | 测试模型 | 非生产项目或项目副本 |
-| 下载页 | `/downloads/revit/production-next/` |
-| 固定安装包 | `/downloads/revit/production-next/2.0.3/CopilotForDesign-ProductionNext-Setup.exe` |
+| canonical Setup | `/downloads/revit/2.0.6/CopilotForDesign-Setup.exe` |
+| canonical Update | `/downloads/revit/updates/production/2.0.6/CopilotForDesign-Update.zip` |
+| 兼容 Setup | `/downloads/revit/production-next/2.0.6/CopilotForDesign-ProductionNext-Setup.exe` |
 
-`production-next` 只是下载通道和兼容路径，不是服务器名称。旧 `10.30.1.106:8000` 只允许出现在历史来源或历史证据说明中。
+`production-next` 只是隐藏兼容路径，不是服务器名称或正式主下载入口。旧 `:18000` 和 `10.30.1.106:8000` 只允许出现在历史来源或历史证据说明中。
 
 ## 隔离和授权边界
 
 - CFDServiceBlackbox 独立监听 `http://127.0.0.1:43120`；同级 `cfd-proof-runner` 使用 `43119`，两者没有源码、解决方案或运行时依赖。
 - 源码默认 `blackbox_enabled=false`、目标地址为空。配置示例不构成现场授权。
-- 目标 allowlist 精确匹配协议、主机、端口和根路径；查询串、片段、其他主机、IP 或端口均拒绝。
+- 配置目标 allowlist 精确匹配 FQDN、HTTP 80 和根路径；产品短主机只能由固定 authority 枚举选择，外部不能提供 Host、IP、端口或 URL。
 - 外部调用者只能提交代码登记的 `scenario_id`，不能提交任意 URL、endpoint、Header、正文或 Command ID。
 - 请求串行，自动重试次数为 0。未知结果停止；不得用第二次运行掩盖第一次结果。
-- HTTP Runner 禁止重定向、Cookie 和系统代理。内网代理例外属于人工环境准备，不由 Runner 修改。
+- HTTP Runner 禁止重定向、Cookie 和系统代理，也不会修改 Windows 代理或 bypass list。
 - 只读 Command、SSE 安全负例、WebSocket、安装和人工 Revit 操作分别授权。破坏性 Command、真实 AI Prompt、Skill/Plugin 安装删除、会话删除、Provider 配置和服务器配置修改不执行。
 - 完整设备身份、Credential、Token、Prompt、完整响应正文、完整 Registry descriptor 和安装包完整 hash 不写入仓库或公开证据。
 
@@ -35,7 +37,7 @@
 基础目标访问同时要求：
 
 1. `blackbox_enabled=true`；
-2. `target_service_base_url` 精确为 `http://XZA000766616.lhwork.net:18000`；
+2. `target_service_base_url` 精确为 `http://XZA000766616.lhwork.net`；
 3. `test_device_id` 来自批准的专用测试设备，非空、不超过 128 字符且不含控制字符。
 
 分轨门禁：
@@ -46,11 +48,12 @@
 | `allow_command_tests=true` | 在 Executor/Registry 前置通过后，查询并执行固定只读 Command |
 | `allow_sse_negative_tests=true` | 只执行 OPTIONS、空对象和非法 JSON SSE 安全负例 |
 | `expected_revit_version=2019` | Executor 状态的目标 Revit 版本 |
-| `expected_executor_version=2.0.3` | Executor 状态的目标客户端版本 |
+| `expected_executor_version=2.0.6` | Executor 状态的目标客户端版本 |
+| `expected_*_size_bytes` / `expected_*_sha256` | 未跟踪配置中的 Setup/Update release metadata；缺失时发布场景阻断 |
 
 任一必要门禁缺失时，整个对应场景为 `BLOCKED`，目标请求数必须为零。
 
-主线 suite 需要 Foundation、Executor 观察和固定只读 Command 三项门禁同时满足。它是一个固定登记场景，不是批量代理：外部仍只能提交单个 suite `scenario_id`，执行器在一个 `run_id` 内按 F2→E2→C2 严格串行执行 17 项。E2 紧邻 C2，既形成 Executor/Registry 轨道结果，也作为 Command 的即时前置；SSE 不进入 suite。
+主线 suite 需要 Foundation、Release metadata、Executor 观察和固定只读 Command 门禁同时满足。它是一个固定登记场景，不是批量代理：外部仍只能提交单个 suite `scenario_id`，执行器在一个 `run_id` 内按 Foundation → Release → Executor/Registry → Command 严格串行。项目数由后端目录派生；SSE 不进入 suite。
 
 ## 本机 API
 
@@ -60,7 +63,7 @@
 | GET | `/api/status` | 本机监听、配置门禁和活动运行摘要 |
 | GET | `/api/scenarios` | 当前代码登记的固定场景和阻断原因 |
 | GET | `/api/schedules` | 读取固定计划、授权、下次 occurrence、最后触发和暂停摘要；不触发执行 |
-| PUT | `/api/schedules/weekday-foundation-v1` | 一次性保存 `enabled`、单个允许的 `scenario_id`、`weekdays` 和 `time_local`；不立即执行 |
+| PUT | `/api/schedules/weekday-foundation-v2` | 一次性保存 `enabled`、单个允许的 `scenario_id`、`weekdays` 和 `time_local`；不立即执行 |
 | POST | `/api/runs` | 请求体只接受一个登记的 `scenario_id` |
 | GET | `/api/runs/{run_id}` | 读取脱敏运行和步骤摘要 |
 | GET | `/api/runs` | 读取已提交历史；旧 v1 记录保持原 ID |
@@ -75,7 +78,7 @@ ProofBoard 的回归趋势和基线对比是 `/api/runs` 已提交历史的派�
 
 ### 中断恢复与耐久提交
 
-- 新写 `result.json`、`events.jsonl` 每一行和 `final.commit` 都包含 `schema_version=1`。旧无版本证据按 legacy 只读兼容并只在内存中规范化；显式未知未来版本保持原文件、以 `PERSISTENCE_SCHEMA_UNSUPPORTED` 隔离，不能猜测迁移或恢复成 PASS。
+- 新写 `result.json`、`events.jsonl` 每一行和 `final.commit` 都包含 `schema_version=2`、`contract_id` 和需求映射。v1 与旧无版本证据按 legacy 只读兼容并只在内存中规范化；显式未知未来版本保持原文件、以 `PERSISTENCE_SCHEMA_UNSUPPORTED` 隔离，不能猜测迁移或恢复成 PASS。
 - 启动时只扫描本机 `runtime_root/runs/`。没有 `final.commit` 的 `PENDING/RUNNING` 会收敛为终态 `INTERRUPTED / RUN_INTERRUPTED_BY_PROCESS_EXIT`；恢复不调用 Transport、不补跑、不重试目标，并保留原 `target_accessed` 事实。
 - 恢复时若本机时钟早于 `started_at_utc`，`ended_at_utc` 固定为开始时间且 `duration_ms=0`，不制造负时长。恢复再次中断时，只允许继续提交同一个 `INTERRUPTED` 结果。
 - `result.json` 和 `events.jsonl` 的每次更新都先写同目录临时文件、写穿并 `Flush(true)`，再替换目标文件。JSONL 仅允许丢弃进程终止遗留的最后半行；中间坏行会让恢复失败关闭。
@@ -86,9 +89,9 @@ ProofBoard 的回归趋势和基线对比是 `/api/runs` 已提交历史的派�
 
 ## 验收批次契约
 
-验收批次固定包含 4 条自动化轨道（Foundation、Executor、只读 Command、SSE 安全负例）和 5 条人工轨道（客户端/Revit、Command Oracle、WebSocket 恢复、多设备、退出重启），不得新增任意轨道。自动轨道只接受同场景、终态、`evidence_integrity=VERIFIED` 且完整落在批次授权 UTC 窗口内的 `run_id`；首条自动化证据冻结目标、设备脱敏指纹及 Revit/Executor 版本，后续轨道必须一致。批次每次读取都会重新校验证据，证据失效时状态改为阻断。人工轨道只接受登记状态、复核人别名、`controlled-evidence:` 引用和授权窗口内的 UTC 观察时间。
+当前 schema v2 批次固定包含 5 条自动化轨道（Foundation、Release、Executor、只读 Command、SSE 安全负例）和 12 条人工/外部证据轨道（release/deployment、clean install/enrollment、legacy bootstrap、proxy bypass/restore、update E2E、Command 安全失败、Command Oracle、WebSocket recovery、multi-device、exit/restart、AI session、P0/P1 closure）。自动轨道只接受同场景、终态、`evidence_integrity=VERIFIED` 且完整落在批次授权 UTC 窗口内的 `run_id`；后续轨道必须匹配冻结环境。人工轨道只接受登记状态、复核人别名、`controlled-evidence:` 引用和授权窗口内 UTC。v1 批次标为 legacy 2.0.3 并冻结只读，不自动换轨或链接新 run。
 
-批次状态只可能是 `INCOMPLETE`、`BLOCKED` 或 `READY_FOR_OWNER_REVIEW`。最后一种只表示九条轨道材料齐备，仍需所有者独立复核；它不是整体 PASS，也不构成切流授权。可变汇总保存在 `runtime_root/acceptance-batches/state.json`，不替代 `runs/<run_id>/` 的不可变原始证据。
+人工状态除原有值外还包括 `NOT_AUTHORIZED`、`NOT_APPLICABLE`、`DEFERRED_BY_DESIGN` 和 `RISK_ACCEPTED`。`NOT_APPLICABLE` 只允许 legacy bootstrap；`RISK_ACCEPTED` 只允许 update E2E，二者都要求受控证据。未授权、deferred 和 inconclusive 保持 `INCOMPLETE`；失败、阻断或证据失效形成 `BLOCKED`。`READY_FOR_OWNER_REVIEW` 只表示固定材料齐备，可能仍含已明确标出的更新风险例外；它不是整体 PASS，也不构成切流授权。
 
 ## 受控调度契约
 
@@ -96,9 +99,9 @@ ProofBoard 的回归趋势和基线对比是 `/api/runs` 已提交历史的派�
 
 | 项目 | 固定值 |
 | --- | --- |
-| `schedule_id` | `weekday-foundation-v1` |
-| `plan_id` | `weekday.foundation.v1` |
-| 场景 | `service.blackbox.foundation.v2` |
+| `schedule_id` | `weekday-foundation-v2` |
+| `plan_id` | `weekday.foundation.v2` |
+| 场景 | `service.blackbox.foundation.v3` |
 | 时区 | `Asia/Shanghai` |
 | 默认工作日 | 周一至周五；页面可选择星期一至星期日中的任意非空组合 |
 | 默认触发时间 | `10:00`；页面可调整为服务器窗口内的任意 `HH:mm` |
@@ -112,91 +115,60 @@ ProofBoard 的回归趋势和基线对比是 `/api/runs` 已提交历史的派�
 
 调度触发状态与黑盒运行终态是两个契约。触发摘要可表达 `STARTED`、`SKIPPED_ACTIVE_RUN`、授权窗口外跳过或 `MISSED_DOWNTIME`；复核状态由独立的 `SUSPENDED` 和暂停原因表达，不得把这些值映射成某个场景的 `BLOCKED`。只有 `STARTED` 才关联新 `run_id`；关联运行不是 `PASSED`、`final.commit` 不完整或证据校验异常时，计划必须暂停，不能重新发送请求。
 
-调度配置、状态和追加台账位于 `runtime_root/schedules/`，与 `runtime_root/runs/<run_id>/` 分开。公开摘要不包含完整设备身份、Token、响应正文或授权材料正文。页面和 `PUT /api/schedules/weekday-foundation-v1` 只允许一次性保存 `enabled`、单个 `scenario_id`、`weekdays`、`time_local`；未知字段和不在服务器 `allowed_scenario_ids` 中的场景一律拒绝。保存不会调用调度 tick、创建 `run_id`、claim occurrence、追加运行台账或补跑当前已经到时的 occurrence。当前长期授权只覆盖 Foundation；其他轨道必须先建立各自的调度授权契约。接口仍不提供任意 Cron、URL、endpoint、Header、正文、Command ID、场景数组、立即运行或外部通知。
+调度配置、状态和追加台账位于 `runtime_root/schedules/`，与 `runtime_root/runs/<run_id>/` 分开。页面和 `PUT /api/schedules/weekday-foundation-v2` 只允许一次性保存受限字段。旧 v1 计划和 ledger 原样保留并标记 `LEGACY_CONTRACT_DISABLED`，旧启用状态和授权不继承到 v2。保存不会调用 tick、创建 `run_id`、claim occurrence、追加运行台账或补跑。当前长期授权只覆盖轻量 Foundation；Release、Executor、Command、SSE 和 suite 均不继承。
 
-被调度的 Foundation v2 即使为 `PASSED`，仍只证明该固定场景的局部自动化结论，不是系统或正式切流 PASS。
+被调度的 Foundation v3 即使为 `PASSED`，仍只证明该固定轻量场景的局部自动化结论，不是系统或正式切流 PASS。
 
 ## 当前登记场景
 
-### `service.blackbox.acceptance-suite.v1`
+每个 case 使用 `<轨道>-P<正式方案编号>-<固定动作>`，并在 evidence v2 中保存 `requirement_id`。客户端不能创建 case、修改方法或替换路径。
 
-ProofBoard 的一键主线入口。固定执行顺序如下：
+### `service.blackbox.acceptance-suite.v2`
 
-1. F2-01～F2-12：Foundation v2；
-2. E2-01～E2-02：Executor/Registry v2，同时作为随后 Command 的即时前置；
-3. C2-01～C2-03：固定只读 Command v2。
+ProofBoard 的一键主线入口，按 Foundation v3 → Release v1 → Executor v3 → Command v3 严格串行；Executor 前置只执行一次并紧邻 Command。整个 suite 只创建一个 `run_id` 和一份最终提交证据，自动重试为 0。SSE v2 仍独立授权和运行。
 
-整个 suite 只创建一个 `run_id` 和一份最终提交证据，自动重试为 0。任一 `INCONCLUSIVE` 或 Runner `ERROR` 会阻止后续请求；C2 之前任一前置不是 `PASSED` 时，C2 保持 `BLOCKED`。suite `PASSED` 仍只是这 17 项自动化的局部结论，不替代客户端、协议、Revit Oracle 或正式切流授权。
+### `service.blackbox.foundation.v3`
 
-### `service.blackbox.foundation.v2`
+覆盖 P0-01～P0-05 的轻量只读契约：固定短主机/FQDN DNS 同源（只保存布尔结论）、两种入口与 Floating、目标 `/health/live` 和 `/health/ready`、Agent state、system/ping、未知 action 及未知 API JSON 404。请求不安装客户端、不写 Provider、不执行 Command；所有 HTTP 请求禁用系统代理。
 
-安全 HTTP 基线，不安装客户端、不执行 Command、不发送 Prompt：
+### `service.blackbox.release-contract.v1`
 
-| Case | 固定请求 | 主要断言 |
-| --- | --- | --- |
-| F2-01 | `GET /` | 200、HTML、非空、不是常见错误页 |
-| F2-02 | `GET /floating.html` | 200、HTML、非空 |
-| F2-03 | `GET /downloads/revit/production-next/` | 200、HTML、非空 |
-| F2-04 | `GET` 固定 2.0.3 安装包 | 200、允许的 Windows executable 类型、非零大小、attachment、nosniff、no-referrer、immutable cache；不保存二进制正文 |
-| F2-05 | `GET` 未知 2.0.4 固定路径 | 404 |
-| F2-06 | `GET` 2.0.3 下未知文件 | 404 |
-| F2-07 | `POST` 下载页 | 405 |
-| F2-08 | `POST` 固定安装包 | 405 |
-| F2-09 | `POST /api/agent/state`，`{}` | 200、Agent Runtime 状态和活动 Agent 数，且无秘密字段 |
-| F2-10 | `POST /api/agent/action`，`system/ping` | 200、`ok=true`、endpoint 正确、结果状态为 ok |
-| F2-11 | `POST /api/agent/action`，`unknown/test` | 404、明确 unknown endpoint、不得伪装成功 |
-| F2-12 | `POST /api/agent/action`，非法 JSON | 400、明确 invalid JSON、安全失败 |
+覆盖 P0-06～P0-09：canonical/兼容 Setup、canonical Update ZIP、未知版本/文件/旁路拒绝、Setup/Update 的 HEAD/POST/PUT/PATCH/DELETE/OPTIONS `405 Allow: GET`，以及 production update 的 2.0.5、2.0.6、2.0.7、未知 channel/software 固定矩阵。2.0.5 升级响应还必须让 size、SHA-256、开发方提供的源码/发布提交和 direct-intranet release notes 与批准 metadata 一致；证据只保存匹配布尔值，不保存完整摘要。
 
-页面和下载请求不携带设备身份；需要身份的 Agent API 才携带 `X-Device-MAC`。Runner 的 HTTP 客户端不使用系统代理，因此不会把本机代理 502 写成目标服务结论。
+Setup/ZIP 只在内存中流式检查 PE/ZIP 标记、大小、SHA-256 和响应头，硬上限 512 MiB。完整正文和摘要不落盘、不写日志；双 Setup 只保存 `identity_match=true/false`。缺少未跟踪 release metadata 时整个 Release 场景为 `BLOCKED / RELEASE_METADATA_NOT_CONFIGURED`，目标请求数为零。服务端故障注入的 `503 production_update_unavailable` 只在隔离 fixture 验证，不在正式服务上篡改产物。
 
-F2-04 是下载响应元数据验证，不代替人工完整下载、PE 识别、签名检查、SmartScreen 决策和安装回滚验收。
+### `service.blackbox.executor-readonly.v3`
 
-### `service.blackbox.executor-readonly.v2`
+- `E3-P010-STATUS`：Revit 2019、Executor 2.0.6、online Executor、有效 `last_seen_at` 和非零 `commands_version`；不假设顶层 `online` 字段。
+- `E3-P011-REGISTRY`：9 个内置 Addin / 66 个 online Command，固定只读 Command 为 best、registered、online、non-destructive，并包含 input/output schema。
 
-| Case | 固定请求 | 主要断言 |
-| --- | --- | --- |
-| E2-01 | `GET /api/status/<TEST_DEVICE_ID>` | 200、`ok=true`、Revit 2019、Executor 2.0.3、在线 Executor、有效 `last_seen_at`、`commands_version>0` |
-| E2-02 | `POST /api/capabilities/list`，`{"software":"Revit"}` | 200、`ok=true`、在线 Command 非空；固定只读 Command 必须在线、registered、non-destructive，且 descriptor 含插件、schema 等必需摘要 |
+请求统一发送 `X-Device-MAC` 与 `X-CFD-Client: floating-ui`。Runner 只保存计数和字段断言，不保存完整 Registry descriptor。
 
-两项都发送 `X-Device-MAC` 和 `X-CFD-Client: floating-ui`。这里的“已加载插件”只统计当前在线 Executor 同步且至少有一个 `availability=online` Command 的插件，不把历史 offline Registry 项计入。
+### `service.blackbox.command-readonly.v3`
 
-Runner 只保存字段存在性、版本匹配、计数和在线状态摘要；Floating“关于”页与 Commands 面板的一致性仍由人工轨道核对。
+复用紧邻的 E3 前置；`C3-P012-EXECUTE` 只提交固定 `revit.Copilot.Context.GetCurrentDocumentInfoCommand` 与空 object args，等待上限 90 秒且不重试。响应必须满足 `ok=true`、`wait=true`、非空 request_id、`result.status=completed`、非空 `content[]`，并依据 Registry `output_schema` 验证字段直接位于 content item。模型是否未修改和字段业务值是否正确仍由独立 Revit Oracle 判定。
 
-### `service.blackbox.command-readonly.v2`
+P0-13 未知 Command 等安全失败只由隔离 fixture 和外部受控证据覆盖；本 Runner 不新增任意 Command ID 或破坏性负例。
 
-执行顺序固定，任一前置失败时后续步骤不发送请求并标记为 `BLOCKED / PRECONDITION_NOT_PASSED`：
+### `service.blackbox.sse-negative.v2`
 
-| Case | 固定请求 | 主要断言 |
-| --- | --- | --- |
-| E2-01 | Executor 状态 | Revit 2019 / Executor 2.0.3 在线 |
-| E2-02 | 当前 Registry | 固定 Command 在线、registered、non-destructive |
-| C2-01 | Agent `command/list`，`params.software=Revit` | 返回当前 Revit Command 列表并包含固定 ID |
-| C2-02 | Agent `command/schema`，固定 Command ID | 返回 input/output schema 或明确不可用；不可用时不能继续执行 |
-| C2-03 | `POST /api/commands/execute`，固定 `GetCurrentDocumentInfoCommand` 与空 object 参数 | 返回 request_id 和明确 completed 结构化结果，不接受替换 Command |
+- `S2-P014-OPTIONS`：`OPTIONS /api/chat/stream` 返回 204，不创建会话。
+- `S2-P015-EMPTY` 与 `S2-P015-INVALID-JSON`：返回受控 400 或明确 terminal error，不泄露堆栈、Credential、Token 或 Prompt。
 
-该场景只证明固定外部行为契约。结果是否与当前 Revit 项目相符、执行前后模型是否未修改，必须由固定测试模型和独立 Revit Oracle 判断；没有 Oracle 不能写成业务正确性 PASS。
-
-### `service.blackbox.sse-negative.v1`
-
-| Case | 固定请求 | 主要断言 |
-| --- | --- | --- |
-| S1-01 | `OPTIONS /api/chat/stream` | 当前 Runner 固定要求 204，不发送 Prompt |
-| S1-02 | `POST /api/chat/stream`，`{}` | 400、明确 validation 错误并终止，不创建正常会话 |
-| S1-03 | `POST /api/chat/stream`，非法 JSON | 400 或约定的 sanitized error + terminal 事件后结束；无内部堆栈或秘密 |
-
-本场景不发送正常 AI Prompt，不验证模型回复、工具调用或 Provider。
+本场景不发送正常 AI Prompt，不验证模型回复、会话查询、工具调用或 Provider。
 
 ## 不由当前 HTTP Runner 自动覆盖的轨道
 
-以下内容仍属于正式方案的必测范围，但必须用人工验收、真实 Executor 或批准的专用协议工具完成：
+以下内容仍属于正式方案的必测范围，但必须用人工验收、隔离 fixture、真实 Executor 或批准的专用协议工具完成：
 
-- 从另一台内网 Windows 电脑访问、完整下载安装包、签名/PE 识别、首次安装和失败回滚；
-- Revit 2019 首次启动、Floating“设置 → 关于”、Commands 面板和插件/Command 汇总一致性；
+- release/source/deployment identity、39 文件 manifest、签名边界和外部支持文案；
+- 2.0.6 干净安装/enrollment、旧 2.0.4/2.0.5 bootstrap、代理绕过/恢复和后续版本 update E2E；
+- Revit 2019 首次启动、Floating、Commands 面板和插件/Command 汇总一致性；
 - 错误输入提示、断线/重连、刷新后的结果持久化、正常退出和再次启动；
 - 两台独立设备身份隔离；
 - `/ws/executor/` 与 `/ws/client/` 的升级、认证、关闭码、上下线事件和重复身份策略；
 - 只读 Command 的独立业务 Oracle；
-- 服务重建后的结果保持。
+- Command 安全失败 fixture、正常 AI SSE/会话和服务重建后的结果保持。
 
 这些轨道未完成时，即使全部 Runner 场景为 `PASSED`，也不能写“具备切入正式流量的基础”。
 

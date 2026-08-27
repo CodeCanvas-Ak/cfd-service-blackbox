@@ -29,13 +29,21 @@ public static class AcceptanceManualTrackStatuses
     public const string Failed = "FAILED";
     public const string Blocked = "BLOCKED";
     public const string Inconclusive = "INCONCLUSIVE";
+    public const string NotAuthorized = "NOT_AUTHORIZED";
+    public const string NotApplicable = "NOT_APPLICABLE";
+    public const string DeferredByDesign = "DEFERRED_BY_DESIGN";
+    public const string RiskAccepted = "RISK_ACCEPTED";
 
     public static IReadOnlySet<string> All { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
         Passed,
         Failed,
         Blocked,
-        Inconclusive
+        Inconclusive,
+        NotAuthorized,
+        NotApplicable,
+        DeferredByDesign,
+        RiskAccepted
     };
 }
 
@@ -70,29 +78,153 @@ public static class AcceptanceAuthorizationStates
 public static class AcceptanceTrackIds
 {
     public const string Foundation = "foundation";
+    public const string Release = "release";
     public const string Executor = "executor";
     public const string Command = "command";
     public const string Sse = "sse";
-    public const string ClientRevit = "client_revit";
+    public const string ReleaseDeployment = "release_deployment";
+    public const string CleanInstallEnrollment = "clean_install_enrollment";
+    public const string LegacyBootstrap = "legacy_bootstrap";
+    public const string ProxyBypassRestore = "proxy_bypass_restore";
+    public const string UpdateE2E = "update_e2e";
+    public const string CommandSafetyFailure = "command_safety_failure";
     public const string CommandOracle = "command_oracle";
     public const string WebsocketRecovery = "websocket_recovery";
     public const string MultiDevice = "multi_device";
     public const string ExitRestart = "exit_restart";
+    public const string AiSession = "ai_session";
+    public const string P0P1Closure = "p0_p1_closure";
+
+    public const string LegacyClientRevit = "client_revit";
 
     public static IReadOnlyDictionary<string, string> AutomatedScenarioIds { get; } =
         new Dictionary<string, string>(StringComparer.Ordinal)
         {
             [Foundation] = BlackboxScenarioIds.Foundation,
+            [Release] = BlackboxScenarioIds.ReleaseContract,
             [Executor] = BlackboxScenarioIds.ExecutorReadOnly,
             [Command] = BlackboxScenarioIds.CommandReadOnly,
             [Sse] = BlackboxScenarioIds.SseNegative
         };
 
     public static IReadOnlyList<string> Manual { get; } =
-        [ClientRevit, CommandOracle, WebsocketRecovery, MultiDevice, ExitRestart];
+        [
+            ReleaseDeployment,
+            CleanInstallEnrollment,
+            LegacyBootstrap,
+            ProxyBypassRestore,
+            UpdateE2E,
+            CommandSafetyFailure,
+            CommandOracle,
+            WebsocketRecovery,
+            MultiDevice,
+            ExitRestart,
+            AiSession,
+            P0P1Closure
+        ];
 
     public static IReadOnlyList<string> All { get; } =
-        [Foundation, Executor, Command, Sse, ClientRevit, CommandOracle, WebsocketRecovery, MultiDevice, ExitRestart];
+        [Foundation, Release, Executor, Command, Sse, .. Manual];
+
+    public static IReadOnlyDictionary<string, string> LegacyAutomatedScenarioIds { get; } =
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            [Foundation] = BlackboxScenarioIds.HistoricalFoundationV2,
+            [Executor] = BlackboxScenarioIds.HistoricalExecutorReadOnlyV2,
+            [Command] = BlackboxScenarioIds.HistoricalCommandReadOnlyV2,
+            [Sse] = BlackboxScenarioIds.HistoricalSseNegativeV1
+        };
+
+    public static IReadOnlyList<string> LegacyManual { get; } =
+        [LegacyClientRevit, CommandOracle, WebsocketRecovery, MultiDevice, ExitRestart];
+
+    public static IReadOnlyList<string> LegacyAll { get; } =
+        [Foundation, Executor, Command, Sse, .. LegacyManual];
+}
+
+public static class AcceptanceContract
+{
+    public const int CurrentSchemaVersion = 2;
+    public const int LegacySchemaVersion = 1;
+    public const string CurrentId = "revit-executor-formal-2.0.6";
+    public const string LegacyId = "revit-executor-formal-2.0.3";
+    public const string CurrentRevitVersion = "2019";
+    public const string CurrentExecutorVersion = "2.0.6";
+}
+
+public sealed record AcceptanceTrackDefinition(
+    string TrackId,
+    string Kind,
+    string Title,
+    string Description,
+    IReadOnlyList<string> RequirementIds,
+    IReadOnlyList<string> AllowedStatuses,
+    string? ScenarioId = null);
+
+public static class AcceptanceTrackCatalog
+{
+    public static IReadOnlyList<AcceptanceTrackDefinition> Current { get; } =
+    [
+        Automated(AcceptanceTrackIds.Foundation, "基础服务契约", "验证正式入口、健康状态、Agent、ping 与 JSON 404。", BlackboxScenarioIds.Foundation, "P0-01", "P0-02", "P0-03", "P0-04", "P0-05"),
+        Automated(AcceptanceTrackIds.Release, "发布与更新契约", "验证 canonical Setup、Update ZIP、方法矩阵与 production 更新接口。", BlackboxScenarioIds.ReleaseContract, "P0-06", "P0-07", "P0-08", "P0-09"),
+        Automated(AcceptanceTrackIds.Executor, "Executor 与 Registry", "验证 Executor 2.0.6 状态以及固定 Registry 约束。", BlackboxScenarioIds.ExecutorReadOnly, "P0-10", "P0-11"),
+        Automated(AcceptanceTrackIds.Command, "只读 Command", "关联固定 GetCurrentDocumentInfoCommand 自动化证据。", BlackboxScenarioIds.CommandReadOnly, "P0-12"),
+        Automated(AcceptanceTrackIds.Sse, "SSE 安全负例", "仅关联 OPTIONS、空对象和非法 JSON 安全负例。", BlackboxScenarioIds.SseNegative, "P0-14", "P0-15"),
+        Manual(AcceptanceTrackIds.ReleaseDeployment, "发布与部署复核", "复核 2.0.6 源码、发布提交、metadata 与部署证据。", "P0-06", "P0-07", "P0-08", "P0-09"),
+        Manual(AcceptanceTrackIds.CleanInstallEnrollment, "干净安装与首次连接", "复核 Revit 2019 上的 2.0.6 干净安装、enrollment 与首次连接。"),
+        Manual(AcceptanceTrackIds.LegacyBootstrap, "旧版本 Bootstrap", "复核受代理影响的旧版本通过 canonical 2.0.6 Setup 完成 bootstrap；可经受控复核标记不适用。"),
+        Manual(AcceptanceTrackIds.ProxyBypassRestore, "代理绕过与恢复", "复核隔离环境中的 direct-intranet 行为以及代理现场恢复。"),
+        Manual(AcceptanceTrackIds.UpdateE2E, "后续版本更新 E2E", "复核从 2.0.6 到后续批准版本的完整更新，或记录直接风险授权。"),
+        Manual(AcceptanceTrackIds.CommandSafetyFailure, "Command 安全失败", "链接外部受控的未知或不允许 Command 安全失败证据。", "P0-13"),
+        Manual(AcceptanceTrackIds.CommandOracle, "Command Revit Oracle", "由独立 Revit Oracle 复核只读 Command 业务值。", "P0-12"),
+        Manual(AcceptanceTrackIds.WebsocketRecovery, "WebSocket 恢复", "复核认证、断线恢复与兼容边界。"),
+        Manual(AcceptanceTrackIds.MultiDevice, "多设备隔离", "复核多个批准测试设备之间的身份与会话隔离。"),
+        Manual(AcceptanceTrackIds.ExitRestart, "退出与重启", "复核客户端退出、Revit 重启和状态恢复。"),
+        Manual(AcceptanceTrackIds.AiSession, "AI 会话外部证据", "链接正常 AI SSE 与会话生命周期的独立受控证据。", "P0-16", "P0-17"),
+        Manual(AcceptanceTrackIds.P0P1Closure, "P0/P1 缺陷闭环", "复核切流范围内 P0/P1 缺陷、归因和处置均已闭环。")
+    ];
+
+    public static IReadOnlyList<AcceptanceTrackDefinition> Legacy { get; } =
+    [
+        Automated(AcceptanceTrackIds.Foundation, "基础服务契约（legacy）", "Executor 2.0.3 契约下冻结的基础服务自动化轨道。", BlackboxScenarioIds.HistoricalFoundationV2),
+        Automated(AcceptanceTrackIds.Executor, "Executor 与 Registry（legacy）", "Executor 2.0.3 契约下冻结的状态与 Registry 轨道。", BlackboxScenarioIds.HistoricalExecutorReadOnlyV2),
+        Automated(AcceptanceTrackIds.Command, "只读 Command（legacy）", "Executor 2.0.3 契约下冻结的只读 Command 轨道。", BlackboxScenarioIds.HistoricalCommandReadOnlyV2),
+        Automated(AcceptanceTrackIds.Sse, "SSE 安全负例（legacy）", "Executor 2.0.3 契约下冻结的 SSE 安全负例轨道。", BlackboxScenarioIds.HistoricalSseNegativeV1),
+        Manual(AcceptanceTrackIds.LegacyClientRevit, "客户端与 Revit（legacy）", "旧契约下冻结的客户端与 Revit 人工证据。"),
+        Manual(AcceptanceTrackIds.CommandOracle, "Command Revit Oracle（legacy）", "旧契约下冻结的独立 Revit Oracle 复核。"),
+        Manual(AcceptanceTrackIds.WebsocketRecovery, "WebSocket 恢复（legacy）", "旧契约下冻结的 WebSocket 恢复证据。"),
+        Manual(AcceptanceTrackIds.MultiDevice, "多设备隔离（legacy）", "旧契约下冻结的多设备证据。"),
+        Manual(AcceptanceTrackIds.ExitRestart, "退出与重启（legacy）", "旧契约下冻结的退出与重启证据。")
+    ];
+
+    public static AcceptanceTrackDefinition? Find(string trackId) =>
+        Current.SingleOrDefault(item => string.Equals(item.TrackId, trackId, StringComparison.Ordinal));
+
+    public static AcceptanceTrackDefinition? FindLegacy(string trackId) =>
+        Legacy.SingleOrDefault(item => string.Equals(item.TrackId, trackId, StringComparison.Ordinal));
+
+    private static AcceptanceTrackDefinition Automated(
+        string id, string title, string description, string scenarioId, params string[] requirements) =>
+        new(id, AcceptanceTrackKinds.Automated, title, description, requirements, [], scenarioId);
+
+    private static AcceptanceTrackDefinition Manual(
+        string id, string title, string description, params string[] requirements)
+    {
+        var statuses = new List<string>
+        {
+            AcceptanceManualTrackStatuses.Passed,
+            AcceptanceManualTrackStatuses.Failed,
+            AcceptanceManualTrackStatuses.Blocked,
+            AcceptanceManualTrackStatuses.Inconclusive,
+            AcceptanceManualTrackStatuses.NotAuthorized,
+            AcceptanceManualTrackStatuses.DeferredByDesign
+        };
+        if (string.Equals(id, AcceptanceTrackIds.LegacyBootstrap, StringComparison.Ordinal))
+            statuses.Add(AcceptanceManualTrackStatuses.NotApplicable);
+        if (string.Equals(id, AcceptanceTrackIds.UpdateE2E, StringComparison.Ordinal))
+            statuses.Add(AcceptanceManualTrackStatuses.RiskAccepted);
+        return new(id, AcceptanceTrackKinds.Manual, title, description, requirements, statuses);
+    }
 }
 
 public sealed record AcceptanceBatchCreateRequest(
@@ -138,12 +270,27 @@ public sealed record AcceptanceTrackUpdateRequest
 
     [JsonPropertyName("internal_defect_reference")]
     public string? InternalDefectReference { get; init; }
+
+    [JsonPropertyName("risk_authorization_reference")]
+    public string? RiskAuthorizationReference { get; init; }
 }
 
 public sealed class AcceptanceTrack
 {
     [JsonPropertyName("track_id")]
     public string TrackId { get; set; } = string.Empty;
+
+    [JsonPropertyName("title")]
+    public string Title { get; set; } = string.Empty;
+
+    [JsonPropertyName("description")]
+    public string Description { get; set; } = string.Empty;
+
+    [JsonPropertyName("requirement_ids")]
+    public IReadOnlyList<string> RequirementIds { get; set; } = [];
+
+    [JsonPropertyName("allowed_statuses")]
+    public IReadOnlyList<string> AllowedStatuses { get; set; } = [];
 
     [JsonPropertyName("kind")]
     public string Kind { get; set; } = string.Empty;
@@ -174,10 +321,25 @@ public sealed class AcceptanceTrack
 
     [JsonPropertyName("internal_defect_reference")]
     public string? InternalDefectReference { get; set; }
+
+    [JsonPropertyName("risk_authorization_reference_fingerprint")]
+    public string? RiskAuthorizationReferenceFingerprint { get; set; }
 }
 
 public sealed class AcceptanceBatch
 {
+    [JsonPropertyName("schema_version")]
+    public int SchemaVersion { get; set; } = AcceptanceContract.LegacySchemaVersion;
+
+    [JsonPropertyName("contract_id")]
+    public string ContractId { get; set; } = AcceptanceContract.LegacyId;
+
+    [JsonPropertyName("legacy")]
+    public bool Legacy => SchemaVersion == AcceptanceContract.LegacySchemaVersion;
+
+    [JsonPropertyName("read_only")]
+    public bool ReadOnly => Legacy;
+
     [JsonPropertyName("batch_id")]
     public string BatchId { get; set; } = string.Empty;
 
@@ -212,7 +374,11 @@ public sealed class AcceptanceBatch
     public AcceptanceEnvironmentProfile? EnvironmentProfile { get; set; }
 
     [JsonPropertyName("status")]
-    public string Status => AcceptanceStatusDeriver.Derive(Tracks);
+    public string Status => AcceptanceStatusDeriver.Derive(SchemaVersion, Tracks);
+
+    [JsonPropertyName("has_exceptions")]
+    public bool HasExceptions => Tracks.Any(track =>
+        string.Equals(track.Status, AcceptanceManualTrackStatuses.RiskAccepted, StringComparison.Ordinal));
 
     [JsonPropertyName("tracks")]
     public List<AcceptanceTrack> Tracks { get; set; } = [];
@@ -271,16 +437,25 @@ internal static class AcceptanceStatusDeriver
         AcceptanceTrackStatuses.Invalidated
     };
 
-    public static string Derive(IReadOnlyCollection<AcceptanceTrack> tracks)
+    public static string Derive(int schemaVersion, IReadOnlyCollection<AcceptanceTrack> tracks)
     {
         if (tracks.Any(track => BlockingStatuses.Contains(track.Status)))
             return AcceptanceBatchStatuses.Blocked;
 
-        var complete = AcceptanceTrackIds.All.All(trackId =>
+        var requiredTrackIds = schemaVersion == AcceptanceContract.LegacySchemaVersion
+            ? AcceptanceTrackIds.LegacyAll
+            : AcceptanceTrackIds.All;
+        var complete = requiredTrackIds.All(trackId =>
         {
             var track = tracks.SingleOrDefault(item => string.Equals(item.TrackId, trackId, StringComparison.Ordinal));
             if (track is null) return false;
-            return string.Equals(track.Status, AcceptanceManualTrackStatuses.Passed, StringComparison.Ordinal);
+            if (string.Equals(track.Status, AcceptanceManualTrackStatuses.Passed, StringComparison.Ordinal))
+                return true;
+            return schemaVersion == AcceptanceContract.CurrentSchemaVersion &&
+                   ((string.Equals(trackId, AcceptanceTrackIds.LegacyBootstrap, StringComparison.Ordinal) &&
+                     string.Equals(track.Status, AcceptanceManualTrackStatuses.NotApplicable, StringComparison.Ordinal)) ||
+                    (string.Equals(trackId, AcceptanceTrackIds.UpdateE2E, StringComparison.Ordinal) &&
+                     string.Equals(track.Status, AcceptanceManualTrackStatuses.RiskAccepted, StringComparison.Ordinal)));
         });
 
         return complete

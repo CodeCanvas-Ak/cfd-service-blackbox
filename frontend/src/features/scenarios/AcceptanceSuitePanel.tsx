@@ -5,6 +5,7 @@ import "./AcceptanceSuitePanel.css";
 
 interface AcceptanceSuitePanelProps {
   scenario: BlackboxScenario;
+  scenarios: BlackboxScenario[];
   latest?: BlackboxRun;
   activeRun?: BlackboxRun | null;
   activeRunId?: string | null;
@@ -13,20 +14,22 @@ interface AcceptanceSuitePanelProps {
   onViewRun?: (runId: string) => void;
 }
 
-const tracks = [
-  { prefix: "F2-", title: "Foundation v2", total: 12 },
-  { prefix: "E2-", title: "Executor/Registry v2", total: 2 },
-  { prefix: "C2-", title: "固定只读 Command v2", total: 3 },
-] as const;
-
-export function AcceptanceSuitePanel({ scenario, latest, activeRun, activeRunId, pendingScenarioId, onRun, onViewRun }: AcceptanceSuitePanelProps) {
+export function AcceptanceSuitePanel({ scenario, scenarios, latest, activeRun, activeRunId, pendingScenarioId, onRun, onViewRun }: AcceptanceSuitePanelProps) {
   const enabled = scenario.enabled === true;
   const pending = pendingScenarioId === scenario.id;
   const current = activeRun?.scenario_id === scenario.id ? activeRun : null;
   const result = current ?? latest;
   const currentIsActive = Boolean(current && !isTerminalState(current.state));
   const busy = Boolean(activeRunId || pendingScenarioId);
-  const total = scenario.case_ids?.length || 17;
+  const total = scenario.case_ids?.length || 0;
+  const includedScenarios = (scenario.included_scenario_ids || []).map((id) => scenarios.find((item) => item.id === id) || { id, title: id, case_ids: [] });
+  const suiteCaseIds = new Set(scenario.case_ids || []);
+  const assignedCaseIds = new Set<string>();
+  const tracks = includedScenarios.map((includedScenario) => {
+    const caseIds = (includedScenario.case_ids || []).filter((caseId) => suiteCaseIds.has(caseId) && !assignedCaseIds.has(caseId));
+    caseIds.forEach((caseId) => assignedCaseIds.add(caseId));
+    return { scenario: includedScenario, caseIds };
+  });
   const buttonLabel = pending
     ? "正在创建主线批次…"
     : currentIsActive
@@ -34,21 +37,22 @@ export function AcceptanceSuitePanel({ scenario, latest, activeRun, activeRunId,
       : busy
         ? "等待当前运行完成"
         : enabled
-          ? `顺序运行 ${total} 项主线检查`
+          ? total > 0 ? `顺序运行 ${total} 项主线检查` : "运行主线批次"
           : "主线批次当前不可运行";
 
   return <article className="acceptance-suite-panel" aria-label="主线验收批次">
     <div className="suite-header">
       <div><span className="eyebrow">MAINLINE SUITE</span><h3>{scenario.title || "正式服务器主线验收批次"}</h3><p>{scenario.description}</p></div>
-      {result ? <StateBadge state={result.state} /> : <span className="suite-scope-count">{total} 项</span>}
+      {result ? <StateBadge state={result.state} /> : <span className="suite-scope-count">{total > 0 ? `${total} 项` : "范围由服务端登记"}</span>}
     </div>
+    {scenario.contract_id ? <p className="scenario-detail">契约：<span className="monospace">{scenario.contract_id}</span>{scenario.requirement_ids?.length ? ` · ${scenario.requirement_ids.join(" / ")}` : ""}</p> : null}
     <div className="suite-track-list">
-      {tracks.map((track) => <SuiteTrack key={track.prefix} {...track} steps={result?.steps || []} runState={result?.state} />)}
+      {tracks.map((track) => <SuiteTrack key={track.scenario.id} scenario={track.scenario} caseIds={track.caseIds} steps={result?.steps || []} runState={result?.state} />)}
     </div>
     <div className="suite-footer">
       <div className="suite-policy">
         <strong>{result ? `${getStateLabel(result.state)} · ${formatDateTime(result.started_at_utc)}` : "尚未运行主线批次"}</strong>
-        <span>固定顺序 · 严格串行 · 零重试；SSE 安全负例保持独立授权和独立运行。</span>
+        <span>{scenario.detail || "固定顺序 · 严格串行 · 零重试；具体范围和授权门以服务端契约为准。"}</span>
         {!enabled ? <span className="suite-blocked-reason">{getBlockedReasonLabel(scenario.blocked_reason)}</span> : null}
       </div>
       <div className="suite-actions">
@@ -60,16 +64,18 @@ export function AcceptanceSuitePanel({ scenario, latest, activeRun, activeRunId,
   </article>;
 }
 
-function SuiteTrack({ prefix, title, total, steps, runState }: { prefix: string; title: string; total: number; steps: BlackboxRunStep[]; runState?: string }) {
-  const trackSteps = steps.filter((step) => step.case_id?.startsWith(prefix));
+function SuiteTrack({ scenario, caseIds, steps, runState }: { scenario: BlackboxScenario; caseIds: string[]; steps: BlackboxRunStep[]; runState?: string }) {
+  const caseIdSet = new Set(caseIds);
+  const total = caseIdSet.size;
+  const trackSteps = steps.filter((step) => step.case_id && caseIdSet.has(step.case_id));
   const passed = trackSteps.filter((step) => normalizeState(step.state) === "PASSED").length;
   const state = getTrackState(trackSteps, total, runState);
-  return <div className="suite-track-item"><div><strong>{title}</strong><span>{prefix.slice(0, 2)} · {total} 项</span></div><span className="suite-track-state">{state ? getStateLabel(state) : "等待检查"}</span><strong className="suite-track-count">{passed}/{total}</strong></div>;
+  return <div className="suite-track-item"><div><strong>{scenario.title || scenario.id}</strong><span>{scenario.requirement_ids?.length ? scenario.requirement_ids.join(" / ") : scenario.id} · {total} 项</span></div><span className="suite-track-state">{state ? getStateLabel(state) : "等待检查"}</span><strong className="suite-track-count">{passed}/{total}</strong></div>;
 }
 
 function getTrackState(steps: BlackboxRunStep[], total: number, runState?: string): string | null {
   const normalizedRunState = runState ? normalizeState(runState) : null;
-  if (!steps.length) {
+  if (!steps.length || total === 0) {
     if (!normalizedRunState) return null;
     return isTerminalState(normalizedRunState) ? normalizedRunState : "PENDING";
   }

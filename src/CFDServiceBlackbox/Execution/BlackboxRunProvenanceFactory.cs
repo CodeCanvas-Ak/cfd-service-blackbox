@@ -24,6 +24,10 @@ internal static class BlackboxRunProvenanceFactory
                 ? BlackboxRunOrigins.Scheduled
                 : BlackboxRunOrigins.Manual,
             ScenarioContractId = scenarioId,
+            ContractId = BlackboxScenarioIds.ContractId,
+            RequirementIds = BlackboxCaseCatalog.Scenarios
+                .FirstOrDefault(item => string.Equals(item.Id, scenarioId, StringComparison.OrdinalIgnoreCase))?
+                .RequirementIds ?? [],
             RunnerVersion = string.IsNullOrWhiteSpace(informationalVersion)
                 ? assembly.GetName().Version?.ToString() ?? "unknown"
                 : informationalVersion,

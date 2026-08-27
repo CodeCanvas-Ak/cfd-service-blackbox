@@ -31,10 +31,10 @@ if (Test-Path -LiteralPath .git) {
 
 ## 当前正式目标与版本
 
-- 迁移期当前批准入口是 `http://XZA000766616.lhwork.net:18000/`。旧 `http://10.30.1.106:8000/` 只属于历史证据，不再是当前运行目标。
-- 当前切流基线是 Autodesk Revit 2019、Executor 2.0.3、非生产项目或项目副本。
+- 当前正式审计入口是 `http://XZA000766616.lhwork.net/`，产品短主机入口是 `http://XZA000766616/`，均固定使用默认 HTTP 80。旧 `:18000` 与 `http://10.30.1.106:8000/` 只属于历史部署或历史证据，不再是当前运行目标。
+- 当前切流基线是 Autodesk Revit 2019、Executor 2.0.6、非生产项目或项目副本。
 - [`docs/reference/revit-executor-test-plan.md`](./docs/reference/revit-executor-test-plan.md) 是当前正式服务器接口、限制和切流标准的权威输入；它描述测试范围，但不自动授权一次具体的联网、安装、Command 或协议测试。
-- `production-next` 是现有下载通道和兼容路径，不是服务器名称。
+- `production-next` 只保留为兼容下载路径，不是服务器名称或正式主下载入口；正式 Setup 与 Update ZIP 使用方案登记的 canonical 路径。
 
 ## 固定安全边界
 

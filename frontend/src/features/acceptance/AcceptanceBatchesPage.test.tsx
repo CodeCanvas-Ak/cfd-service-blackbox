@@ -4,9 +4,16 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AcceptanceBatch, BlackboxRun } from "../../api/types";
 import { AcceptanceBatchesPage } from "./AcceptanceBatchesPage";
 
+const commonManualStatuses = ["PASSED", "FAILED", "BLOCKED", "INCONCLUSIVE", "NOT_AUTHORIZED", "DEFERRED_BY_DESIGN"] as const;
+
 const batch: AcceptanceBatch = {
+  schema_version: 2,
+  contract_id: "revit-executor-formal-2.0.6",
+  legacy: false,
+  read_only: false,
+  has_exceptions: false,
   batch_id: "ab_0123456789abcdef0123456789abcdef",
-  label: "Executor 2.0.3 验收",
+  label: "Executor 2.0.6 验收",
   device_alias: "device-01",
   test_model_alias: "model-copy-01",
   authorization_reference_fingerprint: "0123456789abcdef",
@@ -18,27 +25,41 @@ const batch: AcceptanceBatch = {
     device_alias: "device-01",
     test_model_alias: "model-copy-01",
     revit_version: "2019",
-    executor_version: "2.0.3",
+    executor_version: "2.0.6",
     authorization_state: "AUTHORIZED",
     last_online_at_utc: "2026-08-26T01:30:00Z",
   },
   status: "INCOMPLETE",
   tracks: [
-    { track_id: "foundation", kind: "AUTOMATED", scenario_id: "service.blackbox.foundation.v2", status: "NOT_LINKED" },
-    { track_id: "executor", kind: "AUTOMATED", scenario_id: "service.blackbox.executor-readonly.v2", status: "NOT_LINKED" },
-    { track_id: "command", kind: "AUTOMATED", scenario_id: "service.blackbox.command-readonly.v2", status: "NOT_LINKED" },
-    { track_id: "sse", kind: "AUTOMATED", scenario_id: "service.blackbox.sse-negative.v1", status: "NOT_LINKED" },
-    { track_id: "client_revit", kind: "MANUAL", status: "NOT_REVIEWED" },
-    { track_id: "command_oracle", kind: "MANUAL", status: "NOT_REVIEWED" },
-    { track_id: "websocket_recovery", kind: "MANUAL", status: "NOT_REVIEWED" },
-    { track_id: "multi_device", kind: "MANUAL", status: "NOT_REVIEWED" },
-    { track_id: "exit_restart", kind: "MANUAL", status: "NOT_REVIEWED" },
+    ...[
+      ["foundation", "service.blackbox.foundation.v3", ["P0-01", "P0-05"]],
+      ["release", "service.blackbox.release-contract.v1", ["P0-06", "P0-09"]],
+      ["executor", "service.blackbox.executor-readonly.v3", ["P0-10", "P0-11"]],
+      ["command", "service.blackbox.command-readonly.v3", ["P0-12"]],
+      ["sse", "service.blackbox.sse-negative.v2", ["P0-14", "P0-15"]],
+    ].map(([track_id, scenario_id, requirement_ids]) => ({ track_id: track_id as string, title: `${track_id} 自动化`, description: "服务端登记的自动化轨道", requirement_ids: requirement_ids as string[], allowed_statuses: [], kind: "AUTOMATED", scenario_id: scenario_id as string, status: "NOT_LINKED" })),
+    ...[
+      "release_deployment", "clean_install_enrollment", "legacy_bootstrap", "proxy_bypass_restore", "update_e2e", "command_safety_failure",
+      "command_oracle", "websocket_recovery", "multi_device", "exit_restart", "ai_session", "p0_p1_closure",
+    ].map((track_id) => ({
+      track_id,
+      title: `${track_id} 人工验收`,
+      description: "服务端登记的人工轨道",
+      requirement_ids: [],
+      allowed_statuses: [
+        ...commonManualStatuses,
+        ...(track_id === "legacy_bootstrap" ? ["NOT_APPLICABLE" as const] : []),
+        ...(track_id === "update_e2e" ? ["RISK_ACCEPTED" as const] : []),
+      ],
+      kind: "MANUAL",
+      status: "NOT_REVIEWED",
+    })),
   ],
 };
 
 const verifiedRun: BlackboxRun = {
   run_id: "run-verified",
-  scenario_id: "service.blackbox.foundation.v2",
+  scenario_id: "service.blackbox.foundation.v3",
   state: "PASSED",
   evidence_integrity: "VERIFIED",
   started_at_utc: "2026-08-26T01:00:00Z",
@@ -48,7 +69,7 @@ const verifiedRun: BlackboxRun = {
     target_endpoint_fingerprint: "sha256:aaaaaaaaaaaaaaaa",
     device_fingerprint: "sha256:1111111111111111",
     expected_revit_version: "2019",
-    expected_executor_version: "2.0.3",
+    expected_executor_version: "2.0.6",
   },
 };
 
@@ -81,7 +102,7 @@ describe("AcceptanceBatchesPage", () => {
     fireEvent.change(screen.getByLabelText("授权生效时间（UTC）"), { target: { value: "2026-08-26T00:00" } });
     fireEvent.change(screen.getByLabelText("授权失效时间（UTC）"), { target: { value: "2026-08-27T00:00" } });
     await user.type(screen.getByLabelText("Revit 版本"), "2019");
-    await user.type(screen.getByLabelText("Executor 版本"), "2.0.3");
+    await user.type(screen.getByLabelText("Executor 版本"), "2.0.6");
     await user.selectOptions(screen.getByLabelText("授权状态"), "AUTHORIZED");
     fireEvent.change(screen.getByLabelText("最后在线时间（UTC）"), { target: { value: "2026-08-26T01:30" } });
     await user.click(screen.getByRole("button", { name: "创建批次" }));
@@ -94,29 +115,43 @@ describe("AcceptanceBatchesPage", () => {
       authorized_from_utc: "2026-08-26T00:00:00Z",
       authorized_until_utc: "2026-08-27T00:00:00Z",
       revit_version: "2019",
-      executor_version: "2.0.3",
+      executor_version: "2.0.6",
       authorization_state: "AUTHORIZED",
       last_online_at_utc: "2026-08-26T01:30:00Z",
     });
     expect(screen.queryByDisplayValue("approval-ticket-secret-value")).not.toBeInTheDocument();
   });
 
-  it("shows all nine tracks and only offers matching terminal verified runs", () => {
+  it("renders every server-owned track and only offers matching terminal verified runs", () => {
     const runs: BlackboxRun[] = [
       verifiedRun,
       { ...verifiedRun, run_id: "run-running", state: "RUNNING" },
       { ...verifiedRun, run_id: "run-unverified", evidence_integrity: "FAILED" },
-      { ...verifiedRun, run_id: "run-wrong-scenario", scenario_id: "service.blackbox.executor-readonly.v2" },
+      { ...verifiedRun, run_id: "run-wrong-scenario", scenario_id: "service.blackbox.executor-readonly.v3" },
     ];
     render(<AcceptanceBatchesPage batches={[batch]} runs={runs} onCreate={vi.fn()} onUpdateTrack={vi.fn()} />);
 
-    expect(screen.getAllByTestId("acceptance-track")).toHaveLength(9);
+    expect(screen.getAllByTestId("acceptance-track")).toHaveLength(17);
     const foundation = document.querySelector<HTMLElement>('[data-track-id="foundation"]')!;
-    const options = within(foundation).getByLabelText("可关联运行").querySelectorAll("option");
+    expect(within(foundation).getByLabelText("可关联运行")).toHaveAttribute("list", "eligible-runs-foundation");
+    const options = foundation.querySelectorAll<HTMLOptionElement>("datalist option");
     expect([...options].map((option) => option.value)).toContain("run-verified");
     expect([...options].map((option) => option.value)).not.toContain("run-running");
     expect([...options].map((option) => option.value)).not.toContain("run-unverified");
     expect([...options].map((option) => option.value)).not.toContain("run-wrong-scenario");
+  });
+
+  it("allows an older run id outside the loaded history page while leaving eligibility checks to the server", async () => {
+    const user = userEvent.setup();
+    const onUpdateTrack = vi.fn().mockResolvedValue(batch);
+    render(<AcceptanceBatchesPage batches={[batch]} runs={[]} onCreate={vi.fn()} onUpdateTrack={onUpdateTrack} />);
+
+    const foundation = document.querySelector<HTMLElement>('[data-track-id="foundation"]')!;
+    await user.type(within(foundation).getByLabelText("可关联运行"), "run-from-older-page");
+    await user.click(within(foundation).getByRole("button", { name: "关联运行" }));
+
+    expect(onUpdateTrack).toHaveBeenCalledWith(batch.batch_id, "foundation", { run_id: "run-from-older-page" });
+    expect(within(foundation).getByText(/服务端仍会复核场景、终态、证据完整性、授权窗口和冻结环境/)).toBeInTheDocument();
   });
 
   it("preserves a manual review form when submission fails and locks only that track", async () => {
@@ -134,10 +169,31 @@ describe("AcceptanceBatchesPage", () => {
     await user.click(within(oracle).getByRole("button", { name: "保存人工复核" }));
 
     expect(within(oracle).getByRole("button", { name: "保存中…" })).toBeDisabled();
-    expect(within(document.querySelector<HTMLElement>('[data-track-id="client_revit"]')!).getByRole("button", { name: "填写人工复核" })).toBeEnabled();
+    expect(within(document.querySelector<HTMLElement>('[data-track-id="clean_install_enrollment"]')!).getByRole("button", { name: "填写人工复核" })).toBeEnabled();
     rejectUpdate(new Error("保存失败"));
     expect(await within(oracle).findByText("保存失败")).toBeInTheDocument();
     expect(within(oracle).getByLabelText("复核人别名")).toHaveValue("reviewer-01");
+  });
+
+  it("offers only the statuses registered by the server for each manual track", async () => {
+    const user = userEvent.setup();
+    render(<AcceptanceBatchesPage batches={[batch]} runs={[]} onCreate={vi.fn()} onUpdateTrack={vi.fn()} />);
+
+    const ordinary = document.querySelector<HTMLElement>('[data-track-id="command_oracle"]')!;
+    await user.click(within(ordinary).getByRole("button", { name: "填写人工复核" }));
+    const ordinaryValues = within(ordinary).getAllByRole("option").map((option) => (option as HTMLOptionElement).value);
+    expect(ordinaryValues).not.toContain("NOT_APPLICABLE");
+    expect(ordinaryValues).not.toContain("RISK_ACCEPTED");
+
+    const legacyBootstrap = document.querySelector<HTMLElement>('[data-track-id="legacy_bootstrap"]')!;
+    await user.click(within(legacyBootstrap).getByRole("button", { name: "填写人工复核" }));
+    expect(within(legacyBootstrap).getByRole("option", { name: "不适用" })).toHaveValue("NOT_APPLICABLE");
+    expect(within(legacyBootstrap).queryByRole("option", { name: "风险例外已授权" })).not.toBeInTheDocument();
+
+    const update = document.querySelector<HTMLElement>('[data-track-id="update_e2e"]')!;
+    await user.click(within(update).getByRole("button", { name: "填写人工复核" }));
+    expect(within(update).getByRole("option", { name: "风险例外已授权" })).toHaveValue("RISK_ACCEPTED");
+    expect(within(update).queryByRole("option", { name: "不适用" })).not.toBeInTheDocument();
   });
 
   it("submits only controlled attribution categories and internal defect references", async () => {
@@ -163,12 +219,36 @@ describe("AcceptanceBatchesPage", () => {
       attribution_category: "EXECUTOR",
       internal_defect_reference: "internal-defect:CFD-123",
     });
-    expect(screen.getByText("2019 / 2.0.3")).toBeInTheDocument();
+    expect(screen.getByText("2019 / 2.0.6")).toBeInTheDocument();
   });
 
   it("states that owner review readiness is not an overall pass or cutover authorization", () => {
     render(<AcceptanceBatchesPage batches={[{ ...batch, status: "READY_FOR_OWNER_REVIEW" }]} runs={[]} onCreate={vi.fn()} onUpdateTrack={vi.fn()} />);
     expect(screen.getAllByText("待所有者复核").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText(/仍不是整体 PASS，也不构成切流授权/)).toBeInTheDocument();
+  });
+
+  it("keeps legacy batches read-only and masks authorization fingerprints", () => {
+    const legacy = { ...batch, schema_version: 1, contract_id: "legacy-contract", legacy: true, read_only: true };
+    render(<AcceptanceBatchesPage batches={[legacy]} runs={[verifiedRun]} onCreate={vi.fn()} onUpdateTrack={vi.fn()} />);
+    expect(screen.getByText(/历史批次，只读保留/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "填写人工复核" })).not.toBeInTheDocument();
+    expect(screen.queryByText(batch.authorization_reference_fingerprint)).not.toBeInTheDocument();
+  });
+
+  it("submits a risk authorization only for a risk-accepted manual track", async () => {
+    const user = userEvent.setup();
+    const onUpdateTrack = vi.fn().mockResolvedValue(batch);
+    render(<AcceptanceBatchesPage batches={[batch]} runs={[]} onCreate={vi.fn()} onUpdateTrack={onUpdateTrack} />);
+    const update = document.querySelector<HTMLElement>('[data-track-id="update_e2e"]')!;
+    await user.click(within(update).getByRole("button", { name: "填写人工复核" }));
+    await user.selectOptions(within(update).getByLabelText("人工结论"), "RISK_ACCEPTED");
+    await user.type(within(update).getByLabelText("复核人别名"), "reviewer-01");
+    await user.type(within(update).getByLabelText("受控证据引用"), "controlled-evidence:update-001");
+    fireEvent.change(within(update).getByLabelText("观察时间（UTC）"), { target: { value: "2026-08-26T03:00" } });
+    await user.type(within(update).getByLabelText("风险授权引用"), "risk-approval-secret");
+    await user.click(within(update).getByRole("button", { name: "保存人工复核" }));
+    expect(onUpdateTrack).toHaveBeenCalledWith(batch.batch_id, "update_e2e", expect.objectContaining({ status: "RISK_ACCEPTED", risk_authorization_reference: "risk-approval-secret" }));
+    expect(screen.queryByDisplayValue("risk-approval-secret")).not.toBeInTheDocument();
   });
 });

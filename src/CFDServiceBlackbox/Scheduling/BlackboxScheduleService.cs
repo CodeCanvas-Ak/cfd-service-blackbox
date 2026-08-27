@@ -55,7 +55,7 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
             {
                 _store.State.Configuration = new BlackboxScheduleConfiguration
                 {
-                    Enabled = _options.SchedulerEnabled,
+                    Enabled = _options.SchedulerEnabled && IsCurrentPlanConfigured(),
                     ScenarioId = BlackboxScenarioIds.Foundation,
                     Weekdays = _options.ScheduleWeekdays.ToList(),
                     TimeLocal = _options.ScheduleTimeLocal,
@@ -96,7 +96,7 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
                 return;
             if (!string.IsNullOrWhiteSpace(_store.State.SuspendedReason)) return;
 
-            var plan = BlackboxScheduleCatalog.Find(_options.SchedulePlanId);
+            var plan = BlackboxScheduleCatalog.Current;
             var configuration = CurrentConfiguration();
             if (plan is null || !configuration.Enabled || !configuration.Valid || !_options.IsScheduleWindowConfigurationValid) return;
 
@@ -183,9 +183,12 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var plan = BlackboxScheduleCatalog.Find(_options.SchedulePlanId);
+            var plan = BlackboxScheduleCatalog.Current;
             var now = _clock.GetUtcNow();
-            return [BuildSnapshot(plan, now)];
+            var snapshots = new List<BlackboxScheduleSnapshot> { BuildSnapshot(plan, now) };
+            if (_store.HasLegacyArtifacts)
+                snapshots.Add(BuildLegacySnapshot());
+            return snapshots;
         }
         finally
         {
@@ -202,7 +205,9 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var plan = BlackboxScheduleCatalog.Find(_options.SchedulePlanId);
+            var plan = BlackboxScheduleCatalog.Current;
+            if (string.Equals(scheduleId, BlackboxScheduleConstants.LegacyScheduleId, StringComparison.OrdinalIgnoreCase))
+                return UpdateError("SCHEDULE_LEGACY_READ_ONLY", "旧 weekday.foundation.v1 计划已冻结，只允许读取。请配置新的 weekday.foundation.v2。");
             if (plan is null || !string.Equals(scheduleId, plan.ScheduleId, StringComparison.OrdinalIgnoreCase))
                 return UpdateError("SCHEDULE_NOT_FOUND", "找不到指定固定计划。");
             if (!string.IsNullOrWhiteSpace(_store.State.TrackedRunId))
@@ -355,7 +360,10 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
         return new BlackboxScheduleSnapshot
         {
             ScheduleId = plan?.ScheduleId ?? BlackboxScheduleConstants.ScheduleId,
-            PlanId = _options.SchedulePlanId,
+            PlanId = plan?.PlanId ?? BlackboxScheduleConstants.PlanId,
+            ContractId = BlackboxScenarioIds.ContractId,
+            Legacy = false,
+            ReadOnly = false,
             ScenarioIds = [configuration.ScenarioId],
             ScenarioId = configuration.ScenarioId,
             AllowedScenarioIds = AllowedScenarioIds(),
@@ -374,6 +382,33 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
             NextScheduledForLocal = next is null ? null : FormatLocal(next.Value),
             LastTrigger = _store.State.LastTrigger,
             SuspendedReason = _store.State.SuspendedReason
+        };
+    }
+
+    private BlackboxScheduleSnapshot BuildLegacySnapshot()
+    {
+        var configuration = _store.LegacyState?.Configuration;
+        return new BlackboxScheduleSnapshot
+        {
+            ScheduleId = BlackboxScheduleConstants.LegacyScheduleId,
+            PlanId = BlackboxScheduleConstants.LegacyPlanId,
+            ContractId = CFDServiceBlackbox.Acceptance.AcceptanceContract.LegacyId,
+            Legacy = true,
+            ReadOnly = true,
+            ScenarioIds = [configuration?.ScenarioId ?? BlackboxScenarioIds.HistoricalFoundationV2],
+            ScenarioId = configuration?.ScenarioId ?? BlackboxScenarioIds.HistoricalFoundationV2,
+            AllowedScenarioIds = [],
+            Enabled = false,
+            State = "LEGACY_CONTRACT_DISABLED",
+            Weekdays = configuration?.Weekdays?.ToArray() ?? [1, 2, 3, 4, 5],
+            TimeLocal = configuration?.TimeLocal ?? "10:00",
+            WindowStartLocal = _options.ScheduleWindowStartLocal,
+            WindowEndLocal = _options.ScheduleWindowEndLocal,
+            RetryCount = 0,
+            StopOnNonPassed = true,
+            AuthorizationConfigured = false,
+            LastTrigger = _store.LegacyState?.LastTrigger,
+            SuspendedReason = _store.LegacyState?.SuspendedReason ?? "LEGACY_CONTRACT_DISABLED"
         };
     }
 
@@ -403,6 +438,7 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
         TimeZoneInfo.ConvertTime(now, _timeZone).Date;
 
     private bool HasConfiguredAuthorization() =>
+        IsCurrentPlanConfigured() &&
         !string.IsNullOrWhiteSpace(_options.ScheduleAuthorizationReference) &&
         _options.ScheduleAuthorizedFromUtc.HasValue &&
         _options.ScheduleAuthorizedUntilUtc.HasValue &&
@@ -413,6 +449,9 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
         scheduledForUtc >= _options.ScheduleAuthorizedFromUtc &&
         scheduledForUtc <= _options.ScheduleAuthorizedUntilUtc &&
         now <= _options.ScheduleAuthorizedUntilUtc;
+
+    private bool IsCurrentPlanConfigured() =>
+        string.Equals(_options.SchedulePlanId, BlackboxScheduleConstants.PlanId, StringComparison.OrdinalIgnoreCase);
 
     private DateTimeOffset? NextOccurrence(BlackboxScheduleConfiguration configuration, DateTimeOffset now)
     {
@@ -435,7 +474,7 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
     {
         var registered = _runs.Scenarios.Select(item => item.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
         // The current long-lived schedule authorization contract is scoped to
-        // weekday.foundation.v1 only. Other registered tracks keep separate
+        // weekday.foundation.v2 only. Other registered tracks keep separate
         // authorization and must not inherit the Foundation approval.
         return new[] { BlackboxScenarioIds.Foundation }
             .Where(registered.Contains)

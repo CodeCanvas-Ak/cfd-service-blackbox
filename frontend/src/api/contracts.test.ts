@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { isApiContractRegistry } from "./contracts";
+import { isApiContractRegistry, type ApiContractRegistry } from "./contracts";
 
 const controlledRegistry = {
-  schema_version: 1,
+  schema_version: 2,
   api_version: "v1",
   canonical_prefix: "/api/v1",
   legacy_prefix: "/api",
@@ -25,19 +25,24 @@ const controlledRegistry = {
   ],
   scenarios: [
     {
-      scenario_id: "foundation",
-      contract_id: "foundation.v1",
-      case_ids: ["F2-01"],
+      scenario_id: "service.blackbox.foundation.v3",
+      contract_id: "revit-executor-formal-2.0.6",
+      requirement_ids: ["P0-01"],
+      case_ids: ["F3-01"],
       risk: "FIXED_HTTP_BLACKBOX",
       is_suite: false,
       included_scenario_ids: [],
     },
   ],
-};
+} satisfies ApiContractRegistry;
 
 describe("API contract registry", () => {
   it("accepts the versioned fixed-scenario contract", () => {
     expect(isApiContractRegistry(controlledRegistry)).toBe(true);
+  });
+
+  it.each([1, 3])("rejects unsupported contract schema version %s", (schemaVersion) => {
+    expect(isApiContractRegistry({ ...controlledRegistry, schema_version: schemaVersion })).toBe(false);
   });
 
   it.each([
@@ -58,14 +63,14 @@ describe("API contract registry", () => {
     ).toBe(false);
   });
 
-  it("rejects a scenario whose contract identity drifts from its registered ID", () => {
+  it("rejects a scenario without a server-owned contract identity", () => {
     expect(
       isApiContractRegistry({
         ...controlledRegistry,
         scenarios: [
           {
             ...controlledRegistry.scenarios[0],
-            contract_id: "other.v1",
+            contract_id: "",
           },
         ],
       }),

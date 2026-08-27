@@ -14,7 +14,11 @@ public sealed record BlackboxValidationResult(
 
 public static class BlackboxResponseValidator
 {
-    private const string ExpectedSetupFileName = "CopilotForDesign-ProductionNext-Setup.exe";
+    private const string ExpectedCanonicalSetupFileName = "CopilotForDesign-Setup.exe";
+    private const string ExpectedCompatibleSetupFileName = "CopilotForDesign-ProductionNext-Setup.exe";
+    private const string ExpectedUpdateFileName = "CopilotForDesign-Update.zip";
+    private const string ExpectedExecutorSourceCommit = "20b44ad7d7137f224e98cd9cc43728c060208efe";
+    private const string ExpectedReleaseCommit = "dfa99de9395b866fb80c9384aa7dbde380433830";
 
     private static readonly string[] ExecutableContentTypes =
     [
@@ -58,7 +62,12 @@ public static class BlackboxResponseValidator
         string caseId,
         BlackboxResponse response,
         string expectedRevitVersion = "2019",
-        string expectedExecutorVersion = "2.0.3")
+        string expectedExecutorVersion = "2.0.6",
+        long? expectedSetupSizeBytes = null,
+        string? expectedSetupSha256 = null,
+        long? expectedUpdateSizeBytes = null,
+        string? expectedUpdateSha256 = null,
+        IReadOnlyDictionary<string, string>? expectedCommandOutputFields = null)
     {
         if (!response.TransportSucceeded)
         {
@@ -77,6 +86,33 @@ public static class BlackboxResponseValidator
 
         return caseId switch
         {
+            "F3-P001-SHORT-ENTRY" => ValidateShortEntry(response),
+            "F3-P001-LANDING" or "F3-P001-FLOATING" => ValidateHtmlPage(response, caseId, "正式页面"),
+            "F3-P002-LIVE" => ValidateHealth(response, "live", caseId),
+            "F3-P002-READY" => ValidateHealth(response, "ready", caseId),
+            "F3-P003-AGENT-STATE" => WithCaseCode(caseId, ValidateAgentState(response)),
+            "F3-P004-PING" => WithCaseCode(caseId, ValidatePing(response)),
+            "F3-P004-UNKNOWN-ACTION" => WithCaseCode(caseId, ValidateUnknownAction(response)),
+            "F3-P005-JSON-404" => ValidateApiNotFound(response),
+            "R1-P006-SETUP-CANONICAL" => ValidateArtifact(response, BlackboxArtifactKind.SetupExecutable,
+                ExpectedCanonicalSetupFileName, expectedSetupSizeBytes, expectedSetupSha256, caseId),
+            "R1-P006-SETUP-COMPAT" => ValidateArtifact(response, BlackboxArtifactKind.SetupExecutable,
+                ExpectedCompatibleSetupFileName, expectedSetupSizeBytes, expectedSetupSha256, caseId, identityMatch: true),
+            "R1-P007-UPDATE-ZIP" => ValidateArtifact(response, BlackboxArtifactKind.UpdateZip,
+                ExpectedUpdateFileName, expectedUpdateSizeBytes, expectedUpdateSha256, caseId),
+            var id when id.StartsWith("R1-P008-", StringComparison.Ordinal) && id.EndsWith("-404", StringComparison.Ordinal) =>
+                ValidateStatusOnly(response, 404, id, "未登记的发布路径被固定拒绝。"),
+            var id when id.StartsWith("R1-P008-", StringComparison.Ordinal) => ValidateMethodRejected(response, id),
+            "R1-P009-UPGRADE" => WithCaseCode(caseId, ValidateUpdateCheck(response, true, 200, null, expectedUpdateSizeBytes, expectedUpdateSha256)),
+            "R1-P009-CURRENT" or "R1-P009-NO-DOWNGRADE" => WithCaseCode(caseId, ValidateUpdateCheck(response, false, 200, null, expectedUpdateSizeBytes, expectedUpdateSha256)),
+            "R1-P009-UNKNOWN-CHANNEL" => WithCaseCode(caseId, ValidateUpdateCheck(response, false, 400, "unsupported_update_channel", expectedUpdateSizeBytes, expectedUpdateSha256)),
+            "R1-P009-UNSUPPORTED-SOFTWARE" => WithCaseCode(caseId, ValidateUpdateCheck(response, false, 400, "unsupported_production_software", expectedUpdateSizeBytes, expectedUpdateSha256)),
+            "E3-P010-STATUS" => WithCaseCode(caseId, ValidateExecutorStatus(response, expectedRevitVersion, expectedExecutorVersion)),
+            "E3-P011-REGISTRY" => WithCaseCode(caseId, ValidateCapabilitiesList(response, requireV206Baseline: true)),
+            "C3-P012-EXECUTE" => WithCaseCode(caseId, ValidateReadonlyCommandExecution(response, requireV206Shape: true, expectedCommandOutputFields)),
+            "S2-P014-OPTIONS" => WithCaseCode(caseId, ValidateSseOptions(response)),
+            "S2-P015-EMPTY" => WithCaseCode(caseId, ValidateSseEmptyRequest(response)),
+            "S2-P015-INVALID-JSON" => WithCaseCode(caseId, ValidateSseInvalidJson(response)),
             "F2-01" => ValidateHtmlPage(response, "F2-01", "正式入口页"),
             "F2-02" => ValidateHtmlPage(response, "F2-02", "Floating 页面"),
             "F2-03" => ValidateDownloadPage(response),
@@ -88,15 +124,130 @@ public static class BlackboxResponseValidator
             "F2-11" => ValidateUnknownAction(response),
             "F2-12" => ValidateInvalidJson(response),
             "E2-01" => ValidateExecutorStatus(response, expectedRevitVersion, expectedExecutorVersion),
-            "E2-02" => ValidateCapabilitiesList(response),
+            "E2-02" => ValidateCapabilitiesList(response, requireV206Baseline: false),
             "C2-01" => ValidateCommandList(response),
             "C2-02" => ValidateCommandSchema(response),
-            "C2-03" => ValidateReadonlyCommandExecution(response),
+            "C2-03" => ValidateReadonlyCommandExecution(response, requireV206Shape: false),
             "S1-01" => ValidateSseOptions(response),
             "S1-02" => ValidateSseEmptyRequest(response),
             "S1-03" => ValidateSseInvalidJson(response),
             _ => Result(BlackboxRunState.ERROR, "CASE_NOT_REGISTERED", "未登记的黑盒用例。", [])
         };
+    }
+
+    private static BlackboxValidationResult ValidateShortEntry(BlackboxResponse response)
+    {
+        var page = ValidateHtmlPage(response, "F3-P001-SHORT-ENTRY", "短主机入口");
+        var same = response.SameApprovedEntry == true;
+        var assertions = page.Assertions.Concat([A("same_approved_entry", same)]).ToArray();
+        return Contract(page.State == BlackboxRunState.PASSED && same, "F3-P001-SHORT-ENTRY",
+            "短主机与 FQDN 解析到同一批准入口；证据未保存 IP。", assertions);
+    }
+
+    private static BlackboxValidationResult ValidateHealth(BlackboxResponse response, string expected, string code)
+    {
+        if (!TryParseObject(response.Body, out var root)) return InvalidJson("health 响应不是 JSON object。");
+        var status = GetString(root, "status");
+        var components = FindObject(root, "components");
+        var componentsReady = expected != "ready" || (components is { } c && c.EnumerateObject().All(p =>
+            p.Value.ValueKind == JsonValueKind.True));
+        var sanitized = SensitiveValuesEmpty(root);
+        return Contract(response.StatusCode == 200 && string.Equals(status, expected, StringComparison.OrdinalIgnoreCase) &&
+            componentsReady && sanitized, code, $"health/{expected} 返回公开就绪结论且不含敏感值。",
+            [A("http_200", response.StatusCode == 200), A($"status_{expected}", string.Equals(status, expected, StringComparison.OrdinalIgnoreCase)),
+             A("components_ready", componentsReady), A("sensitive_fields_empty", sanitized)]);
+    }
+
+    private static BlackboxValidationResult ValidateApiNotFound(BlackboxResponse response)
+    {
+        var json = TryParseObject(response.Body, out var root);
+        var error = json ? GetString(root, "error") : null;
+        return Contract(response.StatusCode == 404 && string.Equals(error, "api_not_found", StringComparison.Ordinal) && IsSanitizedErrorBody(response.Body),
+            "F3-P005-JSON-404", "未知 API 返回脱敏 JSON 404。",
+            [A("http_404", response.StatusCode == 404), A("json_object", json), A("error_api_not_found", error == "api_not_found")]);
+    }
+
+    private static BlackboxValidationResult ValidateArtifact(
+        BlackboxResponse response,
+        BlackboxArtifactKind kind,
+        string expectedFileName,
+        long? expectedSize,
+        string? expectedSha256,
+        string code,
+        bool identityMatch = false)
+    {
+        var expectedType = kind == BlackboxArtifactKind.SetupExecutable
+            ? ExecutableContentTypes.Any(type => string.Equals(type, response.ContentType, StringComparison.OrdinalIgnoreCase))
+            : string.Equals(response.ContentType, "application/zip", StringComparison.OrdinalIgnoreCase) ||
+              string.Equals(response.ContentType, "application/octet-stream", StringComparison.OrdinalIgnoreCase);
+        var fileName = string.Equals(response.ContentDispositionFileName, expectedFileName, StringComparison.OrdinalIgnoreCase);
+        var sizeMatch = expectedSize > 0 && response.ResponseBytes == expectedSize;
+        var hashMatch = expectedSha256 is { Length: 64 } && string.Equals(response.ArtifactSha256, expectedSha256, StringComparison.OrdinalIgnoreCase);
+        var assertions = new List<BlackboxAssertionSummary>
+        {
+            A("http_200", response.StatusCode == 200), A("content_type_expected", expectedType),
+            A("content_disposition_attachment", response.ContentDispositionAttachment), A("filename_expected", fileName),
+            A("artifact_marker_valid", response.ArtifactMarkerValid), A("release_size_match", sizeMatch),
+            A("release_sha256_match", hashMatch), A("x_content_type_options_nosniff", response.HasNoSniff),
+            A("referrer_policy_no_referrer", response.HasNoReferrer), A("x_robots_tag_noindex", response.HasNoIndex),
+            A("cache_control_immutable", response.HasImmutableCache)
+        };
+        if (identityMatch) assertions.Add(A("identity_match", hashMatch));
+        return Contract(assertions.All(a => a.Passed), code,
+            "发布制品的流式标记、大小、摘要和安全响应头均与批准 metadata 一致；未保存正文或完整摘要。", assertions);
+    }
+
+    private static BlackboxValidationResult ValidateMethodRejected(BlackboxResponse response, string code)
+    {
+        var allowGetOnly = response.AllowMethods is { Count: 1 } methods && methods.Contains("GET", StringComparer.Ordinal);
+        return Contract(response.StatusCode == 405 && allowGetOnly, code, "发布制品端点仅允许 GET。",
+            [A("http_405", response.StatusCode == 405), A("allow_get_only", allowGetOnly)]);
+    }
+
+    private static BlackboxValidationResult ValidateUpdateCheck(
+        BlackboxResponse response,
+        bool updateAvailable,
+        int expectedStatus,
+        string? expectedError,
+        long? expectedUpdateSize,
+        string? expectedUpdateSha256)
+    {
+        if (!TryParseObject(response.Body, out var root)) return InvalidJson("production update 响应不是 JSON object。");
+        if (expectedStatus == 400)
+            return Contract(response.StatusCode == 400 && string.Equals(GetString(root, "error"), expectedError, StringComparison.Ordinal),
+                "R1-P009-REJECTED", "不支持的 production update 查询被固定拒绝。",
+                [A("http_400", response.StatusCode == 400), A("error_expected", GetString(root, "error") == expectedError)]);
+        var packageUrl = GetString(root, "package_url") ?? GetString(root, "url");
+        var packageCorrect = !updateAvailable || string.Equals(packageUrl,
+            "http://XZA000766616.lhwork.net/downloads/revit/updates/production/2.0.6/CopilotForDesign-Update.zip", StringComparison.OrdinalIgnoreCase);
+        var packageSize = GetInteger(root, "size") ?? GetInteger(root, "package_size_bytes");
+        var packageSha256 = GetString(root, "sha256") ?? GetString(root, "package_sha256");
+        var sourceCommit = GetString(root, "executor_source_commit") ?? GetString(root, "source_commit");
+        var releaseCommit = GetString(root, "release_commit");
+        var releaseNotes = GetString(root, "release_notes");
+        var notesDescribeDirectIntranet = !updateAvailable || (!string.IsNullOrWhiteSpace(releaseNotes) &&
+            (releaseNotes.Contains("direct-intranet", StringComparison.OrdinalIgnoreCase) ||
+             releaseNotes.Contains("does not inherit", StringComparison.OrdinalIgnoreCase) ||
+             releaseNotes.Contains("not inherit", StringComparison.OrdinalIgnoreCase) ||
+             releaseNotes.Contains("without proxy", StringComparison.OrdinalIgnoreCase) ||
+             releaseNotes.Contains("proxy bypass", StringComparison.OrdinalIgnoreCase)));
+        var assertions = new List<BlackboxAssertionSummary>
+        {
+            A("http_200", response.StatusCode == 200), A("channel_production", GetString(root, "channel") == "production"),
+            A("latest_version_2_0_6", GetString(root, "latest_version") == "2.0.6"),
+            A("update_available_expected", GetBool(root, "update_available") == updateAvailable), A("package_url_canonical", packageCorrect),
+            A("sensitive_fields_empty", SensitiveValuesEmpty(root))
+        };
+        if (updateAvailable)
+        {
+            assertions.Add(A("release_size_match", expectedUpdateSize > 0 && packageSize == expectedUpdateSize));
+            assertions.Add(A("release_sha256_match", expectedUpdateSha256 is { Length: 64 } &&
+                string.Equals(packageSha256, expectedUpdateSha256, StringComparison.OrdinalIgnoreCase)));
+            assertions.Add(A("executor_source_commit_match", string.Equals(sourceCommit, ExpectedExecutorSourceCommit, StringComparison.OrdinalIgnoreCase)));
+            assertions.Add(A("release_commit_match", string.Equals(releaseCommit, ExpectedReleaseCommit, StringComparison.OrdinalIgnoreCase)));
+            assertions.Add(A("release_notes_direct_intranet", notesDescribeDirectIntranet));
+        }
+        return Contract(assertions.All(a => a.Passed), "R1-P009", "production update 通道满足 2.0.6 升级和不降级契约。", assertions);
     }
 
     private static BlackboxValidationResult ValidateHtmlPage(BlackboxResponse response, string code, string label)
@@ -123,7 +274,7 @@ public static class BlackboxResponseValidator
             string.Equals(type, response.ContentType, StringComparison.OrdinalIgnoreCase));
         var fileNameMatches = string.Equals(
             response.ContentDispositionFileName,
-            ExpectedSetupFileName,
+            ExpectedCompatibleSetupFileName,
             StringComparison.OrdinalIgnoreCase);
         return Contract(
             response.StatusCode == 200 && executable && response.ResponseBytes > 0 &&
@@ -151,7 +302,7 @@ public static class BlackboxResponseValidator
                            response.Body.Contains("2019", StringComparison.OrdinalIgnoreCase);
         var hasExecutor203 = response.Body.Contains("Executor", StringComparison.OrdinalIgnoreCase) &&
                              response.Body.Contains("2.0.3", StringComparison.OrdinalIgnoreCase);
-        var hasSetupFileName = response.Body.Contains(ExpectedSetupFileName, StringComparison.OrdinalIgnoreCase);
+        var hasSetupFileName = response.Body.Contains(ExpectedCompatibleSetupFileName, StringComparison.OrdinalIgnoreCase);
         return Contract(
             response.StatusCode == 200 && html && nonEmpty && hasRevit2019 && hasExecutor203 && hasSetupFileName,
             "F2-03",
@@ -283,7 +434,7 @@ public static class BlackboxResponseValidator
             assertions);
     }
 
-    private static BlackboxValidationResult ValidateCapabilitiesList(BlackboxResponse response)
+    private static BlackboxValidationResult ValidateCapabilitiesList(BlackboxResponse response, bool requireV206Baseline)
     {
         if (!TryParseObject(response.Body, out var root))
             return InvalidJson("Command Registry 响应不是可解析 JSON。");
@@ -306,24 +457,45 @@ public static class BlackboxResponseValidator
                 StringComparison.OrdinalIgnoreCase);
         var fixedReadOnlyCommandNonDestructive = fixedReadOnlyCommandPresent &&
             GetBool(fixedReadOnlyCommand, "is_destructive") == false;
+        var fixedReadOnlyCommandBest = fixedReadOnlyCommandPresent &&
+            string.Equals(GetString(fixedReadOnlyCommand, "tier"), "best", StringComparison.OrdinalIgnoreCase);
+        var totalCommands = GetInteger(root, "total");
+        var commandsInPayload = commands?.GetArrayLength() ?? 0;
+        var uniqueOnlineCommandIds = onlineRevit
+            .Select(item => GetString(item, "command_id"))
+            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .Distinct(StringComparer.Ordinal)
+            .Count();
+        var builtInAddins = onlineRevit
+                .Where(item => GetBool(item, "plugin_is_built_in") == true)
+                .Select(item => GetString(item, "plugin_name"))
+                .Where(name => !string.IsNullOrWhiteSpace(name))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Count();
+        var outputSchemaAvailable = TryGetReadOnlyCommandOutputFields(response, out _);
         var sensitiveValuesEmpty = SensitiveValuesEmpty(root);
         var assertions = new[]
         {
             A("http_200", response.StatusCode == 200),
             A("ok_true", GetBool(root, "ok") == true),
-            A("total_positive", GetPositiveNumber(root, "total")),
+            A(requireV206Baseline ? "command_total_66" : "total_positive", requireV206Baseline
+                ? totalCommands == 66 && commandsInPayload == 66 && onlineRevit.Length == 66 && uniqueOnlineCommandIds == 66
+                : totalCommands > 0),
+            A(requireV206Baseline ? "builtin_addin_total_9" : "builtin_addin_baseline_not_required", !requireV206Baseline || builtInAddins == 9),
             A("commands_array_non_empty", commands is { } items && items.GetArrayLength() > 0),
             A("online_revit_command_present", onlineRevit.Length > 0),
             A("online_descriptors_complete", descriptorsComplete),
             A("fixed_readonly_command_online", fixedReadOnlyCommandPresent),
             A("fixed_readonly_command_registered", fixedReadOnlyCommandRegistered),
             A("fixed_readonly_command_non_destructive", fixedReadOnlyCommandNonDestructive),
+            A("fixed_readonly_command_best_tier", !requireV206Baseline || fixedReadOnlyCommandBest),
+            A("fixed_readonly_output_schema_fields", !requireV206Baseline || outputSchemaAvailable),
             A("sensitive_fields_empty", sensitiveValuesEmpty)
         };
         return Contract(
             assertions.All(assertion => assertion.Passed),
             "E2-02",
-            "Registry 返回当前在线 Revit Command 及完整插件、注册、破坏性和 schema 摘要。",
+            "Registry 返回 9 个内置 Addin、66 个 Command，并确认固定只读 Command 为 registered/online/best/non-destructive。",
             assertions);
     }
 
@@ -385,29 +557,108 @@ public static class BlackboxResponseValidator
             ]);
     }
 
-    private static BlackboxValidationResult ValidateReadonlyCommandExecution(BlackboxResponse response)
+    private static BlackboxValidationResult ValidateReadonlyCommandExecution(
+        BlackboxResponse response,
+        bool requireV206Shape,
+        IReadOnlyDictionary<string, string>? expectedOutputFields = null)
     {
         if (!TryParseObject(response.Body, out var root))
             return InvalidJson("只读 Command 执行响应不是可解析 JSON。");
 
         var result = FindObject(root, "result");
         var requestId = GetString(root, "request_id");
-        var status = GetString(root, "status") ?? (result is { } value ? GetString(value, "status") : null);
-        var structuredResult = result is { } objectResult && objectResult.EnumerateObject().Any();
+        var status = result is { } value ? GetString(value, "status") : null;
+        var content = result is { } objectResult ? FindArray(objectResult, "content") : null;
+        var contentNonEmpty = content is { } items && items.GetArrayLength() > 0;
+        var outputSchemaConfigured = expectedOutputFields is { Count: > 0 };
+        var fieldsDirectOnItem = contentNonEmpty && outputSchemaConfigured && content!.Value.EnumerateArray().Any(item =>
+            item.ValueKind == JsonValueKind.Object &&
+            !item.TryGetProperty("output", out _) &&
+            expectedOutputFields!.All(field =>
+                item.TryGetProperty(field.Key, out var value) && MatchesJsonSchemaType(value, field.Value)));
         var renderedObjectBug = response.Body.Contains("[Object Object]", StringComparison.OrdinalIgnoreCase);
+        var sensitiveValuesEmpty = SensitiveValuesEmpty(root);
+        if (!requireV206Shape)
+        {
+            var legacyStatus = GetString(root, "status") ?? status;
+            var legacyStructured = result is { } legacyResult && legacyResult.EnumerateObject().Any();
+            return Contract(response.StatusCode == 200 && !string.IsNullOrWhiteSpace(requestId) &&
+                string.Equals(legacyStatus, "completed", StringComparison.OrdinalIgnoreCase) && legacyStructured && !renderedObjectBug,
+                "C2-03", "历史 v2 固定只读 Command 响应保持可验证。",
+                [A("http_200", response.StatusCode == 200), A("request_id_present", !string.IsNullOrWhiteSpace(requestId)),
+                 A("status_completed", string.Equals(legacyStatus, "completed", StringComparison.OrdinalIgnoreCase)),
+                 A("result_structured_object", legacyStructured), A("object_object_absent", !renderedObjectBug)]);
+        }
         return Contract(
-            response.StatusCode == 200 && !string.IsNullOrWhiteSpace(requestId) &&
-            string.Equals(status, "completed", StringComparison.OrdinalIgnoreCase) && structuredResult && !renderedObjectBug,
-            "C2-03",
-            "固定只读 Command 返回 request_id、completed 终态和结构化结果；业务正确性仍需独立 Revit Oracle。",
+            response.StatusCode == 200 && GetBool(root, "ok") == true && GetBool(root, "wait") == true &&
+            !string.IsNullOrWhiteSpace(requestId) && string.Equals(status, "completed", StringComparison.OrdinalIgnoreCase) &&
+            contentNonEmpty && outputSchemaConfigured && fieldsDirectOnItem && !renderedObjectBug && sensitiveValuesEmpty,
+            "C3-P012-EXECUTE",
+            "固定只读 Command 返回 request_id、wait=true、completed 终态及直接位于 content item 的字段；业务正确性仍需独立 Revit Oracle。",
             [
                 A("http_200", response.StatusCode == 200),
+                A("ok_true", GetBool(root, "ok") == true),
+                A("wait_true", GetBool(root, "wait") == true),
                 A("request_id_present", !string.IsNullOrWhiteSpace(requestId)),
                 A("status_completed", string.Equals(status, "completed", StringComparison.OrdinalIgnoreCase)),
-                A("result_structured_object", structuredResult),
-                A("object_object_absent", !renderedObjectBug)
+                A("content_array_non_empty", contentNonEmpty),
+                A("registry_output_schema_available", outputSchemaConfigured),
+                A("output_fields_direct_on_content_item", fieldsDirectOnItem),
+                A("object_object_absent", !renderedObjectBug),
+                A("sensitive_fields_empty", sensitiveValuesEmpty)
             ]);
     }
+
+    public static bool TryGetReadOnlyCommandOutputFields(
+        BlackboxResponse response,
+        out IReadOnlyDictionary<string, string> fields)
+    {
+        fields = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (!response.TransportSucceeded || !TryParseObject(response.Body, out var root)) return false;
+        var commands = FindArray(root, "commands");
+        if (commands is null) return false;
+        var command = commands.Value.EnumerateArray().FirstOrDefault(item =>
+            item.ValueKind == JsonValueKind.Object &&
+            string.Equals(GetString(item, "command_id"), BlackboxScenarioIds.ReadOnlyCommandId, StringComparison.Ordinal));
+        if (command.ValueKind != JsonValueKind.Object) return false;
+        var outputSchema = FindObject(command, "output_schema");
+        if (outputSchema is null || !string.Equals(GetString(outputSchema.Value, "type"), "object", StringComparison.OrdinalIgnoreCase))
+            return false;
+        var properties = FindObject(outputSchema.Value, "properties");
+        var required = FindArray(outputSchema.Value, "required");
+        if (properties is null || required is null) return false;
+        var propertyTypes = properties.Value.EnumerateObject()
+            .Where(property => property.Value.ValueKind == JsonValueKind.Object)
+            .Select(property => new { property.Name, Type = GetString(property.Value, "type") })
+            .Where(property => IsSupportedJsonSchemaType(property.Type))
+            .ToDictionary(property => property.Name, property => property.Type!, StringComparer.Ordinal);
+        var requiredNames = required.Value.EnumerateArray()
+            .Where(item => item.ValueKind == JsonValueKind.String)
+            .Select(item => item.GetString())
+            .Where(name => !string.IsNullOrWhiteSpace(name))
+            .Select(name => name!)
+            .ToHashSet(StringComparer.Ordinal);
+        if (requiredNames.Count == 0 || requiredNames.Any(name => !propertyTypes.ContainsKey(name))) return false;
+        fields = requiredNames.ToDictionary(name => name, name => propertyTypes[name], StringComparer.Ordinal);
+        return true;
+    }
+
+    private static BlackboxValidationResult WithCaseCode(string caseId, BlackboxValidationResult result) =>
+        result.State == BlackboxRunState.PASSED ? result with { Code = caseId } : result;
+
+    private static bool IsSupportedJsonSchemaType(string? type) =>
+        type is "string" or "number" or "integer" or "boolean" or "object" or "array" or "null";
+
+    private static bool MatchesJsonSchemaType(JsonElement value, string type) => type switch
+    {
+        "string" => value.ValueKind == JsonValueKind.String,
+        "number" or "integer" => value.ValueKind == JsonValueKind.Number,
+        "boolean" => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
+        "object" => value.ValueKind == JsonValueKind.Object,
+        "array" => value.ValueKind == JsonValueKind.Array,
+        "null" => value.ValueKind == JsonValueKind.Null,
+        _ => false
+    };
 
     private static BlackboxValidationResult ValidateSseOptions(BlackboxResponse response) =>
         Contract(
@@ -560,6 +811,13 @@ public static class BlackboxResponseValidator
         return value.ValueKind == JsonValueKind.String &&
                long.TryParse(value.GetString(), out var parsed) &&
                parsed > 0;
+    }
+
+    private static long? GetInteger(JsonElement root, string name)
+    {
+        if (!root.TryGetProperty(name, out var value)) return null;
+        if (value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var number)) return number;
+        return value.ValueKind == JsonValueKind.String && long.TryParse(value.GetString(), out var parsed) ? parsed : null;
     }
 
     private static bool GetNonNegativeInt(JsonElement root, string name)

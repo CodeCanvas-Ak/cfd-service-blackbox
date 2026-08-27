@@ -16,7 +16,7 @@ interface ScheduleStatusProps {
   onSave: (scheduleId: string, request: BlackboxScheduleUpdateRequest) => Promise<BlackboxSchedule>;
 }
 
-type ScheduleSurfaceState = "disabled" | "authorization" | "blocked" | "ready" | "running" | "skipped" | "suspended";
+type ScheduleSurfaceState = "legacy" | "disabled" | "authorization" | "blocked" | "ready" | "running" | "skipped" | "suspended";
 
 const weekdayLabels: Record<number, string> = {
   1: "周一",
@@ -42,6 +42,7 @@ const triggerStatusLabels: Record<string, string> = {
 
 function getSurfaceState(schedule: BlackboxSchedule): ScheduleSurfaceState {
   const state = schedule.state.toUpperCase();
+  if (schedule.legacy || schedule.read_only) return "legacy";
   if (schedule.suspended_reason || state.startsWith("SUSPENDED")) return "suspended";
   if (!schedule.enabled || state.includes("DISABLED")) return "disabled";
   if (!schedule.authorization_configured || state.includes("AUTH")) return "authorization";
@@ -53,6 +54,8 @@ function getSurfaceState(schedule: BlackboxSchedule): ScheduleSurfaceState {
 
 function getStateCopy(state: ScheduleSurfaceState) {
   switch (state) {
+    case "legacy":
+      return { label: "历史契约计划", detail: "旧计划及 ledger 仅供追溯，已按旧契约冻结，不会执行、补跑或继承授权。", icon: <History size={17} /> };
     case "disabled":
       return { label: "计划未启用", detail: "定时执行默认关闭，当前不会自动创建运行。", icon: <CircleSlash2 size={17} /> };
     case "authorization":
@@ -196,7 +199,7 @@ function ScheduleCard({ schedule, scenarioTitles, saving, onSave }: { schedule: 
   const copy = getStateCopy(surfaceState);
   const nextOccurrence = schedule.next_scheduled_for_local || schedule.next_scheduled_for_utc;
   const lastTrigger = schedule.last_trigger;
-  const canEdit = Boolean(schedule.allowed_scenario_ids?.length);
+  const canEdit = !schedule.legacy && !schedule.read_only && Boolean(schedule.allowed_scenario_ids?.length);
 
   return <article className={`schedule-card schedule-${surfaceState}`}>
     <div className="schedule-card-head">
@@ -220,7 +223,7 @@ function ScheduleCard({ schedule, scenarioTitles, saving, onSave }: { schedule: 
       <span>{schedule.stop_on_non_passed ? "任一非通过后暂停" : "按计划继续"}</span>
     </div></>}
     {saveNotice ? <p className="schedule-save-notice" role="status">{saveNotice}</p> : null}
-    {!editing && !canEdit ? <p className="schedule-edit-boundary">服务未提供本计划的可选场景清单，当前保持只读。</p> : null}
+    {!editing && !canEdit ? <p className="schedule-edit-boundary">{schedule.legacy || schedule.read_only ? "该计划属于旧契约，只读冻结，不会继承到新计划。" : "服务未提供本计划的可选场景清单，当前保持只读。"}</p> : null}
     <div className="schedule-last-trigger">
       <div className="schedule-last-trigger-title"><History size={14} /><strong>上次触发</strong></div>
       {lastTrigger ? <dl>

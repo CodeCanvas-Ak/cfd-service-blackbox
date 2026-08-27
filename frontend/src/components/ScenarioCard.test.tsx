@@ -7,17 +7,18 @@ describe("ScenarioCard contract", () => {
   afterEach(cleanup);
 
   it("disables an unenabled scenario", () => {
-    const scenario: BlackboxScenario = { id: "service.blackbox.foundation.v2", title: "Foundation", case_ids: ["F2-01"], risk: "FOUNDATION_V2_READ_ONLY", enabled: false };
+    const scenario: BlackboxScenario = { id: "service.blackbox.foundation.v3", contract_id: "revit-executor-formal-2.0.6", requirement_ids: ["P0-01"], title: "Foundation", case_ids: ["F3-01"], risk: "FOUNDATION_READ_ONLY", enabled: false };
     render(<ScenarioCard scenario={scenario} onRun={vi.fn()} />);
     expect(screen.getByRole("button", { name: "当前不可运行" })).toBeDisabled();
-    expect(screen.getByText("安全 HTTP")).toBeInTheDocument();
-    expect(screen.getByText("F2-01 · 正式入口页")).toBeInTheDocument();
+    expect(screen.getByText("FOUNDATION_READ_ONLY")).toBeInTheDocument();
+    expect(screen.getByText("P0-01")).toBeInTheDocument();
+    expect(screen.getByText("F3-01")).toBeInTheDocument();
     vi.restoreAllMocks();
   });
 
   it("keeps an enabled scenario actionable", async () => {
     const onRun = vi.fn();
-    const scenario: BlackboxScenario = { id: "service.blackbox.executor-readonly.v2", title: "只读检查", enabled: true };
+    const scenario: BlackboxScenario = { id: "service.blackbox.executor-readonly.v3", title: "只读检查", enabled: true };
     render(<ScenarioCard scenario={scenario} onRun={onRun} />);
     const button = screen.getByRole("button", { name: "运行此场景" });
     expect(button).toBeEnabled();
@@ -26,13 +27,13 @@ describe("ScenarioCard contract", () => {
   });
 
   it("keeps the current-run entry visible before polling returns", () => {
-    const scenario: BlackboxScenario = { id: "service.blackbox.executor-readonly.v2", title: "只读检查", enabled: true };
+    const scenario: BlackboxScenario = { id: "service.blackbox.executor-readonly.v3", title: "只读检查", enabled: true };
     render(<ScenarioCard scenario={scenario} activeRunId="run-pending" activeScenarioId={scenario.id} onRun={vi.fn()} onViewActive={vi.fn()} />);
     expect(screen.getByRole("button", { name: "查看当前检查" })).toBeEnabled();
   });
 
   it("keeps a terminal scenario result directly reachable without rerunning", () => {
-    const scenario: BlackboxScenario = { id: "service.blackbox.foundation.v2", title: "Foundation", enabled: true };
+    const scenario: BlackboxScenario = { id: "service.blackbox.foundation.v3", title: "Foundation", enabled: true };
     const latest = {
       run_id: "run-foundation",
       scenario_id: scenario.id,
@@ -50,7 +51,7 @@ describe("ScenarioCard contract", () => {
   });
 
   it("keeps the previous terminal result reachable while the same scenario runs again", () => {
-    const scenario: BlackboxScenario = { id: "service.blackbox.foundation.v2", title: "Foundation", enabled: true };
+    const scenario: BlackboxScenario = { id: "service.blackbox.foundation.v3", title: "Foundation", enabled: true };
     const latest = {
       run_id: "run-foundation-previous",
       scenario_id: scenario.id,

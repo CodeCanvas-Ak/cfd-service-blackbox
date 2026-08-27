@@ -133,7 +133,18 @@ internal sealed class AcceptanceBatchStore
 
         foreach (var batch in state.Batches)
         {
+            var isLegacy = batch.SchemaVersion == AcceptanceContract.LegacySchemaVersion;
+            var automatedScenarioIds = isLegacy
+                ? AcceptanceTrackIds.LegacyAutomatedScenarioIds
+                : AcceptanceTrackIds.AutomatedScenarioIds;
+            var manualTrackIds = isLegacy ? AcceptanceTrackIds.LegacyManual : AcceptanceTrackIds.Manual;
+            var allTrackIds = isLegacy ? AcceptanceTrackIds.LegacyAll : AcceptanceTrackIds.All;
             if (!AcceptanceBatchService.IsSafeBatchId(batch.BatchId) ||
+                batch.SchemaVersion is not (AcceptanceContract.LegacySchemaVersion or AcceptanceContract.CurrentSchemaVersion) ||
+                !string.Equals(
+                    batch.ContractId,
+                    isLegacy ? AcceptanceContract.LegacyId : AcceptanceContract.CurrentId,
+                    StringComparison.Ordinal) ||
                 !AcceptanceBatchService.IsRestrictedLabel(batch.Label) ||
                 !AcceptanceBatchService.IsSafeAlias(batch.DeviceAlias) ||
                 !AcceptanceBatchService.IsSafeAlias(batch.TestModelAlias) ||
@@ -141,7 +152,7 @@ internal sealed class AcceptanceBatchStore
                 batch.AuthorizedFromUtc.Offset != TimeSpan.Zero ||
                 batch.AuthorizedUntilUtc.Offset != TimeSpan.Zero ||
                 batch.AuthorizedFromUtc >= batch.AuthorizedUntilUtc ||
-                batch.Tracks.Count != AcceptanceTrackIds.All.Count ||
+                batch.Tracks.Count != allTrackIds.Count ||
                 batch.Tracks.Select(track => track.TrackId).Distinct(StringComparer.Ordinal).Count() != batch.Tracks.Count)
                 return false;
 
@@ -166,6 +177,13 @@ internal sealed class AcceptanceBatchStore
 
             foreach (var track in batch.Tracks)
             {
+                var definition = isLegacy ? null : AcceptanceTrackCatalog.Find(track.TrackId);
+                if (!isLegacy && (definition is null ||
+                    !string.Equals(track.Title, definition.Title, StringComparison.Ordinal) ||
+                    !string.Equals(track.Description, definition.Description, StringComparison.Ordinal) ||
+                    !track.RequirementIds.SequenceEqual(definition.RequirementIds, StringComparer.Ordinal) ||
+                    !track.AllowedStatuses.SequenceEqual(definition.AllowedStatuses, StringComparer.Ordinal)))
+                    return false;
                 if ((track.AttributionCategory is null) != (track.InternalDefectReference is null) &&
                     track.AttributionCategory is null)
                     return false;
@@ -177,7 +195,7 @@ internal sealed class AcceptanceBatchStore
                      track.InternalDefectReference.Length > 80 ||
                      track.InternalDefectReference.Any(char.IsControl)))
                     return false;
-                if (AcceptanceTrackIds.AutomatedScenarioIds.TryGetValue(track.TrackId, out var scenarioId))
+                if (automatedScenarioIds.TryGetValue(track.TrackId, out var scenarioId))
                 {
                     var notLinked = track.Status == AcceptanceTrackStatuses.NotLinked && track.RunId is null;
                     var linkedTerminal = AcceptanceBatchService.IsSafeRunId(track.RunId) &&
@@ -186,12 +204,13 @@ internal sealed class AcceptanceBatchStore
                     if (track.Kind != AcceptanceTrackKinds.Automated ||
                         track.ScenarioId != scenarioId ||
                         (!notLinked && !linkedTerminal) ||
-                        track.ReviewerAlias is not null ||
-                        track.EvidenceReference is not null ||
-                        track.ObservedAtUtc is not null)
+                         track.ReviewerAlias is not null ||
+                         track.EvidenceReference is not null ||
+                         track.ObservedAtUtc is not null ||
+                         track.RiskAuthorizationReferenceFingerprint is not null)
                         return false;
                 }
-                else if (AcceptanceTrackIds.Manual.Contains(track.TrackId, StringComparer.Ordinal))
+                else if (manualTrackIds.Contains(track.TrackId, StringComparer.Ordinal))
                 {
                     var notReviewed = track.Status == AcceptanceTrackStatuses.NotReviewed &&
                                       track.ReviewerAlias is null &&
@@ -201,13 +220,26 @@ internal sealed class AcceptanceBatchStore
                                    AcceptanceBatchService.IsSafeAlias(track.ReviewerAlias) &&
                                    AcceptanceBatchService.IsControlledEvidenceReference(track.EvidenceReference) &&
                                    track.ObservedAtUtc is not null &&
-                                   track.ObservedAtUtc.Value.Offset == TimeSpan.Zero &&
-                                   track.ObservedAtUtc >= batch.AuthorizedFromUtc &&
-                                   track.ObservedAtUtc <= batch.AuthorizedUntilUtc;
+                                    track.ObservedAtUtc.Value.Offset == TimeSpan.Zero &&
+                                    track.ObservedAtUtc >= batch.AuthorizedFromUtc &&
+                                    track.ObservedAtUtc <= batch.AuthorizedUntilUtc;
+                    var riskFingerprintValid = string.Equals(
+                            track.Status,
+                            AcceptanceManualTrackStatuses.RiskAccepted,
+                            StringComparison.Ordinal)
+                        ? string.Equals(track.TrackId, AcceptanceTrackIds.UpdateE2E, StringComparison.Ordinal) &&
+                          track.RiskAuthorizationReferenceFingerprint is not null &&
+                          IsShortFingerprint(track.RiskAuthorizationReferenceFingerprint)
+                        : track.RiskAuthorizationReferenceFingerprint is null;
+                    var notApplicableValid = !string.Equals(
+                            track.Status,
+                            AcceptanceManualTrackStatuses.NotApplicable,
+                            StringComparison.Ordinal) ||
+                        string.Equals(track.TrackId, AcceptanceTrackIds.LegacyBootstrap, StringComparison.Ordinal);
                     if (track.Kind != AcceptanceTrackKinds.Manual ||
                         track.ScenarioId is not null ||
                         track.RunId is not null ||
-                        (!notReviewed && !reviewed))
+                        (!notReviewed && (!reviewed || !riskFingerprintValid || !notApplicableValid)))
                         return false;
                 }
                 else

@@ -19,7 +19,7 @@ describe("EventTimeline", () => {
             timestamp_utc: "2026-08-21T00:00:00Z",
             type: "step.started",
             state: " passed ",
-            step_id: "F2-01",
+            step_id: "F3-01",
             message: "完成",
           },
           {
@@ -37,7 +37,7 @@ describe("EventTimeline", () => {
     expect(screen.getByText("状态未知")).toBeInTheDocument();
     expect(screen.getByText("完成")).toBeInTheDocument();
     expect(screen.getByText("BLACKBOX_NOT_ENABLED")).toBeInTheDocument();
-    expect(screen.getByText(/F2-01/)).toBeInTheDocument();
+    expect(screen.getByText(/F3-01/)).toBeInTheDocument();
   });
 
   it.each([

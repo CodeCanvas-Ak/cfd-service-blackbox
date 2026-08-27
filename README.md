@@ -2,19 +2,20 @@
 
 这是独立的 Windows/.NET 8 本机黑盒与证据服务，监听 `127.0.0.1:43120`。它承担 Revit Executor 正式服务器切流验收中的固定 HTTP 自动化，不单独替代客户端安装、真实 Revit UI、WebSocket 协议、多设备、断线恢复或独立业务 Oracle。
 
-当前迁移期批准入口是 `http://XZA000766616.lhwork.net:18000/`，目标版本为 Autodesk Revit 2019、Executor 2.0.3。正式接口与总标准见 [`docs/reference/revit-executor-test-plan.md`](./docs/reference/revit-executor-test-plan.md)，Runner 固定契约见 [`docs/BLACKBOX.md`](./docs/BLACKBOX.md)。
+当前正式审计入口是 `http://XZA000766616.lhwork.net/`，产品短主机入口是 `http://XZA000766616/`，均使用默认 HTTP 80；目标版本为 Autodesk Revit 2019、Executor 2.0.6。正式接口与总标准见 [`docs/reference/revit-executor-test-plan.md`](./docs/reference/revit-executor-test-plan.md)，Runner 固定契约见 [`docs/BLACKBOX.md`](./docs/BLACKBOX.md)。文档中的步骤不自动授权正式联网、安装、Command、AI、代理或协议测试。
 
 项目默认 fail-closed：源码默认目标为空且 `blackbox_enabled=false`；未获得本次授权、未配置精确目标或缺少专用测试设备身份时，只返回 `BLOCKED`，不会访问正式服务器。
 
 ## 当前固定场景
 
-- `service.blackbox.acceptance-suite.v1`：一键主线验收；在同一 `run_id` 下依次执行 F2-01～F2-12、E2-01～E2-02、C2-01～C2-03，共 17 项。它复用 Command 的即时 E2 前置，因此不重复请求 Registry；SSE 仍保持独立授权。
-- `service.blackbox.foundation.v2`：入口、Floating、2.0.3 下载路径、404/405、Agent state/ping/错误负例。
-- `service.blackbox.executor-readonly.v2`：Revit 2019、Executor 2.0.3 和 `software=Revit` 在线 Registry。
-- `service.blackbox.command-readonly.v2`：前置、Command list/schema 和固定 `GetCurrentDocumentInfoCommand` 只读执行；需要独立 Oracle 才能判定业务正确。
-- `service.blackbox.sse-negative.v1`：OPTIONS、空对象、非法 JSON；不发送真实 Prompt。
+- `service.blackbox.acceptance-suite.v2`：一键主线验收；在同一 `run_id` 下依次执行 Foundation、发布契约、Executor/Registry 和固定只读 Command。请求数由后端登记场景派生，不接受客户端场景数组；SSE 仍保持独立授权。
+- `service.blackbox.foundation.v3`：固定 DNS/入口、Floating、目标 live/ready、Agent state/ping 和 JSON 404 等轻量只读契约。
+- `service.blackbox.release-contract.v1`：canonical/兼容 Setup、Update ZIP、GET-only、固定拒绝和 production update API；制品只做流式观察，不保存正文或完整摘要。
+- `service.blackbox.executor-readonly.v3`：Revit 2019、Executor 2.0.6、9 Addin / 66 Command 和 `software=Revit` 在线 Registry。
+- `service.blackbox.command-readonly.v3`：紧邻 Executor/Registry 前置和固定 `GetCurrentDocumentInfoCommand` 只读执行；需要独立 Oracle 才能判定业务正确。
+- `service.blackbox.sse-negative.v2`：OPTIONS、空对象、非法 JSON；不发送真实 Prompt。
 
-旧 `service.blackbox.foundation.v1` 等场景 ID 只保留在历史证据中，不再登记为新运行。历史结果不能外推为新入口 PASS。
+旧 Foundation v1/v2、Executor/Command v2、SSE v1 与主线 suite v1 只保留在历史证据中，不再登记为新运行。历史结果不能外推为 2.0.6/default-80 契约 PASS。
 
 ## 离线构建与测试
 
@@ -53,7 +54,7 @@ Invoke-RestMethod http://127.0.0.1:43120/health/ready
 Invoke-RestMethod http://127.0.0.1:43120/api/v1/contracts
 ```
 
-首页 `http://127.0.0.1:43120/` 默认只读取本机状态、固定场景、调度摘要、验收批次和历史。回归对比区会从同一 `scenario_id` 的已提交终态历史中选择最新结果和一条旧基线，展示最近 8 次趋势、结论/耗时、基线到本轮的证据完整性，以及步骤和断言级新增异常、恢复与结构差异；每个新 run 同时冻结非秘密 provenance，切换基线只改变页面比较，不写入证据。只有用户明确点击已登记场景后，才会向本机 `/api/runs` 提交固定 `scenario_id`；“顺序运行 17 项主线检查”提交的是服务器登记的固定 suite ID，不接受场景数组或目标参数。每张独立场景卡保留“查看最近结果”，不需要为了查看旧结果重新运行。`GET /api/schedules` 只读取调度状态；页面显式保存计划只更新未来配置，不会立即触发目标请求或创建 `run_id`。
+首页 `http://127.0.0.1:43120/` 默认只读取本机状态、固定场景、调度摘要、验收批次和历史。回归对比区会从同一 `scenario_id` 的已提交终态历史中选择最新结果和一条旧基线，展示趋势、结论/耗时、证据完整性和步骤变化。每个新 run 冻结非秘密 contract/provenance；只有用户明确点击已登记场景后，才会向本机 `/api/runs` 提交固定 `scenario_id`。主线项目数和分组来自后端场景目录，不接受客户端场景数组或目标参数。`GET /api/schedules` 只读取调度状态；页面保存计划只更新未来配置，不立即触发目标请求或创建 `run_id`。
 
 “验收批次”模块汇总 4 条自动化轨道和 5 条独立人工轨道。自动化关联要求同场景终态、已校验最终证据、批次授权时间窗和冻结环境一致；读取批次时会重新验证已关联证据。`READY_FOR_OWNER_REVIEW` 只表示材料齐备、等待所有者复核，不是整体 PASS，也不是正式服务器切流授权。
 
@@ -80,7 +81,7 @@ Copy-Item .\blackbox.config.example.json .\blackbox.config.local.json
 
 ## 受控定时计划
 
-定时执行是 Foundation v2 的受控入口，不是通用 Cron 或任意请求编排器。源码只登记 `weekday.foundation.v1`，初始配置是在 `Asia/Shanghai` 时区的周一至周五 `10:00` 触发 `service.blackbox.foundation.v2`，且触发点必须位于服务器约定的 `09:00–18:00` 开放窗口内。
+定时执行是轻量 Foundation v3 的受控入口，不是通用 Cron 或任意请求编排器。源码只登记 `weekday.foundation.v2`，初始配置是在 `Asia/Shanghai` 时区的周一至周五 `10:00` 触发 `service.blackbox.foundation.v3`，且触发点必须位于服务器约定的 `09:00–18:00` 开放窗口内。旧 v1 计划及 ledger 只读保留并标记 `LEGACY_CONTRACT_DISABLED`，授权不会继承到 v2。
 
 调度器默认 `scheduler_enabled=false`。即使服务器在线，也只有在以下条件同时满足时才允许创建新的唯一 `run_id`：
 
@@ -91,7 +92,7 @@ Copy-Item .\blackbox.config.example.json .\blackbox.config.local.json
 
 固定计划串行、自动重试为 0。已有活动 run 时本次 occurrence 直接跳过，不排队；服务停机期间错过的 occurrence 不补跑。任一被调度运行不是 `PASSED`，或其最终证据缺失、校验失败，计划都会暂停等待人工复核。调度触发状态（例如已启动、跳过或暂停）与 `PASSED / FAILED / BLOCKED / INCONCLUSIVE / ERROR` 运行状态分离，跳过不等于运行失败。
 
-调度配置、游标、最后触发摘要和防重复台账保存在 `runtime_root/schedules/`，与每个 run 的证据目录分开且默认不提交。ProofBoard 可显式编辑启停、星期、北京时间和服务端允许的单个固定场景；保存调用 `PUT /api/schedules/weekday-foundation-v1`，不会立即执行、补跑已到时 occurrence 或写运行台账。当前长期调度授权仍只覆盖 Foundation，因此 `allowed_scenario_ids` 只有 `service.blackbox.foundation.v2`；Executor、Command、SSE 和主线 suite 不继承该授权。接口不接受任意 Cron、URL、Header、正文、Command ID、场景数组或授权材料正文，也不提供“立即运行”。
+调度配置、游标、最后触发摘要和防重复台账保存在 `runtime_root/schedules/`，与每个 run 的证据目录分开且默认不提交。ProofBoard 可显式编辑启停、星期、北京时间和服务端允许的单个固定场景；保存调用 `PUT /api/schedules/weekday-foundation-v2`，不会立即执行、补跑已到时 occurrence 或写运行台账。当前长期调度授权仍只覆盖轻量 Foundation，因此 `allowed_scenario_ids` 只有 `service.blackbox.foundation.v3`；Release、Executor、Command、SSE 和主线 suite 不继承该授权。接口不接受任意 Cron、URL、Header、正文、Command ID、场景数组或授权材料正文，也不提供“立即运行”。
 
 定时 Foundation v2 的 `PASSED` 仍只代表该固定场景在该次 `run_id` 下通过，不能汇总为系统 PASS，也不能替代人工、Revit Oracle、协议轨道或直接切流授权。
 

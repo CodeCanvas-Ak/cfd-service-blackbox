@@ -331,6 +331,10 @@ public sealed class BlackboxRunManager : IBlackboxRunManager, IAsyncDisposable
             {
                 RunOrigin = source.Provenance.RunOrigin,
                 ScenarioContractId = source.Provenance.ScenarioContractId,
+                ContractId = source.Provenance.ContractId,
+                RequirementIds = source.Provenance.RequirementIds.ToArray(),
+                ExecutorSourceCommit = source.Provenance.ExecutorSourceCommit,
+                ReleaseCommit = source.Provenance.ReleaseCommit,
                 RunnerVersion = source.Provenance.RunnerVersion,
                 TargetAlias = source.Provenance.TargetAlias,
                 TargetEndpointFingerprint = source.Provenance.TargetEndpointFingerprint,

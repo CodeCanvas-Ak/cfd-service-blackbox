@@ -25,7 +25,7 @@ public static class ApiContractCatalog
 
     public static object Registry() => new
     {
-        schema_version = 1,
+        schema_version = 2,
         api_version = ApiVersionCompatibility.CurrentVersion,
         canonical_prefix = ApiVersionCompatibility.CanonicalPrefix,
         legacy_prefix = ApiVersionCompatibility.LegacyPrefix,
@@ -43,8 +43,9 @@ public static class ApiContractCatalog
         scenarios = BlackboxCaseCatalog.Scenarios.Select(scenario => new
         {
             scenario_id = scenario.Id,
-            contract_id = $"{scenario.Id}.v1",
+            contract_id = scenario.ContractId,
             case_ids = scenario.CaseIds,
+            requirement_ids = scenario.RequirementIds,
             risk = scenario.Risk,
             is_suite = scenario.IsSuite,
             included_scenario_ids = scenario.IncludedScenarioIds

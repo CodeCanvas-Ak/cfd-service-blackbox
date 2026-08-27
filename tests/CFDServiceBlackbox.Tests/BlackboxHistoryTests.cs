@@ -134,7 +134,7 @@ public sealed class BlackboxHistoryTests(ITestOutputHelper output)
     {
         var context = new DefaultHttpContext();
         context.Request.QueryString = new QueryString(
-            "?scenario_id=service.blackbox.foundation.v2&started_from_utc=2026-08-26T00%3A00%3A00Z" +
+            "?scenario_id=service.blackbox.foundation.v3&started_from_utc=2026-08-26T00%3A00%3A00Z" +
             "&started_to_utc=2026-08-27T00%3A00%3A00Z&state=passed,failed&page_size=25");
 
         Assert.True(BlackboxHistoryQueryParser.TryParse(context.Request.Query, out var parsed, out var error), error);

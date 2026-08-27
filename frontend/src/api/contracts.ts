@@ -1,4 +1,5 @@
 export const CURRENT_API_VERSION = "v1" as const;
+export const CURRENT_CONTRACT_SCHEMA_VERSION = 2 as const;
 export const CANONICAL_API_PREFIX = "/api/v1" as const;
 export const LEGACY_API_PREFIX = "/api" as const;
 
@@ -21,6 +22,7 @@ export interface ApiContractEndpoint {
 export interface ScenarioContract {
   scenario_id: string;
   contract_id: string;
+  requirement_ids?: string[];
   case_ids: string[];
   risk?: string | null;
   is_suite: boolean;
@@ -28,7 +30,7 @@ export interface ScenarioContract {
 }
 
 export interface ApiContractRegistry {
-  schema_version: 1;
+  schema_version: typeof CURRENT_CONTRACT_SCHEMA_VERSION;
   api_version: typeof CURRENT_API_VERSION;
   canonical_prefix: typeof CANONICAL_API_PREFIX;
   legacy_prefix: typeof LEGACY_API_PREFIX;
@@ -42,7 +44,7 @@ export function isApiContractRegistry(value: unknown): value is ApiContractRegis
   const registry = asRecord(value);
   if (
     registry === null ||
-    registry.schema_version !== 1 ||
+    registry.schema_version !== CURRENT_CONTRACT_SCHEMA_VERSION ||
     registry.api_version !== CURRENT_API_VERSION ||
     registry.canonical_prefix !== CANONICAL_API_PREFIX ||
     registry.legacy_prefix !== LEGACY_API_PREFIX ||
@@ -90,7 +92,8 @@ function isScenarioContract(value: unknown): boolean {
   return (
     scenario !== null &&
     isNonEmptyString(scenario.scenario_id) &&
-    scenario.contract_id === `${scenario.scenario_id}.v1` &&
+    isNonEmptyString(scenario.contract_id) &&
+    (scenario.requirement_ids === undefined || isStringArray(scenario.requirement_ids)) &&
     isStringArray(scenario.case_ids) &&
     typeof scenario.is_suite === "boolean" &&
     isStringArray(scenario.included_scenario_ids)

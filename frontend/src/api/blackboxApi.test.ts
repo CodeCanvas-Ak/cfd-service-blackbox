@@ -40,7 +40,7 @@ describe("blackboxApi.getRuns", () => {
     await expect(blackboxApi.getRuns({
       cursor: "cursor-value",
       page_size: 25,
-      scenario_id: "service.blackbox.foundation.v2",
+      scenario_id: "service.blackbox.foundation.v3",
       started_from_utc: "2026-08-26T00:00:00Z",
       started_to_utc: "2026-08-27T00:00:00Z",
       states: ["FAILED", "INTERRUPTED"],
@@ -48,7 +48,7 @@ describe("blackboxApi.getRuns", () => {
 
     expect(requestJsonMock).toHaveBeenCalledWith(expect.stringContaining("page_size=25"));
     expect(requestJsonMock).toHaveBeenCalledWith(expect.stringContaining("cursor=cursor-value"));
-    expect(requestJsonMock).toHaveBeenCalledWith(expect.stringContaining("scenario_id=service.blackbox.foundation.v2"));
+    expect(requestJsonMock).toHaveBeenCalledWith(expect.stringContaining("scenario_id=service.blackbox.foundation.v3"));
     expect(requestJsonMock).toHaveBeenCalledWith(expect.stringContaining("started_from_utc=2026-08-26T00%3A00%3A00Z"));
     expect(requestJsonMock).toHaveBeenCalledWith(expect.stringContaining("started_to_utc=2026-08-27T00%3A00%3A00Z"));
     expect(requestJsonMock).toHaveBeenCalledWith(expect.stringContaining("state=FAILED%2CINTERRUPTED"));
@@ -68,20 +68,30 @@ describe("blackboxApi.getSchedules", () => {
   beforeEach(() => requestJsonMock.mockReset());
 
   it("reads the server-owned schedule snapshot", async () => {
-    const payload = { schedules: [{ schedule_id: "weekday-foundation-v1", plan_id: "weekday.foundation.v1", enabled: false }] };
+    const payload = { schedules: [{
+      contract_id: "revit-executor-formal-2.0.6", legacy: false, read_only: false,
+      schedule_id: "weekday-foundation-v2", plan_id: "weekday.foundation.v2",
+      scenario_ids: ["service.blackbox.foundation.v3"], allowed_scenario_ids: ["service.blackbox.foundation.v3"],
+      enabled: false, state: "DISABLED", timezone: "Asia/Shanghai", time_local: "10:00",
+      window_start_local: "09:00", window_end_local: "18:00", weekdays: [1, 2, 3, 4, 5],
+      retry_count: 0, stop_on_non_passed: true, authorization_configured: false,
+    }] };
     requestJsonMock.mockResolvedValueOnce(payload);
 
-    await expect(blackboxApi.getSchedules()).resolves.toBe(payload);
+    await expect(blackboxApi.getSchedules()).resolves.toEqual(payload);
     expect(requestJsonMock).toHaveBeenCalledWith("/api/schedules");
   });
 
   it("updates one fixed schedule without accepting arbitrary request fields", async () => {
     const updated = {
-      schedule_id: "weekday-foundation-v1",
-      plan_id: "weekday.foundation.v1",
-      scenario_ids: ["service.blackbox.foundation.v2"],
-      scenario_id: "service.blackbox.foundation.v2",
-      allowed_scenario_ids: ["service.blackbox.foundation.v2"],
+      contract_id: "revit-executor-formal-2.0.6",
+      legacy: false,
+      read_only: false,
+      schedule_id: "weekday-foundation-v2",
+      plan_id: "weekday.foundation.v2",
+      scenario_ids: ["service.blackbox.foundation.v3"],
+      scenario_id: "service.blackbox.foundation.v3",
+      allowed_scenario_ids: ["service.blackbox.foundation.v3"],
       enabled: true,
       state: "READY",
       timezone: "Asia/Shanghai",
@@ -95,17 +105,17 @@ describe("blackboxApi.getSchedules", () => {
     };
     requestJsonMock.mockResolvedValueOnce({ schedule: updated });
 
-    await expect(blackboxApi.updateSchedule("weekday-foundation-v1", {
+    await expect(blackboxApi.updateSchedule("weekday-foundation-v2", {
       enabled: true,
-      scenario_id: "service.blackbox.foundation.v2",
+      scenario_id: "service.blackbox.foundation.v3",
       weekdays: [1, 3, 5],
       time_local: "10:30",
     })).resolves.toBe(updated);
-    expect(requestJsonMock).toHaveBeenCalledWith("/api/schedules/weekday-foundation-v1", {
+    expect(requestJsonMock).toHaveBeenCalledWith("/api/schedules/weekday-foundation-v2", {
       method: "PUT",
       body: JSON.stringify({
         enabled: true,
-        scenario_id: "service.blackbox.foundation.v2",
+        scenario_id: "service.blackbox.foundation.v3",
         weekdays: [1, 3, 5],
         time_local: "10:30",
       }),
@@ -113,11 +123,11 @@ describe("blackboxApi.getSchedules", () => {
   });
 
   it("rejects an incomplete update response instead of publishing a fake saved state", async () => {
-    requestJsonMock.mockResolvedValueOnce({ schedule: { schedule_id: "weekday-foundation-v1" } });
+    requestJsonMock.mockResolvedValueOnce({ schedule: { schedule_id: "weekday-foundation-v2" } });
 
-    await expect(blackboxApi.updateSchedule("weekday-foundation-v1", {
+    await expect(blackboxApi.updateSchedule("weekday-foundation-v2", {
       enabled: false,
-      scenario_id: "service.blackbox.foundation.v2",
+      scenario_id: "service.blackbox.foundation.v3",
       weekdays: [1],
       time_local: "10:00",
     })).rejects.toThrow("服务返回的定时计划摘要不完整。");
@@ -127,9 +137,16 @@ describe("blackboxApi.getSchedules", () => {
 describe("blackboxApi acceptance batches", () => {
   beforeEach(() => requestJsonMock.mockReset());
 
+  const commonManualStatuses = ["PASSED", "FAILED", "BLOCKED", "INCONCLUSIVE", "NOT_AUTHORIZED", "DEFERRED_BY_DESIGN"];
+
   const batch = {
     batch_id: "ab_0123456789abcdef0123456789abcdef",
-    label: "Executor 2.0.3 验收",
+    schema_version: 2,
+    contract_id: "revit-executor-formal-2.0.6",
+    legacy: false,
+    read_only: false,
+    has_exceptions: false,
+    label: "Executor 2.0.6 验收",
     device_alias: "device-01",
     test_model_alias: "model-copy-01",
     authorization_reference_fingerprint: "0123456789abcdef",
@@ -139,15 +156,24 @@ describe("blackboxApi acceptance batches", () => {
     updated_at_utc: "2026-08-26T00:00:00Z",
     status: "INCOMPLETE",
     tracks: [
-      { track_id: "foundation", kind: "AUTOMATED", scenario_id: "service.blackbox.foundation.v2", status: "NOT_LINKED" },
-      { track_id: "executor", kind: "AUTOMATED", scenario_id: "service.blackbox.executor-readonly.v2", status: "NOT_LINKED" },
-      { track_id: "command", kind: "AUTOMATED", scenario_id: "service.blackbox.command-readonly.v2", status: "NOT_LINKED" },
-      { track_id: "sse", kind: "AUTOMATED", scenario_id: "service.blackbox.sse-negative.v1", status: "NOT_LINKED" },
-      { track_id: "client_revit", kind: "MANUAL", status: "NOT_REVIEWED" },
-      { track_id: "command_oracle", kind: "MANUAL", status: "NOT_REVIEWED" },
-      { track_id: "websocket_recovery", kind: "MANUAL", status: "NOT_REVIEWED" },
-      { track_id: "multi_device", kind: "MANUAL", status: "NOT_REVIEWED" },
-      { track_id: "exit_restart", kind: "MANUAL", status: "NOT_REVIEWED" },
+      { track_id: "foundation", title: "Foundation", description: "固定入口", requirement_ids: ["P0-01"], allowed_statuses: [], kind: "AUTOMATED", scenario_id: "service.blackbox.foundation.v3", status: "NOT_LINKED" },
+      { track_id: "release", title: "发布契约", description: "固定产物", requirement_ids: ["P0-06"], allowed_statuses: [], kind: "AUTOMATED", scenario_id: "service.blackbox.release-contract.v1", status: "NOT_LINKED" },
+      { track_id: "executor", title: "Executor", description: "在线状态", requirement_ids: ["P0-10"], allowed_statuses: [], kind: "AUTOMATED", scenario_id: "service.blackbox.executor-readonly.v3", status: "NOT_LINKED" },
+      { track_id: "command", title: "Command", description: "固定只读命令", requirement_ids: ["P0-12"], allowed_statuses: [], kind: "AUTOMATED", scenario_id: "service.blackbox.command-readonly.v3", status: "NOT_LINKED" },
+      { track_id: "sse", title: "SSE", description: "安全负例", requirement_ids: ["P0-14"], allowed_statuses: [], kind: "AUTOMATED", scenario_id: "service.blackbox.sse-negative.v2", status: "NOT_LINKED" },
+      ...["release_deployment", "clean_install_enrollment", "legacy_bootstrap", "proxy_bypass_restore", "update_e2e", "command_safety_failure", "command_oracle", "websocket_recovery", "multi_device", "exit_restart", "ai_session", "p0_p1_closure"].map((track_id) => ({
+        track_id,
+        title: track_id,
+        description: "人工轨道",
+        requirement_ids: [],
+        allowed_statuses: [
+          ...commonManualStatuses,
+          ...(track_id === "legacy_bootstrap" ? ["NOT_APPLICABLE"] : []),
+          ...(track_id === "update_e2e" ? ["RISK_ACCEPTED"] : []),
+        ],
+        kind: "MANUAL",
+        status: "NOT_REVIEWED",
+      })),
     ],
   };
 

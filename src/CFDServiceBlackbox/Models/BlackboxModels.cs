@@ -29,11 +29,18 @@ public static class BlackboxScenarioIds
     // Historical v1 evidence keeps its original scenario_id in result.json,
     // but v1 is intentionally not registered for new execution.
     public const string HistoricalFoundationV1 = "service.blackbox.foundation.v1";
-    public const string Foundation = "service.blackbox.foundation.v2";
-    public const string ExecutorReadOnly = "service.blackbox.executor-readonly.v2";
-    public const string CommandReadOnly = "service.blackbox.command-readonly.v2";
-    public const string AcceptanceSuite = "service.blackbox.acceptance-suite.v1";
-    public const string SseNegative = "service.blackbox.sse-negative.v1";
+    public const string HistoricalFoundationV2 = "service.blackbox.foundation.v2";
+    public const string HistoricalExecutorReadOnlyV2 = "service.blackbox.executor-readonly.v2";
+    public const string HistoricalCommandReadOnlyV2 = "service.blackbox.command-readonly.v2";
+    public const string HistoricalAcceptanceSuiteV1 = "service.blackbox.acceptance-suite.v1";
+    public const string HistoricalSseNegativeV1 = "service.blackbox.sse-negative.v1";
+    public const string Foundation = "service.blackbox.foundation.v3";
+    public const string ReleaseContract = "service.blackbox.release-contract.v1";
+    public const string ExecutorReadOnly = "service.blackbox.executor-readonly.v3";
+    public const string CommandReadOnly = "service.blackbox.command-readonly.v3";
+    public const string AcceptanceSuite = "service.blackbox.acceptance-suite.v2";
+    public const string SseNegative = "service.blackbox.sse-negative.v2";
+    public const string ContractId = "revit-executor-formal-2.0.6";
     public const string ReadOnlyCommandId = "revit.Copilot.Context.GetCurrentDocumentInfoCommand";
 }
 
@@ -47,6 +54,12 @@ public sealed class BlackboxScenarioDefinition
 {
     [JsonPropertyName("id")]
     public string Id { get; init; } = string.Empty;
+
+    [JsonPropertyName("contract_id")]
+    public string ContractId { get; init; } = BlackboxScenarioIds.ContractId;
+
+    [JsonPropertyName("requirement_ids")]
+    public IReadOnlyList<string> RequirementIds { get; init; } = [];
 
     [JsonPropertyName("title")]
     public string Title { get; init; } = string.Empty;
@@ -169,11 +182,25 @@ public sealed record BlackboxRunStartContext(
 
 public sealed class BlackboxRunProvenance
 {
+    public const string LegacyUnknownValue = "legacy-unknown";
+
     [JsonPropertyName("run_origin")]
     public string RunOrigin { get; set; } = BlackboxRunOrigins.Manual;
 
     [JsonPropertyName("scenario_contract_id")]
     public string ScenarioContractId { get; set; } = string.Empty;
+
+    [JsonPropertyName("contract_id")]
+    public string ContractId { get; set; } = BlackboxScenarioIds.ContractId;
+
+    [JsonPropertyName("requirement_ids")]
+    public IReadOnlyList<string> RequirementIds { get; set; } = [];
+
+    [JsonPropertyName("executor_source_commit")]
+    public string ExecutorSourceCommit { get; set; } = "20b44ad7d7137f224e98cd9cc43728c060208efe";
+
+    [JsonPropertyName("release_commit")]
+    public string ReleaseCommit { get; set; } = "dfa99de9395b866fb80c9384aa7dbde380433830";
 
     [JsonPropertyName("runner_version")]
     public string RunnerVersion { get; set; } = string.Empty;
@@ -209,7 +236,7 @@ public sealed class BlackboxRunProvenance
 public sealed class BlackboxRunResult
 {
     [JsonPropertyName("schema_version")]
-    public int SchemaVersion { get; set; } = 1;
+    public int SchemaVersion { get; set; } = 2;
 
     [JsonPropertyName("run_id")]
     public string RunId { get; set; } = string.Empty;
@@ -275,7 +302,7 @@ public sealed record BlackboxRunEvent(
     string? Code = null,
     string? Message = null,
     [property: JsonPropertyName("final_commit_id")] string? FinalCommitId = null,
-    [property: JsonPropertyName("schema_version")] int SchemaVersion = 1);
+    [property: JsonPropertyName("schema_version")] int SchemaVersion = 2);
 
 public sealed record BlackboxStartRunResult(
     bool Started,

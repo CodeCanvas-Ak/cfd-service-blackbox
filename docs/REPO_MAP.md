@@ -4,7 +4,7 @@
 
 `cfd-service-blackbox` 是独立的 Windows/.NET 8 ASP.NET Core 本机服务，固定监听 `127.0.0.1:43120`。它把正式服务器切流方案中适合固定 HTTP 自动化的部分转成版本化场景，并保存脱敏、不可变的本机证据。
 
-当前批准目标是 `http://XZA000766616.lhwork.net:18000/`，版本基线为 Revit 2019 / Executor 2.0.3。正式接口权威见 [`reference/revit-executor-test-plan.md`](./reference/revit-executor-test-plan.md)。人工安装、真实 Revit UI、WebSocket 认证、多设备和独立业务 Oracle 不由本服务单独完成。
+当前正式审计目标是 `http://XZA000766616.lhwork.net/`（默认 HTTP 80），产品短主机由固定 authority 使用，版本基线为 Revit 2019 / Executor 2.0.6。正式接口权威见 [`reference/revit-executor-test-plan.md`](./reference/revit-executor-test-plan.md)。人工安装、代理、真实 Revit UI、WebSocket 认证、多设备、正常 AI 和独立业务 Oracle 不由本服务单独完成。
 
 同级 `cfd-proof-runner` 是独立 UIA 项目，监听 `43119`；本项目不引用它的源码、解决方案或运行时。
 
@@ -23,7 +23,7 @@ cfd-service-blackbox/
 ├─ frontend/                         React/TypeScript/Vite ProofBoard
 ├─ src/CFDServiceBlackbox/
 │  ├─ Program.cs                     本机 API、DI、静态文件与安全响应头
-│  ├─ Acceptance/                    固定九轨验收批次、重新校验与原子状态
+│  ├─ Acceptance/                    schema v2 固定验收批次、legacy 冻结、重新校验与原子状态
 │  ├─ Configuration/BlackboxOptions.cs
 │  ├─ Execution/
 │  │  ├─ BlackboxCaseCatalog.cs      唯一固定目标请求目录
@@ -79,7 +79,7 @@ cfd-service-blackbox/
 
 ```text
 BackgroundService
-  -> 固定 weekday.foundation.v1（Asia/Shanghai 工作日 10:00）
+  -> 固定 weekday.foundation.v2（Asia/Shanghai 工作日 10:00）
   -> 检查 09:00–18:00 窗口、显式 UTC 授权和 Foundation 门禁
   -> occurrence 台账声明，防止重启后重复触发
   -> 已有 active run 则跳过，不排队
@@ -94,11 +94,12 @@ BackgroundService
 
 | 场景 ID | Case | 作用 |
 | --- | --- | --- |
-| `service.blackbox.acceptance-suite.v1` | F2-01～F2-12、E2-01～E2-02、C2-01～C2-03 | 单 `run_id` 严格串行执行 17 项主线验收；SSE 独立 |
-| `service.blackbox.foundation.v2` | F2-01～F2-12 | 正式入口、Floating、2.0.3 下载、404/405、Agent state/ping/错误负例 |
-| `service.blackbox.executor-readonly.v2` | E2-01～E2-02 | Revit 2019 / Executor 2.0.3 状态和 `software=Revit` Registry |
-| `service.blackbox.command-readonly.v2` | E2-01/E2-02、C2-01～C2-03 | 前置、Command list/schema、固定只读执行 |
-| `service.blackbox.sse-negative.v1` | S1-01～S1-03 | OPTIONS、空对象、非法 JSON；不发送 Prompt |
+| `service.blackbox.acceptance-suite.v2` | Foundation v3、Release v1、Executor v3、Command v3 | 单 `run_id` 严格串行；SSE 独立 |
+| `service.blackbox.foundation.v3` | P0-01～P0-05 固定映射 | DNS/入口、Floating、目标 health、Agent 和 JSON 404 |
+| `service.blackbox.release-contract.v1` | P0-06～P0-09 固定映射 | canonical/兼容制品、GET-only、固定拒绝和 production update |
+| `service.blackbox.executor-readonly.v3` | P0-10～P0-11 | Revit 2019 / Executor 2.0.6、9 Addin / 66 Command Registry |
+| `service.blackbox.command-readonly.v3` | E3 前置、P0-12 | 固定只读执行与新响应 shape |
+| `service.blackbox.sse-negative.v2` | P0-14～P0-15 | OPTIONS、空对象、非法 JSON；不发送 Prompt |
 
 旧 v1 场景 ID 只存在于历史证据，不再由目录登记为新运行。完整请求和断言见 [`BLACKBOX.md`](./BLACKBOX.md)。
 
@@ -129,12 +130,13 @@ BackgroundService
 - `allow_command_tests`；
 - `allow_sse_negative_tests`；
 - `expected_revit_version`：默认 `2019`；
-- `expected_executor_version`：默认 `2.0.3`；
+- `expected_executor_version`：默认 `2.0.6`；
+- `expected_setup_*`、`expected_update_*`：未跟踪 release metadata，完整摘要不进入公开状态或证据；
 - `request_timeout_seconds`、`agent_state_timeout_seconds`；
 - `max_response_bytes`；
 - `runtime_root`：只能位于仓库内容根内。
 - `scheduler_enabled`：默认 false；服务器在线不会自动启用；
-- `schedule_plan_id`：只接受代码登记的 `weekday.foundation.v1`；
+- `schedule_plan_id`：只接受代码登记的 `weekday.foundation.v2`；
 - `schedule_time_local`、`schedule_window_start_local`、`schedule_window_end_local`：默认 `10:00`、`09:00`、`18:00`，时区固定 `Asia/Shanghai`；
 - `schedule_weekdays`：默认 `[1,2,3,4,5]`；
 - `schedule_authorization_reference`、`schedule_authorized_from_utc`、`schedule_authorized_until_utc`：三者都需要有效配置后才可调度执行。
@@ -148,12 +150,12 @@ BackgroundService
 | `GET /api/status` | 当前本机服务、门禁、版本和 active run 摘要；不访问目标 |
 | `GET /api/scenarios` | 动态读取当前目录和阻断原因 |
 | `GET /api/schedules` | 只读固定计划、授权有效期、下次 occurrence、最后 trigger 和暂停原因；不访问目标 |
-| `PUT /api/schedules/weekday-foundation-v1` | 只保存启停、一个允许场景、星期和北京时间；不立即执行或补跑 |
+| `PUT /api/schedules/weekday-foundation-v2` | 只保存启停、一个允许场景、星期和北京时间；不立即执行或补跑 |
 | `POST /api/runs` | 仅登记 `scenario_id`；单活动运行 |
 | `GET /api/runs` | 读取已提交历史并隔离坏证据 |
 | `GET /api/runs/{run_id}` | 读取单次脱敏证据 |
 | `POST /api/runs/{run_id}/cancel` | 请求取消当前 run |
-| `POST / GET /api/acceptance-batches` | 创建或列出固定九轨验收批次 |
+| `POST / GET /api/acceptance-batches` | 创建或列出 schema v2 固定 17 轨验收批次；legacy v1 只读 |
 | `GET /api/acceptance-batches/{batch_id}` | 读取批次并重新校验自动化证据 |
 | `PUT /api/acceptance-batches/{batch_id}/tracks/{track_id}` | 关联受控 run 或保存人工复核 |
 

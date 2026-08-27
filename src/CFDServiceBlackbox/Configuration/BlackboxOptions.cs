@@ -6,7 +6,7 @@ namespace CFDServiceBlackbox.Configuration;
 public sealed class BlackboxOptions
 {
     public const string DefaultServerUrl = "http://127.0.0.1:43120";
-    public const string ApprovedTargetUrl = "http://XZA000766616.lhwork.net:18000";
+    public const string ApprovedTargetUrl = "http://XZA000766616.lhwork.net";
     public const string DefaultRuntimeRoot = "runtime/blackbox-runs";
     public const int MaxTestDeviceIdLength = 128;
 
@@ -20,13 +20,17 @@ public sealed class BlackboxOptions
     public bool AllowCommandTests { get; set; }
     public bool AllowSseNegativeTests { get; set; }
     public string ExpectedRevitVersion { get; set; } = "2019";
-    public string ExpectedExecutorVersion { get; set; } = "2.0.3";
+    public string ExpectedExecutorVersion { get; set; } = "2.0.6";
+    public long? ExpectedSetupSizeBytes { get; set; }
+    public string? ExpectedSetupSha256 { get; set; }
+    public long? ExpectedUpdateSizeBytes { get; set; }
+    public string? ExpectedUpdateSha256 { get; set; }
     public int RequestTimeoutSeconds { get; set; } = 5;
     public int AgentStateTimeoutSeconds { get; set; } = 3;
     public int MaxResponseBytes { get; set; } = 2 * 1024 * 1024;
     public string RuntimeRoot { get; set; } = DefaultRuntimeRoot;
     public bool SchedulerEnabled { get; set; }
-    public string SchedulePlanId { get; set; } = "weekday.foundation.v1";
+    public string SchedulePlanId { get; set; } = "weekday.foundation.v2";
     public string ScheduleTimeLocal { get; set; } = "10:00";
     public string ScheduleWindowStartLocal { get; set; } = "09:00";
     public string ScheduleWindowEndLocal { get; set; } = "18:00";
@@ -57,6 +61,12 @@ public sealed class BlackboxOptions
     public bool HasSseNegativeAccess =>
         HasFoundationAccess &&
         AllowSseNegativeTests;
+
+    public bool HasReleaseMetadata =>
+        ExpectedSetupSizeBytes > 0 && IsSha256(ExpectedSetupSha256) &&
+        ExpectedUpdateSizeBytes > 0 && IsSha256(ExpectedUpdateSha256);
+
+    public string? ReleaseBlockedReason => HasReleaseMetadata ? null : "RELEASE_METADATA_NOT_CONFIGURED";
 
     public string? FoundationBlockedReason
     {
@@ -109,14 +119,18 @@ public sealed class BlackboxOptions
             ? "2019"
             : ExpectedRevitVersion.Trim();
         ExpectedExecutorVersion = string.IsNullOrWhiteSpace(ExpectedExecutorVersion)
-            ? "2.0.3"
+            ? "2.0.6"
             : ExpectedExecutorVersion.Trim();
+        ExpectedSetupSha256 = NormalizeSha256(ExpectedSetupSha256);
+        ExpectedUpdateSha256 = NormalizeSha256(ExpectedUpdateSha256);
+        if (ExpectedSetupSizeBytes <= 0) ExpectedSetupSizeBytes = null;
+        if (ExpectedUpdateSizeBytes <= 0) ExpectedUpdateSizeBytes = null;
         TestDeviceId = string.IsNullOrWhiteSpace(TestDeviceId)
             ? null
             : TestDeviceId.Trim();
         TargetServiceBaseUrl = TargetServiceBaseUrl?.Trim() ?? string.Empty;
         SchedulePlanId = string.IsNullOrWhiteSpace(SchedulePlanId)
-            ? "weekday.foundation.v1"
+            ? "weekday.foundation.v2"
             : SchedulePlanId.Trim();
         var scheduleTimeValid = TryNormalizeLocalTime(ScheduleTimeLocal, out var scheduleTime);
         var windowStartValid = TryNormalizeLocalTime(ScheduleWindowStartLocal, out var windowStart);
@@ -213,14 +227,14 @@ public sealed class BlackboxOptions
         if (!Uri.TryCreate(value, UriKind.Absolute, out var uri)) return false;
         if (!string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) ||
             !string.Equals(uri.Host, "XZA000766616.lhwork.net", StringComparison.OrdinalIgnoreCase) ||
-            uri.Port != 18000 ||
+            uri.Port != 80 ||
             uri.AbsolutePath is not "/" and not "" ||
             !string.IsNullOrEmpty(uri.UserInfo) ||
             !string.IsNullOrEmpty(uri.Query) ||
             !string.IsNullOrEmpty(uri.Fragment))
             return false;
 
-        target = new Uri("http://XZA000766616.lhwork.net:18000/", UriKind.Absolute);
+        target = new Uri("http://XZA000766616.lhwork.net/", UriKind.Absolute);
         return true;
     }
 
@@ -275,6 +289,10 @@ public sealed class BlackboxOptions
                 case "allow_sse_negative_tests": options.AllowSseNegativeTests = ReadBool(property.Value, options.AllowSseNegativeTests); break;
                 case "expected_revit_version": options.ExpectedRevitVersion = property.Value.ToString(); break;
                 case "expected_executor_version": options.ExpectedExecutorVersion = property.Value.ToString(); break;
+                case "expected_setup_size_bytes": options.ExpectedSetupSizeBytes = ReadLong(property.Value, options.ExpectedSetupSizeBytes); break;
+                case "expected_setup_sha256": options.ExpectedSetupSha256 = property.Value.ValueKind == JsonValueKind.Null ? null : property.Value.ToString(); break;
+                case "expected_update_size_bytes": options.ExpectedUpdateSizeBytes = ReadLong(property.Value, options.ExpectedUpdateSizeBytes); break;
+                case "expected_update_sha256": options.ExpectedUpdateSha256 = property.Value.ValueKind == JsonValueKind.Null ? null : property.Value.ToString(); break;
                 case "request_timeout_seconds": options.RequestTimeoutSeconds = ReadInt(property.Value, options.RequestTimeoutSeconds); break;
                 case "agent_state_timeout_seconds": options.AgentStateTimeoutSeconds = ReadInt(property.Value, options.AgentStateTimeoutSeconds); break;
                 case "max_response_bytes": options.MaxResponseBytes = ReadInt(property.Value, options.MaxResponseBytes); break;
@@ -303,6 +321,18 @@ public sealed class BlackboxOptions
 
     private static int ReadInt(JsonElement value, int fallback) =>
         value.TryGetInt32(out var parsed) ? parsed : fallback;
+
+    private static long? ReadLong(JsonElement value, long? fallback) =>
+        value.TryGetInt64(out var parsed) ? parsed : fallback;
+
+    private static bool IsSha256(string? value) =>
+        value is { Length: 64 } && value.All(Uri.IsHexDigit);
+
+    private static string? NormalizeSha256(string? value)
+    {
+        var normalized = value?.Trim().ToLowerInvariant();
+        return IsSha256(normalized) ? normalized : null;
+    }
 
     private static List<int> ReadWeekdays(JsonElement value, List<int> fallback)
     {

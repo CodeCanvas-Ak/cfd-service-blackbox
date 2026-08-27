@@ -19,7 +19,12 @@ import type {
 export const blackboxApi = {
   getStatus: () => requestJson<BlackboxStatus>("/api/status"),
   getScenarios: () => requestJson<BlackboxScenario[]>("/api/scenarios"),
-  getSchedules: () => requestJson<BlackboxSchedulesResult>("/api/schedules"),
+  getSchedules: async (): Promise<BlackboxSchedulesResult> => {
+    const payload = await requestJson<unknown>("/api/schedules");
+    if (!isRecord(payload) || !Array.isArray(payload.schedules) || !payload.schedules.every(isBlackboxSchedule))
+      throw new Error("服务返回的定时计划列表不完整。");
+    return { schedules: payload.schedules };
+  },
   getAcceptanceBatches: async (): Promise<AcceptanceBatchesResult> => {
     const payload = await requestJson<unknown>("/api/acceptance-batches");
     if (!isRecord(payload) || !Array.isArray(payload.batches) || !payload.batches.every(isAcceptanceBatch))
@@ -91,6 +96,9 @@ function isBlackboxRun(value: unknown): value is BlackboxRun {
 
 function isBlackboxSchedule(value: unknown): value is BlackboxSchedule {
   return isRecord(value)
+    && typeof value.contract_id === "string"
+    && typeof value.legacy === "boolean"
+    && typeof value.read_only === "boolean"
     && typeof value.schedule_id === "string"
     && typeof value.plan_id === "string"
     && Array.isArray(value.scenario_ids)
@@ -111,10 +119,14 @@ function isBlackboxSchedule(value: unknown): value is BlackboxSchedule {
 }
 
 function isAcceptanceBatch(value: unknown): value is AcceptanceBatch {
-  const expectedTrackIds = ["foundation", "executor", "command", "sse", "client_revit", "command_oracle", "websocket_recovery", "multi_device", "exit_restart"];
   if (!isRecord(value) || !Array.isArray(value.tracks)) return false;
   const tracks: unknown[] = value.tracks;
-  return typeof value.batch_id === "string"
+  return typeof value.schema_version === "number"
+    && typeof value.contract_id === "string"
+    && typeof value.legacy === "boolean"
+    && typeof value.read_only === "boolean"
+    && typeof value.has_exceptions === "boolean"
+    && typeof value.batch_id === "string"
     && typeof value.label === "string"
     && typeof value.device_alias === "string"
     && typeof value.test_model_alias === "string"
@@ -124,15 +136,30 @@ function isAcceptanceBatch(value: unknown): value is AcceptanceBatch {
     && typeof value.created_at_utc === "string"
     && typeof value.updated_at_utc === "string"
     && ["INCOMPLETE", "BLOCKED", "READY_FOR_OWNER_REVIEW"].includes(String(value.status))
-    && tracks.length === expectedTrackIds.length
+    && tracks.length > 0
     && tracks.every(isAcceptanceTrack)
-    && expectedTrackIds.every((id) => tracks.some((track) => isRecord(track) && track.track_id === id));
+    && new Set(tracks.map((track) => isRecord(track) ? track.track_id : null)).size === tracks.length;
 }
 
 function isAcceptanceTrack(value: unknown) {
-  return isRecord(value)
+  if (!isRecord(value) || !Array.isArray(value.allowed_statuses)) return false;
+  const knownManualStatuses = new Set(["PASSED", "FAILED", "BLOCKED", "INCONCLUSIVE", "NOT_AUTHORIZED", "NOT_APPLICABLE", "DEFERRED_BY_DESIGN", "RISK_ACCEPTED"]);
+  const allowedStatuses = value.allowed_statuses;
+  const statusesAreValid = allowedStatuses.every((item) => typeof item === "string" && knownManualStatuses.has(item))
+    && new Set(allowedStatuses).size === allowedStatuses.length;
+  const statusScopeIsValid = !allowedStatuses.includes("NOT_APPLICABLE") || value.track_id === "legacy_bootstrap";
+  const riskScopeIsValid = !allowedStatuses.includes("RISK_ACCEPTED") || value.track_id === "update_e2e";
+  return statusesAreValid
+    && statusScopeIsValid
+    && riskScopeIsValid
     && typeof value.track_id === "string"
     && (value.kind === "AUTOMATED" || value.kind === "MANUAL")
+    && typeof value.title === "string"
+    && typeof value.description === "string"
+    && Array.isArray(value.requirement_ids)
+    && value.requirement_ids.every((item) => typeof item === "string")
     && typeof value.status === "string"
-    && (value.kind !== "AUTOMATED" || typeof value.scenario_id === "string");
+    && (value.kind !== "AUTOMATED" || typeof value.scenario_id === "string")
+    && (value.kind !== "AUTOMATED" || allowedStatuses.length === 0)
+    && (value.kind !== "MANUAL" || allowedStatuses.length > 0);
 }

@@ -60,6 +60,20 @@ public sealed class BlackboxScenarioExecutor
             return new BlackboxExecutionOutcome(BlackboxRunState.BLOCKED, code, message, code);
         }
 
+        if ((string.Equals(run.ScenarioId, BlackboxScenarioIds.ReleaseContract, StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(run.ScenarioId, BlackboxScenarioIds.AcceptanceSuite, StringComparison.OrdinalIgnoreCase)) &&
+            !_options.HasReleaseMetadata)
+        {
+            const string code = "RELEASE_METADATA_NOT_CONFIGURED";
+            const string message = "未配置批准的 Setup/Update 大小与 SHA-256；本轮未访问目标服务。";
+            foreach (var item in cases)
+            {
+                await AddStepAsync(run, item, new BlackboxValidationResult(BlackboxRunState.BLOCKED, code, message, []),
+                    response: null, durationMs: 0, cancellationToken).ConfigureAwait(false);
+            }
+            return new BlackboxExecutionOutcome(BlackboxRunState.BLOCKED, code, message, code);
+        }
+
         var disabledCase = cases.FirstOrDefault(item => item.IsAllowed is not null && !item.IsAllowed(_options));
         if (disabledCase is not null)
         {
@@ -79,6 +93,7 @@ public sealed class BlackboxScenarioExecutor
         }
 
         var outcomes = new List<BlackboxValidationResult>();
+        IReadOnlyDictionary<string, string>? commandOutputFields = null;
         foreach (var item in cases)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -116,7 +131,16 @@ public sealed class BlackboxScenarioExecutor
                 item.CaseId,
                 response,
                 _options.ExpectedRevitVersion,
-                _options.ExpectedExecutorVersion);
+                _options.ExpectedExecutorVersion,
+                _options.ExpectedSetupSizeBytes,
+                _options.ExpectedSetupSha256,
+                _options.ExpectedUpdateSizeBytes,
+                _options.ExpectedUpdateSha256,
+                commandOutputFields);
+            if (validation.State == BlackboxRunState.PASSED &&
+                string.Equals(item.CaseId, "E3-P011-REGISTRY", StringComparison.Ordinal) &&
+                BlackboxResponseValidator.TryGetReadOnlyCommandOutputFields(response, out var registeredOutputFields))
+                commandOutputFields = registeredOutputFields;
             outcomes.Add(validation);
             await AddStepAsync(run, item, validation, response, stopwatch.ElapsedMilliseconds, cancellationToken).ConfigureAwait(false);
         }
@@ -130,6 +154,7 @@ public sealed class BlackboxScenarioExecutor
         {
             var id when id == BlackboxScenarioIds.AcceptanceSuite => BlackboxCaseCatalog.AcceptanceSuiteCases,
             var id when id == BlackboxScenarioIds.Foundation => BlackboxCaseCatalog.FoundationCases,
+            var id when id == BlackboxScenarioIds.ReleaseContract => BlackboxCaseCatalog.ReleaseContractCases,
             var id when id == BlackboxScenarioIds.ExecutorReadOnly => BlackboxCaseCatalog.ExecutorReadOnlyCases,
             var id when id == BlackboxScenarioIds.CommandReadOnly => BlackboxCaseCatalog.CommandReadOnlyCases,
             var id when id == BlackboxScenarioIds.SseNegative => BlackboxCaseCatalog.SseNegativeCases,
@@ -235,6 +260,8 @@ public sealed class BlackboxScenarioExecutor
             ? "ACCEPTANCE_SUITE"
             : string.Equals(scenarioId, BlackboxScenarioIds.ExecutorReadOnly, StringComparison.OrdinalIgnoreCase)
                 ? "EXECUTOR"
+            : string.Equals(scenarioId, BlackboxScenarioIds.ReleaseContract, StringComparison.OrdinalIgnoreCase)
+                ? "RELEASE"
             : string.Equals(scenarioId, BlackboxScenarioIds.CommandReadOnly, StringComparison.OrdinalIgnoreCase)
                 ? "COMMAND"
                 : string.Equals(scenarioId, BlackboxScenarioIds.SseNegative, StringComparison.OrdinalIgnoreCase)
@@ -243,6 +270,7 @@ public sealed class BlackboxScenarioExecutor
         var label = isSuite ? "主线 suite" : codePrefix switch
         {
             "EXECUTOR" => "Executor",
+            "RELEASE" => "Release",
             "COMMAND" => "Command",
             "SSE" => "SSE",
             _ => "Foundation"
@@ -256,13 +284,15 @@ public sealed class BlackboxScenarioExecutor
         if (outcomes.Any(item => item.State == BlackboxRunState.BLOCKED))
             return (BlackboxRunState.BLOCKED, $"{codePrefix}_BLOCKED", $"至少一个 {label} 用例被安全门阻断。");
         return string.Equals(scenarioId, BlackboxScenarioIds.AcceptanceSuite, StringComparison.OrdinalIgnoreCase)
-            ? (BlackboxRunState.PASSED, "ACCEPTANCE_SUITE_ALL_PASSED", "F2、E2 与 C2 共 17 项主线自动化检查全部满足各自局部契约；本结论不替代完整切流验收。")
+            ? (BlackboxRunState.PASSED, "ACCEPTANCE_SUITE_ALL_PASSED", "Foundation、Release、Executor 与固定 Command 主线检查全部满足局部契约；本结论不替代完整切流验收。")
             : string.Equals(scenarioId, BlackboxScenarioIds.ExecutorReadOnly, StringComparison.OrdinalIgnoreCase)
-                ? (BlackboxRunState.PASSED, "EXECUTOR_V2_ALL_PASSED", "E2-01～E2-02 全部满足正式 Executor 与 Registry 只读契约。")
+                ? (BlackboxRunState.PASSED, "EXECUTOR_V3_ALL_PASSED", "P0-10～P0-11 全部满足正式 Executor 与 Registry 只读契约。")
+            : string.Equals(scenarioId, BlackboxScenarioIds.ReleaseContract, StringComparison.OrdinalIgnoreCase)
+                ? (BlackboxRunState.PASSED, "RELEASE_V1_ALL_PASSED", "P0-06～P0-09 全部满足 2.0.6 发布契约。")
             : string.Equals(scenarioId, BlackboxScenarioIds.CommandReadOnly, StringComparison.OrdinalIgnoreCase)
-                ? (BlackboxRunState.PASSED, "COMMAND_V2_ALL_PASSED", "Executor 前置、固定 Command 列表、schema 和只读执行均满足契约。")
+                ? (BlackboxRunState.PASSED, "COMMAND_V3_ALL_PASSED", "Executor/Registry 前置和固定只读执行均满足契约。")
                 : string.Equals(scenarioId, BlackboxScenarioIds.SseNegative, StringComparison.OrdinalIgnoreCase)
                     ? (BlackboxRunState.PASSED, "SSE_NEGATIVE_ALL_PASSED", "SSE OPTIONS、空请求和非法 JSON 均安全终止。")
-                    : (BlackboxRunState.PASSED, "FOUNDATION_V2_ALL_PASSED", "F2-01～F2-12 全部满足正式服务器 Foundation v2 契约。");
+                    : (BlackboxRunState.PASSED, "FOUNDATION_V3_ALL_PASSED", "P0-01～P0-05 全部满足正式服务器 Foundation v3 契约。");
     }
 }

@@ -14,6 +14,10 @@ public sealed class AcceptanceBatchTests
             var created = await service.CreateAsync(ValidCreateRequest());
 
             Assert.True(created.Succeeded);
+            Assert.Equal(AcceptanceContract.CurrentSchemaVersion, created.Batch?.SchemaVersion);
+            Assert.Equal(AcceptanceContract.CurrentId, created.Batch?.ContractId);
+            Assert.False(created.Batch?.Legacy);
+            Assert.False(created.Batch?.ReadOnly);
             Assert.Equal(AcceptanceBatchStatuses.Incomplete, created.Batch?.Status);
             Assert.Equal(AcceptanceTrackIds.All, created.Batch?.Tracks.Select(track => track.TrackId));
             Assert.DoesNotContain(created.Batch!.Tracks, track =>
@@ -24,7 +28,24 @@ public sealed class AcceptanceBatchTests
             Assert.Empty(Directory.EnumerateFiles(Path.GetDirectoryName(statePath)!, "*.tmp.*"));
             var state = await File.ReadAllTextAsync(statePath);
             using var stateDocument = JsonDocument.Parse(state);
-            Assert.Equal(1, stateDocument.RootElement.GetProperty("schema_version").GetInt32());
+            Assert.Equal(PersistenceSchema.CurrentVersion, stateDocument.RootElement.GetProperty("schema_version").GetInt32());
+            Assert.All(created.Batch.Tracks, track =>
+            {
+                Assert.False(string.IsNullOrWhiteSpace(track.Title));
+                Assert.False(string.IsNullOrWhiteSpace(track.Description));
+            });
+            Assert.All(
+                created.Batch.Tracks.Where(track => track.Kind == AcceptanceTrackKinds.Automated),
+                track => Assert.Empty(track.AllowedStatuses));
+            Assert.Equal(
+                CommonManualStatuses,
+                created.Batch.Tracks.Single(track => track.TrackId == AcceptanceTrackIds.CommandOracle).AllowedStatuses);
+            Assert.Equal(
+                [.. CommonManualStatuses, AcceptanceManualTrackStatuses.NotApplicable],
+                created.Batch.Tracks.Single(track => track.TrackId == AcceptanceTrackIds.LegacyBootstrap).AllowedStatuses);
+            Assert.Equal(
+                [.. CommonManualStatuses, AcceptanceManualTrackStatuses.RiskAccepted],
+                created.Batch.Tracks.Single(track => track.TrackId == AcceptanceTrackIds.UpdateE2E).AllowedStatuses);
             Assert.DoesNotContain("AUTH-secret-value", state, StringComparison.Ordinal);
             Assert.Contains("authorization_reference_fingerprint", state, StringComparison.Ordinal);
             Assert.Matches("[a-f0-9]{16}", created.Batch.AuthorizationReferenceFingerprint);
@@ -53,7 +74,7 @@ public sealed class AcceptanceBatchTests
             var second = await restarted.CreateAsync(ValidCreateRequest() with { Label = "正式切流验收 02" });
             Assert.True(second.Succeeded);
             using var rewritten = JsonDocument.Parse(await File.ReadAllTextAsync(statePath));
-            Assert.Equal(1, rewritten.RootElement.GetProperty("schema_version").GetInt32());
+            Assert.Equal(PersistenceSchema.CurrentVersion, rewritten.RootElement.GetProperty("schema_version").GetInt32());
         });
     }
 
@@ -63,13 +84,13 @@ public sealed class AcceptanceBatchTests
         await WithServiceAsync(async (_, store, runs, clock) =>
         {
             var statePath = Path.Combine(store.RootDirectory, "acceptance-batches", "state.json");
-            const string futureState = "{\"schema_version\":2,\"batches\":[]}";
+            const string futureState = "{\"schema_version\":3,\"batches\":[]}";
             await File.WriteAllTextAsync(statePath, futureState);
             var restarted = new AcceptanceBatchService(store, runs, clock);
 
             var error = await Assert.ThrowsAsync<InvalidDataException>(() => restarted.InitializeAsync());
 
-            Assert.Contains("schema_version 2", error.Message, StringComparison.Ordinal);
+            Assert.Contains("schema_version 3", error.Message, StringComparison.Ordinal);
             Assert.Equal(futureState, await File.ReadAllTextAsync(statePath));
         });
     }
@@ -128,7 +149,7 @@ public sealed class AcceptanceBatchTests
             var request = ValidCreateRequest() with
             {
                 RevitVersion = "2019",
-                ExecutorVersion = "2.0.3",
+                ExecutorVersion = "2.0.6",
                 AuthorizationState = AcceptanceAuthorizationStates.Authorized,
                 LastOnlineAtUtc = Utc("2026-08-26T15:45:00Z")
             };
@@ -137,15 +158,23 @@ public sealed class AcceptanceBatchTests
 
             Assert.True(created.Succeeded);
             Assert.Equal("device-01", created.Batch!.EnvironmentProfile?.DeviceAlias);
-            Assert.Equal("2.0.3", created.Batch.EnvironmentProfile?.ExecutorVersion);
+            Assert.Equal("2.0.6", created.Batch.EnvironmentProfile?.ExecutorVersion);
             Assert.Equal(AcceptanceAuthorizationStates.Authorized, created.Batch.EnvironmentProfile?.AuthorizationState);
             var state = await File.ReadAllTextAsync(Path.Combine(store.RootDirectory, "acceptance-batches", "state.json"));
             Assert.DoesNotContain("AUTH-secret-value", state, StringComparison.Ordinal);
             Assert.DoesNotContain("device_id", state, StringComparison.OrdinalIgnoreCase);
 
-            var partial = await service.CreateAsync(ValidCreateRequest() with { RevitVersion = "2019" });
+            var partial = await service.CreateAsync(ValidCreateRequest() with { ExecutorVersion = null });
             Assert.False(partial.Succeeded);
             Assert.Equal("ACCEPTANCE_BATCH_INPUT_INVALID", partial.ErrorCode);
+
+            var legacyVersion = await service.CreateAsync(ValidCreateRequest() with { ExecutorVersion = "2.0.3" });
+            Assert.False(legacyVersion.Succeeded);
+            Assert.Equal("ACCEPTANCE_BATCH_INPUT_INVALID", legacyVersion.ErrorCode);
+
+            var unsupportedRevit = await service.CreateAsync(ValidCreateRequest() with { RevitVersion = "2020" });
+            Assert.False(unsupportedRevit.Succeeded);
+            Assert.Equal("ACCEPTANCE_BATCH_INPUT_INVALID", unsupportedRevit.ErrorCode);
         });
     }
 
@@ -298,7 +327,7 @@ public sealed class AcceptanceBatchTests
                 ValidManualUpdate(AcceptanceManualTrackStatuses.Inconclusive));
             var rawPath = await service.UpdateTrackAsync(
                 batch.BatchId,
-                AcceptanceTrackIds.ClientRevit,
+                AcceptanceTrackIds.CleanInstallEnrollment,
                 ValidManualUpdate(AcceptanceManualTrackStatuses.Passed) with
                 {
                     EvidenceReference = "C:\\secret\\oracle.log"
@@ -329,14 +358,14 @@ public sealed class AcceptanceBatchTests
                 });
             var invalidCategory = await service.UpdateTrackAsync(
                 batch.BatchId,
-                AcceptanceTrackIds.ClientRevit,
+                AcceptanceTrackIds.CleanInstallEnrollment,
                 ValidManualUpdate(AcceptanceManualTrackStatuses.Inconclusive) with
                 {
                     AttributionCategory = "ARBITRARY_PLUGIN"
                 });
             var rawReference = await service.UpdateTrackAsync(
                 batch.BatchId,
-                AcceptanceTrackIds.ClientRevit,
+                AcceptanceTrackIds.CleanInstallEnrollment,
                 ValidManualUpdate(AcceptanceManualTrackStatuses.Inconclusive) with
                 {
                     AttributionCategory = AcceptanceAttributionCategories.Evidence,
@@ -401,6 +430,140 @@ public sealed class AcceptanceBatchTests
         });
     }
 
+    [Theory]
+    [InlineData(AcceptanceManualTrackStatuses.NotAuthorized)]
+    [InlineData(AcceptanceManualTrackStatuses.DeferredByDesign)]
+    [InlineData(AcceptanceManualTrackStatuses.Inconclusive)]
+    public async Task Non_terminal_manual_review_statuses_keep_batch_incomplete(string status)
+    {
+        await WithServiceAsync(async (service, _, _, _) =>
+        {
+            var batch = (await service.CreateAsync(ValidCreateRequest())).Batch!;
+            var updated = await service.UpdateTrackAsync(
+                batch.BatchId,
+                AcceptanceTrackIds.CommandOracle,
+                ValidManualUpdate(status));
+
+            Assert.True(updated.Succeeded);
+            Assert.Equal(AcceptanceBatchStatuses.Incomplete, updated.Batch?.Status);
+        });
+    }
+
+    [Fact]
+    public async Task Not_applicable_and_risk_accepted_are_track_scoped_and_risk_reference_is_fingerprinted()
+    {
+        await WithServiceAsync(async (service, store, runs, _) =>
+        {
+            var batch = (await service.CreateAsync(ValidCreateRequest())).Batch!;
+            var invalidNotApplicable = await service.UpdateTrackAsync(
+                batch.BatchId,
+                AcceptanceTrackIds.CommandOracle,
+                ValidManualUpdate(AcceptanceManualTrackStatuses.NotApplicable));
+            var invalidRisk = await service.UpdateTrackAsync(
+                batch.BatchId,
+                AcceptanceTrackIds.CommandOracle,
+                ValidManualUpdate(AcceptanceManualTrackStatuses.RiskAccepted) with
+                {
+                    RiskAuthorizationReference = "direct-risk-approval-secret"
+                });
+            var missingRiskReference = await service.UpdateTrackAsync(
+                batch.BatchId,
+                AcceptanceTrackIds.UpdateE2E,
+                ValidManualUpdate(AcceptanceManualTrackStatuses.RiskAccepted));
+
+            Assert.Equal("ACCEPTANCE_MANUAL_STATUS_NOT_ALLOWED", invalidNotApplicable.ErrorCode);
+            Assert.Equal("ACCEPTANCE_MANUAL_STATUS_NOT_ALLOWED", invalidRisk.ErrorCode);
+            Assert.Equal("ACCEPTANCE_MANUAL_STATUS_NOT_ALLOWED", missingRiskReference.ErrorCode);
+
+            foreach (var (trackId, scenarioId) in AcceptanceTrackIds.AutomatedScenarioIds)
+            {
+                var runId = trackId + "-exception-run";
+                runs.Add(VerifiedRun(runId, scenarioId, BlackboxRunState.PASSED));
+                Assert.True((await service.UpdateTrackAsync(
+                    batch.BatchId,
+                    trackId,
+                    new AcceptanceTrackUpdateRequest { RunId = runId })).Succeeded);
+            }
+
+            foreach (var trackId in AcceptanceTrackIds.Manual)
+            {
+                var update = trackId switch
+                {
+                    AcceptanceTrackIds.LegacyBootstrap => ValidManualUpdate(AcceptanceManualTrackStatuses.NotApplicable),
+                    AcceptanceTrackIds.UpdateE2E => ValidManualUpdate(AcceptanceManualTrackStatuses.RiskAccepted) with
+                    {
+                        RiskAuthorizationReference = "direct-risk-approval-secret"
+                    },
+                    _ => ValidManualUpdate(AcceptanceManualTrackStatuses.Passed)
+                };
+                Assert.True((await service.UpdateTrackAsync(batch.BatchId, trackId, update)).Succeeded);
+            }
+
+            var completed = await service.GetAsync(batch.BatchId);
+            Assert.Equal(AcceptanceBatchStatuses.ReadyForOwnerReview, completed?.Status);
+            Assert.True(completed?.HasExceptions);
+            var riskTrack = completed!.Tracks.Single(track => track.TrackId == AcceptanceTrackIds.UpdateE2E);
+            Assert.Matches("[a-f0-9]{16}", riskTrack.RiskAuthorizationReferenceFingerprint!);
+            var persisted = await File.ReadAllTextAsync(Path.Combine(
+                store.RootDirectory,
+                "acceptance-batches",
+                "state.json"));
+            Assert.DoesNotContain("direct-risk-approval-secret", persisted, StringComparison.Ordinal);
+        });
+    }
+
+    [Fact]
+    public async Task Legacy_v1_batch_is_loaded_with_original_tracks_and_rejected_for_update()
+    {
+        await WithServiceAsync(async (service, store, runs, clock) =>
+        {
+            var created = (await service.CreateAsync(ValidCreateRequest())).Batch!;
+            var statePath = Path.Combine(store.RootDirectory, "acceptance-batches", "state.json");
+            var root = JsonNode.Parse(await File.ReadAllTextAsync(statePath))!.AsObject();
+            var batch = root["batches"]!.AsArray().Single()!.AsObject();
+            batch["schema_version"] = AcceptanceContract.LegacySchemaVersion;
+            batch["contract_id"] = AcceptanceContract.LegacyId;
+            var tracks = batch["tracks"]!.AsArray();
+            for (var index = tracks.Count - 1; index >= 0; index--)
+            {
+                var id = tracks[index]!["track_id"]!.GetValue<string>();
+                if (!AcceptanceTrackIds.LegacyAll.Contains(id, StringComparer.Ordinal))
+                    tracks.RemoveAt(index);
+            }
+            foreach (var track in tracks)
+            {
+                var item = track!.AsObject();
+                var id = item["track_id"]!.GetValue<string>();
+                if (AcceptanceTrackIds.LegacyAutomatedScenarioIds.TryGetValue(id, out var scenarioId))
+                    item["scenario_id"] = scenarioId;
+            }
+            tracks.Insert(4, new JsonObject
+            {
+                ["track_id"] = AcceptanceTrackIds.LegacyClientRevit,
+                ["kind"] = AcceptanceTrackKinds.Manual,
+                ["status"] = AcceptanceTrackStatuses.NotReviewed,
+                ["requirement_ids"] = new JsonArray()
+            });
+            var legacyJson = root.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+            await File.WriteAllTextAsync(statePath, legacyJson);
+
+            var restarted = new AcceptanceBatchService(store, runs, clock);
+            await restarted.InitializeAsync();
+            var legacy = await restarted.GetAsync(created.BatchId);
+
+            Assert.True(legacy?.Legacy);
+            Assert.True(legacy?.ReadOnly);
+            Assert.Equal(AcceptanceContract.LegacyId, legacy?.ContractId);
+            Assert.Equal(AcceptanceTrackIds.LegacyAll, legacy?.Tracks.Select(track => track.TrackId));
+            var rejected = await restarted.UpdateTrackAsync(
+                created.BatchId,
+                AcceptanceTrackIds.Foundation,
+                new AcceptanceTrackUpdateRequest { RunId = "legacy-run" });
+            Assert.Equal("ACCEPTANCE_BATCH_READ_ONLY", rejected.ErrorCode);
+            Assert.Equal(legacyJson, await File.ReadAllTextAsync(statePath));
+        });
+    }
+
     [Fact]
     public async Task Acceptance_updates_do_not_modify_existing_run_evidence()
     {
@@ -445,7 +608,23 @@ public sealed class AcceptanceBatchTests
         "model-copy-01",
         "AUTH-secret-value",
         Utc("2026-08-26T15:00:00Z"),
-        Utc("2026-08-26T17:00:00Z"));
+        Utc("2026-08-26T17:00:00Z"))
+    {
+        RevitVersion = AcceptanceContract.CurrentRevitVersion,
+        ExecutorVersion = AcceptanceContract.CurrentExecutorVersion,
+        AuthorizationState = AcceptanceAuthorizationStates.Authorized,
+        LastOnlineAtUtc = Utc("2026-08-26T15:45:00Z")
+    };
+
+    private static IReadOnlyList<string> CommonManualStatuses { get; } =
+    [
+        AcceptanceManualTrackStatuses.Passed,
+        AcceptanceManualTrackStatuses.Failed,
+        AcceptanceManualTrackStatuses.Blocked,
+        AcceptanceManualTrackStatuses.Inconclusive,
+        AcceptanceManualTrackStatuses.NotAuthorized,
+        AcceptanceManualTrackStatuses.DeferredByDesign
+    ];
 
     private static AcceptanceTrackUpdateRequest ValidManualUpdate(string status) => new()
     {
@@ -486,7 +665,7 @@ public sealed class AcceptanceBatchTests
             TargetEndpointFingerprint = "sha256:aaaaaaaaaaaaaaaa",
             DeviceFingerprint = "sha256:1111111111111111",
             ExpectedRevitVersion = "2019",
-            ExpectedExecutorVersion = "2.0.3"
+            ExpectedExecutorVersion = "2.0.6"
         }
     };
 
