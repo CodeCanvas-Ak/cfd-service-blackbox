@@ -25,7 +25,7 @@ if (Test-Path -LiteralPath .git) {
 - `main` 禁止直接推送；所有变更都必须先从最新 `main` 创建短生命周期 topic branch，再通过 PR 合并。
 - PR 的必需检查是 `quality`；必须等待检查通过并解决讨论，按线性历史合并，不得用管理员权限绕过、force-push 或删除受保护分支。
 - 推送前先核对 `origin`、当前分支和 Git 代理。若仓库配置仍指向未监听的 `127.0.0.1:7890`，只能对本次 `fetch` / `push` 使用命令级空代理覆盖，不得擅自修改永久 Git 配置。
-- `Dependency governance` 出现失败时必须读取日志：只有精确报错为仓库不支持 Dependency Review，且本次没有依赖变更时，才记录为仓库能力限制；真实漏洞或许可证失败必须停止合并。
+- `Dependency governance` 当前因私有仓库未启用所需的付费 Dependency Graph / GitHub Advanced Security 能力而在 GitHub 上保持 `disabled_manually`；不得自行重新启用。恢复前必须由所有者明确授权，并确认仓库能力可用。停用期间仍必须通过 `quality`、Dependabot、锁文件、离线 SBOM/许可证清单和正式发布漏洞报告门禁。
 
 完整的分支、代理预检、PR、检查和合并命令见 [`CONTRIBUTING.md`](./CONTRIBUTING.md)。不要先尝试直接推送 `main` 再根据报错补建 PR。
 
