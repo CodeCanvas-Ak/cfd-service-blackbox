@@ -47,6 +47,7 @@ dotnet test .\CFDServiceBlackbox.sln -c Release --no-build --no-restore
 
 & .\scripts\Test-ReleaseVersion.ps1
 & .\scripts\Test-CleanInstallFixture.ps1
+& .\scripts\Test-UpdateRollbackFixture.ps1
 & .\scripts\Test-RuntimeRecoveryTools.ps1
 & .\scripts\New-SupplyChainInventory.ps1
 & .\scripts\Test-SupplyChainPolicy.ps1
