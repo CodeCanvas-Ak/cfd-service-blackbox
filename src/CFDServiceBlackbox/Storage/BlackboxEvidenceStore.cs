@@ -772,8 +772,26 @@ public sealed class BlackboxEvidenceStore : IBlackboxEvidenceStore
     {
         var bytes = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
         using var document = JsonDocument.Parse(bytes);
-        PersistenceSchema.IsLegacyUnversioned(document.RootElement);
-        return JsonSerializer.Deserialize<BlackboxRunResult>(bytes, JsonOptions);
+        var root = document.RootElement;
+        var schemaVersion = PersistenceSchema.IsLegacyUnversioned(root)
+            ? 1
+            : root.GetProperty("schema_version").GetInt32();
+        var result = JsonSerializer.Deserialize<BlackboxRunResult>(bytes, JsonOptions);
+        if (result is null) return null;
+        result.SchemaVersion = schemaVersion;
+        if (schemaVersion == 1 &&
+            result.Provenance is not null &&
+            root.TryGetProperty("provenance", out var provenance) &&
+            provenance.ValueKind == JsonValueKind.Object)
+        {
+            if (!provenance.TryGetProperty("contract_id", out _))
+                result.Provenance.ContractId = BlackboxRunProvenance.LegacyUnknownValue;
+            if (!provenance.TryGetProperty("executor_source_commit", out _))
+                result.Provenance.ExecutorSourceCommit = BlackboxRunProvenance.LegacyUnknownValue;
+            if (!provenance.TryGetProperty("release_commit", out _))
+                result.Provenance.ReleaseCommit = BlackboxRunProvenance.LegacyUnknownValue;
+        }
+        return result;
     }
 
     private static string ComputeSha256(string path) =>

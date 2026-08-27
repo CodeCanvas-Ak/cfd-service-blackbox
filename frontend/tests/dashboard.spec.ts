@@ -7,7 +7,7 @@ test.beforeEach(async ({ page }) => {
 
 test("dashboard renders only mocked same-origin data", async ({ page }) => {
   await page.route("**/api/status", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ service: "online", state: "READY", active_run_id: null, target_access_enabled: false, target_service_configured: false, target_access_blocked_reason: "BLACKBOX_NOT_ENABLED" }) }));
-  await page.route("**/api/scenarios", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([{ id: "service.blackbox.foundation.v2", title: "Foundation v2", description: "固定场景", case_ids: ["F2-01"], enabled: false, blocked_reason: "BLACKBOX_NOT_ENABLED" }]) }));
+  await page.route("**/api/scenarios", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([{ id: "service.blackbox.foundation.v3", contract_id: "revit-executor-formal-2.0.6", requirement_ids: ["P0-01"], title: "Foundation", description: "固定场景", case_ids: ["F3-01"], enabled: false, blocked_reason: "BLACKBOX_NOT_ENABLED" }]) }));
   await page.route(/\/api\/runs(?:\?.*)?$/, (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ runs: [], warnings: [] }) }));
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "质量总览" })).toBeVisible();
@@ -22,14 +22,14 @@ test("dashboard renders only mocked same-origin data", async ({ page }) => {
 test("running a scenario opens the detail modal in the viewport", async ({ page }) => {
   const run = {
     run_id: "run-desktop-modal",
-    scenario_id: "service.blackbox.foundation.v2",
+    scenario_id: "service.blackbox.foundation.v3",
     state: "RUNNING",
     started_at_utc: "2026-08-21T07:00:00Z",
     target_accessed: false,
-    steps: [{ step_id: "F2-01", state: "RUNNING", message: "正在检查" }],
+    steps: [{ step_id: "F3-01", state: "RUNNING", message: "正在检查" }],
   };
   await page.route("**/api/status", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ service: "online", state: "READY", active_run_id: null, target_access_enabled: true, target_service_configured: true }) }));
-  await page.route("**/api/scenarios", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([{ id: run.scenario_id, title: "Foundation v2", description: "固定场景", case_ids: ["F2-01"], enabled: true }]) }));
+  await page.route("**/api/scenarios", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([{ id: run.scenario_id, contract_id: "revit-executor-formal-2.0.6", requirement_ids: ["P0-01"], title: "Foundation", description: "固定场景", case_ids: ["F3-01"], enabled: true }]) }));
   await page.route(/\/api\/runs(?:\?.*)?$/, (route) => route.request().method() === "POST"
     ? route.fulfill({ status: 202, contentType: "application/json", body: JSON.stringify(run) })
     : route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ runs: [], warnings: [] }) }));
@@ -108,15 +108,21 @@ test("regression comparison uses terminal runs from the same scenario", async ({
 });
 
 test("one click starts the fixed mainline suite as a single run", async ({ page }) => {
-  const caseIds = [
-    ...Array.from({ length: 12 }, (_, index) => `F2-${String(index + 1).padStart(2, "0")}`),
-    "E2-01", "E2-02", "C2-01", "C2-02", "C2-03",
+  const foundationCaseIds = Array.from({ length: 9 }, (_, index) => `F3-${index + 1}`);
+  const releaseCaseIds = Array.from({ length: 24 }, (_, index) => `R1-${index + 1}`);
+  const executorCaseIds = ["E3-P010-STATUS", "E3-P011-REGISTRY"];
+  const childScenarios = [
+    { id: "service.blackbox.foundation.v3", title: "Foundation", case_ids: foundationCaseIds },
+    { id: "service.blackbox.release-contract.v1", title: "发布契约", case_ids: releaseCaseIds },
+    { id: "service.blackbox.executor-readonly.v3", title: "Executor", case_ids: executorCaseIds },
+    { id: "service.blackbox.command-readonly.v3", title: "Command", case_ids: [...executorCaseIds, "C3-P012-EXECUTE"] },
   ];
-  const suite = { id: "service.blackbox.acceptance-suite.v1", title: "正式服务器主线验收批次 v1", is_suite: true, included_scenario_ids: ["foundation", "executor", "command"], case_ids: caseIds, enabled: true };
+  const caseIds = [...foundationCaseIds, ...releaseCaseIds, ...childScenarios[3].case_ids];
+  const suite = { id: "service.blackbox.acceptance-suite.v2", contract_id: "revit-executor-formal-2.0.6", requirement_ids: ["P0-01", "P0-12"], title: "正式服务器主线验收批次", is_suite: true, included_scenario_ids: childScenarios.map((item) => item.id), case_ids: caseIds, enabled: true };
   const accepted = { run_id: "suite-run", scenario_id: suite.id, state: "PENDING", started_at_utc: "2026-08-25T04:00:00Z", target_accessed: false, steps: [] };
   let submittedBody = "";
   await page.route("**/api/status", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ service: "online", state: "READY", active_run_id: null, target_access_enabled: true, target_service_configured: true, readonly_access_enabled: true }) }));
-  await page.route("**/api/scenarios", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([suite]) }));
+  await page.route("**/api/scenarios", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([suite, ...childScenarios]) }));
   await page.route(/\/api\/runs(?:\?.*)?$/, (route) => {
     if (route.request().method() === "POST") {
       submittedBody = route.request().postData() || "";
@@ -127,7 +133,8 @@ test("one click starts the fixed mainline suite as a single run", async ({ page 
 
   await page.goto("/");
   await page.getByRole("link", { name: "检查场景" }).click();
-  await page.getByRole("button", { name: "顺序运行 17 项主线检查" }).click();
+  await expect(page.locator(".suite-track-count")).toHaveText(["0/9", "0/24", "0/2", "0/1"]);
+  await page.getByRole("button", { name: "顺序运行 36 项主线检查" }).click();
 
   await expect(page.getByRole("dialog")).toBeVisible();
   expect(JSON.parse(submittedBody)).toEqual({ scenario_id: suite.id });
@@ -158,10 +165,13 @@ test("terminal results remain reachable from both scenario cards", async ({ page
 });
 
 test("schedule editing saves one allowlisted Foundation configuration without running it", async ({ page }) => {
-  const foundationId = "service.blackbox.foundation.v2";
+  const foundationId = "service.blackbox.foundation.v3";
   const schedule = {
-    schedule_id: "weekday-foundation-v1",
-    plan_id: "weekday.foundation.v1",
+    contract_id: "revit-executor-formal-2.0.6",
+    legacy: false,
+    read_only: false,
+    schedule_id: "weekday-foundation-v2",
+    plan_id: "weekday.foundation.v2",
     scenario_ids: [foundationId],
     scenario_id: foundationId,
     allowed_scenario_ids: [foundationId],
@@ -181,15 +191,15 @@ test("schedule editing saves one allowlisted Foundation configuration without ru
   let runPosts = 0;
   await page.route("**/api/status", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ service: "online", state: "READY", active_run_id: null }) }));
   await page.route("**/api/scenarios", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([
-    { id: foundationId, title: "正式服务器 Foundation v2 黑盒基线", enabled: false },
-    { id: "service.blackbox.executor-readonly.v2", title: "Executor 不应成为选项", enabled: false },
+    { id: foundationId, title: "正式服务器 Foundation 黑盒基线", enabled: false },
+    { id: "service.blackbox.executor-readonly.v3", title: "Executor 不应成为选项", enabled: false },
   ]) }));
   await page.route(/\/api\/runs(?:\?.*)?$/, (route) => {
     if (route.request().method() === "POST") runPosts += 1;
     return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ runs: [], warnings: [] }) });
   });
   await page.route("**/api/schedules", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ schedules: [schedule] }) }));
-  await page.route("**/api/schedules/weekday-foundation-v1", async (route) => {
+  await page.route("**/api/schedules/weekday-foundation-v2", async (route) => {
     savedBody = route.request().postDataJSON();
     const updated = { ...schedule, enabled: true, state: "BLOCKED_AUTHORIZATION", time_local: "14:30", weekdays: [2, 4] };
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ schedule: updated }) });
@@ -199,7 +209,7 @@ test("schedule editing saves one allowlisted Foundation configuration without ru
   await page.getByRole("link", { name: "定时计划" }).click();
   await page.getByRole("button", { name: "编辑计划" }).click();
   const scheduleScenarioSelect = page.getByLabel("固定场景");
-  await expect(scheduleScenarioSelect.getByRole("option", { name: /正式服务器 Foundation v2 黑盒基线/ })).toBeAttached();
+  await expect(scheduleScenarioSelect.getByRole("option", { name: /正式服务器 Foundation 黑盒基线/ })).toBeAttached();
   await expect(scheduleScenarioSelect.getByRole("option", { name: /Executor 不应成为选项/ })).toHaveCount(0);
   await page.getByLabel("触发时间 · 北京时间").fill("14:30");
   await page.getByLabel("周一").uncheck();
@@ -238,18 +248,33 @@ test("sidebar navigation restores modules across refresh and browser history", a
 
 test("acceptance batch workspace uses only mocked controlled APIs", async ({ page }) => {
   const tracks = [
-    ["foundation", "AUTOMATED", "service.blackbox.foundation.v2"],
-    ["executor", "AUTOMATED", "service.blackbox.executor-readonly.v2"],
-    ["command", "AUTOMATED", "service.blackbox.command-readonly.v2"],
-    ["sse", "AUTOMATED", "service.blackbox.sse-negative.v1"],
-    ["client_revit", "MANUAL", null], ["command_oracle", "MANUAL", null], ["websocket_recovery", "MANUAL", null], ["multi_device", "MANUAL", null], ["exit_restart", "MANUAL", null],
-  ].map(([track_id, kind, scenario_id]) => ({ track_id, kind, scenario_id, status: kind === "AUTOMATED" ? "NOT_LINKED" : "NOT_REVIEWED" }));
+    ["foundation", "AUTOMATED", "service.blackbox.foundation.v3"],
+    ["release", "AUTOMATED", "service.blackbox.release-contract.v1"],
+    ["executor", "AUTOMATED", "service.blackbox.executor-readonly.v3"],
+    ["command", "AUTOMATED", "service.blackbox.command-readonly.v3"],
+    ["sse", "AUTOMATED", "service.blackbox.sse-negative.v2"],
+    ...["release_deployment", "clean_install_enrollment", "legacy_bootstrap", "proxy_bypass_restore", "update_e2e", "command_safety_failure", "command_oracle", "websocket_recovery", "multi_device", "exit_restart", "ai_session", "p0_p1_closure"].map((trackId) => [trackId, "MANUAL", null]),
+  ].map(([track_id, kind, scenario_id]) => ({
+    track_id,
+    title: `${track_id}`,
+    description: "服务端登记轨道",
+    requirement_ids: [],
+    allowed_statuses: kind === "AUTOMATED" ? [] : [
+      "PASSED", "FAILED", "BLOCKED", "INCONCLUSIVE", "NOT_AUTHORIZED", "DEFERRED_BY_DESIGN",
+      ...(track_id === "legacy_bootstrap" ? ["NOT_APPLICABLE"] : []),
+      ...(track_id === "update_e2e" ? ["RISK_ACCEPTED"] : []),
+    ],
+    kind,
+    scenario_id,
+    status: kind === "AUTOMATED" ? "NOT_LINKED" : "NOT_REVIEWED",
+  }));
   const batch = {
-    batch_id: "ab_0123456789abcdef0123456789abcdef", label: "Executor 2.0.3 验收", device_alias: "device-01", test_model_alias: "model-copy-01",
+    schema_version: 2, contract_id: "revit-executor-formal-2.0.6", legacy: false, read_only: false, has_exceptions: false,
+    batch_id: "ab_0123456789abcdef0123456789abcdef", label: "Executor 2.0.6 验收", device_alias: "device-01", test_model_alias: "model-copy-01",
     authorization_reference_fingerprint: "0123456789abcdef", authorized_from_utc: "2026-08-26T00:00:00Z", authorized_until_utc: "2026-08-27T00:00:00Z",
     created_at_utc: "2026-08-26T00:00:00Z", updated_at_utc: "2026-08-26T00:00:00Z", status: "INCOMPLETE", tracks,
   };
-  const verifiedRun = { run_id: "run-verified", scenario_id: "service.blackbox.foundation.v2", state: "PASSED", evidence_integrity: "VERIFIED", started_at_utc: "2026-08-26T01:00:00Z", ended_at_utc: "2026-08-26T01:01:00Z", provenance: { target_alias: "approved-formal-server", target_endpoint_fingerprint: "sha256:aaaaaaaaaaaaaaaa", device_fingerprint: "sha256:1111111111111111", expected_revit_version: "2019", expected_executor_version: "2.0.3" } };
+  const verifiedRun = { run_id: "run-verified", scenario_id: "service.blackbox.foundation.v3", state: "PASSED", evidence_integrity: "VERIFIED", started_at_utc: "2026-08-26T01:00:00Z", ended_at_utc: "2026-08-26T01:01:00Z", provenance: { target_alias: "approved-formal-server", target_endpoint_fingerprint: "sha256:aaaaaaaaaaaaaaaa", device_fingerprint: "sha256:1111111111111111", expected_revit_version: "2019", expected_executor_version: "2.0.6" } };
   let batches: typeof batch[] = [];
   let createPayload: Record<string, unknown> | null = null;
   const updatePayloads: Array<{ url: string; body: Record<string, unknown> }> = [];
@@ -282,18 +307,18 @@ test("acceptance batch workspace uses only mocked controlled APIs", async ({ pag
   await page.getByLabel("授权生效时间（UTC）").fill("2026-08-26T00:00");
   await page.getByLabel("授权失效时间（UTC）").fill("2026-08-27T00:00");
   await page.getByLabel("Revit 版本").fill("2019");
-  await page.getByLabel("Executor 版本").fill("2.0.3");
+  await page.getByLabel("Executor 版本").fill("2.0.6");
   await page.getByLabel("授权状态").selectOption("AUTHORIZED");
   await page.getByLabel("最后在线时间（UTC）").fill("2026-08-26T01:30");
   await page.getByRole("button", { name: "创建批次" }).click();
   await expect(page.getByLabel("当前批次")).toHaveValue(batch.batch_id);
-  expect(createPayload).toMatchObject({ authorization_reference: "approval-ticket-secret-value", authorized_from_utc: "2026-08-26T00:00:00Z", revit_version: "2019", executor_version: "2.0.3", authorization_state: "AUTHORIZED", last_online_at_utc: "2026-08-26T01:30:00Z" });
+  expect(createPayload).toMatchObject({ authorization_reference: "approval-ticket-secret-value", authorized_from_utc: "2026-08-26T00:00:00Z", revit_version: "2019", executor_version: "2.0.6", authorization_state: "AUTHORIZED", last_online_at_utc: "2026-08-26T01:30:00Z" });
   await expect(page.getByLabel("授权引用")).toHaveCount(0);
-  await expect(page.locator('[data-testid="acceptance-track"]')).toHaveCount(9);
+  await expect(page.locator('[data-testid="acceptance-track"]')).toHaveCount(17);
 
   const foundation = page.locator('[data-track-id="foundation"]');
-  await expect(foundation.getByLabel("可关联运行").locator("option")).toHaveCount(2);
-  await foundation.getByLabel("可关联运行").selectOption(verifiedRun.run_id);
+  await expect(foundation.locator("datalist option")).toHaveCount(1);
+  await foundation.getByLabel("可关联运行").fill(verifiedRun.run_id);
   await foundation.getByRole("button", { name: "关联运行" }).click();
   expect(updatePayloads[0].body).toEqual({ run_id: verifiedRun.run_id });
 

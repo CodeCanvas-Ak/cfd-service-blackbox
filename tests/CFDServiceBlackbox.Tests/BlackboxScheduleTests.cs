@@ -22,18 +22,18 @@ public sealed class BlackboxScheduleTests
             async (scheduler, _, root, clock) =>
             {
                 var schedulesDirectory = Path.Combine(root, "runtime", "blackbox-runs", "schedules");
-                using (var state = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(schedulesDirectory, "state.json"))))
-                    Assert.Equal(1, state.RootElement.GetProperty("schema_version").GetInt32());
+                using (var state = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(schedulesDirectory, "state-v2.json"))))
+                    Assert.Equal(PersistenceSchema.CurrentVersion, state.RootElement.GetProperty("schema_version").GetInt32());
 
                 clock.SetUtcNow(Beijing("2026-08-24 10:00"));
                 await scheduler.TickAsync();
 
-                var lines = await File.ReadAllLinesAsync(Path.Combine(schedulesDirectory, "ledger.jsonl"));
+                var lines = await File.ReadAllLinesAsync(Path.Combine(schedulesDirectory, "ledger-v2.jsonl"));
                 Assert.NotEmpty(lines);
                 foreach (var line in lines)
                 {
                     using var entry = JsonDocument.Parse(line);
-                    Assert.Equal(1, entry.RootElement.GetProperty("schema_version").GetInt32());
+                    Assert.Equal(PersistenceSchema.CurrentVersion, entry.RootElement.GetProperty("schema_version").GetInt32());
                 }
             });
     }
@@ -44,7 +44,14 @@ public sealed class BlackboxScheduleTests
         var root = NewTempRoot();
         try
         {
-            var options = new BlackboxOptions();
+            var options = new BlackboxOptions
+            {
+                SchedulerEnabled = true,
+                SchedulePlanId = BlackboxScheduleConstants.LegacyPlanId,
+                ScheduleAuthorizationReference = "legacy-authorization",
+                ScheduleAuthorizedFromUtc = Beijing("2026-08-20 09:00"),
+                ScheduleAuthorizedUntilUtc = Beijing("2026-08-31 18:00")
+            };
             options.Normalize();
             options.RuntimeRoot = BlackboxOptions.ResolveRuntimeRoot(root, options.RuntimeRoot);
             var store = new BlackboxEvidenceStore(root, options.RuntimeRoot);
@@ -78,7 +85,13 @@ public sealed class BlackboxScheduleTests
 
             await scheduler.InitializeAsync();
 
-            Assert.Equal("DISABLED", (await scheduler.ListAsync()).Single().State);
+            var snapshots = await scheduler.ListAsync();
+            var current = snapshots.Single(item => !item.Legacy);
+            Assert.Equal("DISABLED", current.State);
+            Assert.False(current.AuthorizationConfigured);
+            var legacy = snapshots.Single(item => item.Legacy);
+            Assert.Equal("LEGACY_CONTRACT_DISABLED", legacy.State);
+            Assert.True(legacy.ReadOnly);
             Assert.Equal(legacyState, await File.ReadAllTextAsync(statePath));
             Assert.Equal(legacyLedger + Environment.NewLine, await File.ReadAllTextAsync(ledgerPath));
 
@@ -86,8 +99,15 @@ public sealed class BlackboxScheduleTests
                 BlackboxScheduleConstants.ScheduleId,
                 ValidUpdate());
             Assert.True(updated.Updated);
-            using var rewritten = JsonDocument.Parse(await File.ReadAllTextAsync(statePath));
-            Assert.Equal(1, rewritten.RootElement.GetProperty("schema_version").GetInt32());
+            Assert.Equal(legacyState, await File.ReadAllTextAsync(statePath));
+            using var currentState = JsonDocument.Parse(await File.ReadAllTextAsync(
+                Path.Combine(schedulesDirectory, "state-v2.json")));
+            Assert.Equal(PersistenceSchema.CurrentVersion, currentState.RootElement.GetProperty("schema_version").GetInt32());
+
+            var legacyUpdate = await scheduler.UpdateAsync(
+                BlackboxScheduleConstants.LegacyScheduleId,
+                ValidUpdate());
+            Assert.Equal("SCHEDULE_LEGACY_READ_ONLY", legacyUpdate.ErrorCode);
         }
         finally
         {
@@ -107,8 +127,8 @@ public sealed class BlackboxScheduleTests
             var store = new BlackboxEvidenceStore(root, options.RuntimeRoot);
             var schedulesDirectory = Path.Combine(store.RootDirectory, "schedules");
             Directory.CreateDirectory(schedulesDirectory);
-            const string futureState = "{\"schema_version\":2,\"configuration\":{\"enabled\":true}}";
-            var statePath = Path.Combine(schedulesDirectory, "state.json");
+            const string futureState = "{\"schema_version\":3,\"configuration\":{\"enabled\":true}}";
+            var statePath = Path.Combine(schedulesDirectory, "state-v2.json");
             await File.WriteAllTextAsync(statePath, futureState);
             var runs = new FakeScheduleRunManager();
             var scheduler = new BlackboxScheduleService(
@@ -144,8 +164,8 @@ public sealed class BlackboxScheduleTests
             var store = new BlackboxEvidenceStore(root, options.RuntimeRoot);
             var schedulesDirectory = Path.Combine(store.RootDirectory, "schedules");
             Directory.CreateDirectory(schedulesDirectory);
-            const string futureLedger = "{\"schema_version\":2,\"occurrence_key\":\"future\",\"schedule_id\":\"weekday-foundation-v1\",\"status\":\"CLAIMED\"}";
-            var ledgerPath = Path.Combine(schedulesDirectory, "ledger.jsonl");
+            const string futureLedger = "{\"schema_version\":3,\"occurrence_key\":\"future\",\"schedule_id\":\"weekday-foundation-v2\",\"status\":\"CLAIMED\"}";
+            var ledgerPath = Path.Combine(schedulesDirectory, "ledger-v2.jsonl");
             await File.WriteAllTextAsync(ledgerPath, futureLedger + Environment.NewLine);
             var runs = new FakeScheduleRunManager();
             var scheduler = new BlackboxScheduleService(
@@ -339,7 +359,7 @@ public sealed class BlackboxScheduleTests
                 Assert.Equal("SUSPENDED", snapshot.State);
                 Assert.Equal($"SCHEDULE_RUN_{terminalState}", snapshot.SuspendedReason);
                 Assert.Contains($"SCHEDULE_RUN_{terminalState}", await File.ReadAllTextAsync(
-                    Path.Combine(root, "runtime", "blackbox-runs", "schedules", "state.json")));
+                    Path.Combine(root, "runtime", "blackbox-runs", "schedules", "state-v2.json")));
             });
     }
 
@@ -408,9 +428,9 @@ public sealed class BlackboxScheduleTests
             var schedulesDirectory = Path.Combine(store.RootDirectory, "schedules");
             Directory.CreateDirectory(schedulesDirectory);
             await File.WriteAllTextAsync(
-                Path.Combine(schedulesDirectory, "ledger.jsonl"),
+                Path.Combine(schedulesDirectory, "ledger-v2.jsonl"),
                 """
-                {"occurrence_key":"weekday-foundation-v1|2026-08-24T02:00:00Z","schedule_id":"weekday-foundation-v1","status":"CLAIMED","scheduled_for_utc":"2026-08-24T02:00:00Z","recorded_at_utc":"2026-08-24T02:00:00Z"}
+                {"occurrence_key":"weekday-foundation-v2|2026-08-24T02:00:00Z","schedule_id":"weekday-foundation-v2","status":"CLAIMED","scheduled_for_utc":"2026-08-24T02:00:00Z","recorded_at_utc":"2026-08-24T02:00:00Z"}
                 """);
 
             var restarted = new BlackboxScheduleService(options, runs, store, clock);
@@ -492,7 +512,7 @@ public sealed class BlackboxScheduleTests
             Assert.Equal(BlackboxScenarioIds.Foundation, updated.Schedule?.ScenarioId);
             Assert.Equal(new[] { 1, 3 }, updated.Schedule!.Weekdays);
             Assert.Equal(new[] { BlackboxScenarioIds.Foundation }, updated.Schedule.AllowedScenarioIds);
-            Assert.False(File.Exists(Path.Combine(store.RootDirectory, "schedules", "ledger.jsonl")));
+            Assert.False(File.Exists(Path.Combine(store.RootDirectory, "schedules", "ledger-v2.jsonl")));
 
             var restarted = new BlackboxScheduleService(options, new FakeScheduleRunManager(), store, clock);
             await restarted.InitializeAsync();
@@ -557,24 +577,24 @@ public sealed class BlackboxScheduleTests
             var scheduler = new BlackboxScheduleService(options, runs, store, clock);
             await scheduler.InitializeAsync();
 
-            var statePath = Path.Combine(store.RootDirectory, "schedules", "state.json");
-            var ledgerPath = Path.Combine(store.RootDirectory, "schedules", "ledger.jsonl");
+            var statePath = Path.Combine(store.RootDirectory, "schedules", "state-v2.json");
+            var ledgerPath = Path.Combine(store.RootDirectory, "schedules", "ledger-v2.jsonl");
             var previousState = await File.ReadAllTextAsync(statePath);
 
             await using var endpoint = await ScheduleEndpoint.StartAsync(scheduler);
             var invalidBodies = new[]
             {
                 """{"enabled":true,"scenario_id":[],"weekdays":[1],"time_local":"10:00"}""",
-                """{"enabled":true,"scenario_id":"service.blackbox.foundation.v2","scenario_ids":["service.blackbox.foundation.v2"],"weekdays":[1],"time_local":"10:00"}""",
-                """{"enabled":true,"scenario_id":"service.blackbox.foundation.v2","weekdays":[1],"time_local":"10:00","request":{"url":"http://example.invalid/","method":"POST"}}""",
-                """{"enabled":true,"scenario_id":"service.blackbox.foundation.v2","weekdays":[1],"time_local":"10:00","target_url":"http://example.invalid/"}"""
+                """{"enabled":true,"scenario_id":"service.blackbox.foundation.v3","scenario_ids":["service.blackbox.foundation.v3"],"weekdays":[1],"time_local":"10:00"}""",
+                """{"enabled":true,"scenario_id":"service.blackbox.foundation.v3","weekdays":[1],"time_local":"10:00","request":{"url":"http://example.invalid/","method":"POST"}}""",
+                """{"enabled":true,"scenario_id":"service.blackbox.foundation.v3","weekdays":[1],"time_local":"10:00","target_url":"http://example.invalid/"}"""
             };
 
             foreach (var body in invalidBodies)
             {
                 using var content = new StringContent(body, System.Text.Encoding.UTF8, "application/json");
                 using var response = await endpoint.Client.PutAsync(
-                    "/api/schedules/weekday-foundation-v1",
+                    "/api/schedules/weekday-foundation-v2",
                     content);
                 Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
             }
@@ -670,7 +690,7 @@ public sealed class BlackboxScheduleTests
             var store = new BlackboxEvidenceStore(root, options.RuntimeRoot);
             var scheduler = new BlackboxScheduleService(options, runs, store, clock);
             await scheduler.InitializeAsync();
-            var statePath = Path.Combine(store.RootDirectory, "schedules", "state.json");
+            var statePath = Path.Combine(store.RootDirectory, "schedules", "state-v2.json");
 
             await using (File.Open(statePath, FileMode.Open, FileAccess.Read, FileShare.None))
             {
@@ -703,7 +723,7 @@ public sealed class BlackboxScheduleTests
             var schedulesDirectory = Path.Combine(store.RootDirectory, "schedules");
             Directory.CreateDirectory(schedulesDirectory);
             await File.WriteAllTextAsync(
-                Path.Combine(schedulesDirectory, "state.json"),
+                Path.Combine(schedulesDirectory, "state-v2.json"),
                 $$"""
                 {
                   "configuration": {
@@ -786,6 +806,7 @@ public sealed class BlackboxScheduleTests
     {
         var options = new BlackboxOptions
         {
+            SchedulePlanId = BlackboxScheduleConstants.PlanId,
             SchedulerEnabled = true,
             BlackboxEnabled = true,
             TargetServiceBaseUrl = BlackboxOptions.ApprovedTargetUrl,

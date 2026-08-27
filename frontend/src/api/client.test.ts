@@ -13,7 +13,7 @@ describe("requestJson local write capability", () => {
 
     await expect(requestJson<{ accepted: boolean }>("/api/runs", {
       method: "POST",
-      body: '{"scenario_id":"service.blackbox.foundation.v2"}',
+      body: '{"scenario_id":"service.blackbox.foundation.v3"}',
     })).resolves.toEqual({ accepted: true });
 
     expect(fetchMock).toHaveBeenCalledTimes(3);

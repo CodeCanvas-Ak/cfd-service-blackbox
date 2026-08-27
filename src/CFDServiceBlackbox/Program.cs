@@ -200,6 +200,7 @@ app.MapGet("/api/status", (IBlackboxRunManager runs, BlackboxOptions cfg) =>
         readonly_access_blocked_reason = cfg.ReadOnlyBlockedReason,
         expected_revit_version = cfg.ExpectedRevitVersion,
         expected_executor_version = cfg.ExpectedExecutorVersion,
+        release_metadata_configured = cfg.HasReleaseMetadata,
         allow_executor_observation = cfg.AllowExecutorObservation,
         allow_command_tests = cfg.AllowCommandTests,
         allow_sse_negative_tests = cfg.AllowSseNegativeTests
@@ -234,12 +235,16 @@ app.MapGet("/api/scenarios", (IBlackboxRunManager runs, BlackboxOptions cfg) =>
         @short = scenario.Short,
         description = scenario.Description,
         detail = scenario.Detail,
+        contract_id = scenario.ContractId,
         case_ids = scenario.CaseIds,
+        requirement_ids = scenario.RequirementIds,
         risk = scenario.Risk,
         is_suite = scenario.IsSuite,
         included_scenario_ids = scenario.IncludedScenarioIds,
         enabled = string.Equals(scenario.Id, BlackboxScenarioIds.AcceptanceSuite, StringComparison.OrdinalIgnoreCase)
-            ? cfg.HasReadOnlyAccess
+            ? cfg.HasReadOnlyAccess && cfg.HasReleaseMetadata
+            : string.Equals(scenario.Id, BlackboxScenarioIds.ReleaseContract, StringComparison.OrdinalIgnoreCase)
+            ? cfg.HasFoundationAccess && cfg.HasReleaseMetadata
             : string.Equals(scenario.Id, BlackboxScenarioIds.ExecutorReadOnly, StringComparison.OrdinalIgnoreCase)
             ? cfg.HasExecutorObservationAccess
             : string.Equals(scenario.Id, BlackboxScenarioIds.CommandReadOnly, StringComparison.OrdinalIgnoreCase)
@@ -248,7 +253,9 @@ app.MapGet("/api/scenarios", (IBlackboxRunManager runs, BlackboxOptions cfg) =>
                     ? cfg.HasSseNegativeAccess
                     : cfg.HasFoundationAccess,
         blocked_reason = string.Equals(scenario.Id, BlackboxScenarioIds.AcceptanceSuite, StringComparison.OrdinalIgnoreCase)
-            ? cfg.ReadOnlyBlockedReason
+            ? cfg.ReadOnlyBlockedReason ?? (!cfg.HasReleaseMetadata ? "RELEASE_METADATA_NOT_CONFIGURED" : null)
+            : string.Equals(scenario.Id, BlackboxScenarioIds.ReleaseContract, StringComparison.OrdinalIgnoreCase)
+            ? cfg.FoundationBlockedReason ?? (!cfg.HasReleaseMetadata ? "RELEASE_METADATA_NOT_CONFIGURED" : null)
             : string.Equals(scenario.Id, BlackboxScenarioIds.ExecutorReadOnly, StringComparison.OrdinalIgnoreCase)
             ? cfg.FoundationBlockedReason ?? (!cfg.AllowExecutorObservation ? "EXECUTOR_OBSERVATION_NOT_ENABLED" : null)
             : string.Equals(scenario.Id, BlackboxScenarioIds.CommandReadOnly, StringComparison.OrdinalIgnoreCase)
@@ -378,7 +385,8 @@ app.MapPut("/api/acceptance-batches/{batchId}/tracks/{trackId}", async (
         "ACCEPTANCE_BATCH_NOT_FOUND" or
         "ACCEPTANCE_TRACK_NOT_FOUND" or
         "ACCEPTANCE_RUN_NOT_FOUND" => Results.NotFound(error),
-        "ACCEPTANCE_RUN_NOT_TERMINAL" => Results.Conflict(error),
+        "ACCEPTANCE_RUN_NOT_TERMINAL" or
+        "ACCEPTANCE_BATCH_READ_ONLY" => Results.Conflict(error),
         _ => Results.BadRequest(error)
     };
 }).WithName("UpdateAcceptanceBatchTrack");
@@ -408,7 +416,8 @@ app.MapPut("/api/schedules/{scheduleId}", async (
     return updated.ErrorCode switch
     {
         "SCHEDULE_NOT_FOUND" => Results.NotFound(error),
-        "SCHEDULE_RUN_ACTIVE" => Results.Conflict(error),
+        "SCHEDULE_RUN_ACTIVE" or
+        "SCHEDULE_LEGACY_READ_ONLY" => Results.Conflict(error),
         _ => Results.BadRequest(error)
     };
 }).WithName("UpdateBlackboxSchedule");

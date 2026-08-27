@@ -8,7 +8,7 @@ namespace CFDServiceBlackbox.Storage;
 /// </summary>
 internal static class PersistenceSchema
 {
-    public const int CurrentVersion = 1;
+    public const int CurrentVersion = 2;
 
     public static bool IsLegacyUnversioned(JsonElement root)
     {
@@ -20,7 +20,9 @@ internal static class PersistenceSchema
 
         if (version.ValueKind != JsonValueKind.Number || !version.TryGetInt32(out var value))
             throw new InvalidDataException("Persisted schema_version must be an integer.");
-        if (value != CurrentVersion)
+        // Explicit v1 run/state evidence remains readable but is never rewritten
+        // as v2 evidence. Unknown future versions remain fail-closed.
+        if (value is < 1 or > CurrentVersion)
             throw new UnsupportedPersistenceSchemaException(value, CurrentVersion);
 
         return false;

@@ -4,10 +4,13 @@ import type { BlackboxSchedule } from "../../api/types";
 import { ScheduleStatus } from "./ScheduleStatus";
 
 const baseSchedule: BlackboxSchedule = {
-  schedule_id: "weekday-foundation-v1",
-  plan_id: "weekday.foundation.v1",
-  scenario_ids: ["service.blackbox.foundation.v2"],
-  allowed_scenario_ids: ["service.blackbox.foundation.v2"],
+  contract_id: "revit-executor-formal-2.0.6",
+  legacy: false,
+  read_only: false,
+  schedule_id: "weekday-foundation-v2",
+  plan_id: "weekday.foundation.v2",
+  scenario_ids: ["service.blackbox.foundation.v3"],
+  allowed_scenario_ids: ["service.blackbox.foundation.v3"],
   enabled: true,
   state: "READY",
   timezone: "Asia/Shanghai",
@@ -110,20 +113,20 @@ describe("ScheduleStatus", () => {
   it("saves only the fixed scenario, weekdays, Beijing time, and enabled state in one request", async () => {
     const onSave = vi.fn().mockResolvedValue({
       ...baseSchedule,
-      scenario_ids: ["service.blackbox.foundation.v2"],
+      scenario_ids: ["service.blackbox.foundation.v3"],
       weekdays: [2, 4],
       time_local: "14:30",
       enabled: false,
     });
     render(<ScheduleStatus loading={false} schedules={[baseSchedule]} scenarios={[
-      { id: "service.blackbox.foundation.v2", title: "正式服务器 Foundation v2 黑盒基线" },
-      { id: "service.blackbox.executor-readonly.v2", title: "正式服务器 Executor/Registry v2 前置验收" },
-      { id: "service.blackbox.sse-negative.v1", title: "不在计划允许范围" },
+      { id: "service.blackbox.foundation.v3", title: "正式服务器 Foundation 黑盒基线" },
+      { id: "service.blackbox.executor-readonly.v3", title: "正式服务器 Executor/Registry 前置验收" },
+      { id: "service.blackbox.sse-negative.v2", title: "不在计划允许范围" },
     ]} onRetry={vi.fn()} onSave={onSave} />);
 
     fireEvent.click(screen.getByRole("button", { name: "编辑计划" }));
-    expect(screen.getByRole("option", { name: /正式服务器 Foundation v2 黑盒基线/ })).toBeInTheDocument();
-    expect(screen.queryByRole("option", { name: /正式服务器 Executor\/Registry v2 前置验收/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /正式服务器 Foundation 黑盒基线/ })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /正式服务器 Executor\/Registry 前置验收/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("option", { name: /不在计划允许范围/ })).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("触发时间 · 北京时间"), { target: { value: "14:30" } });
     fireEvent.click(screen.getByLabelText("周一"));
@@ -132,9 +135,9 @@ describe("ScheduleStatus", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: /启用定时计划/ }));
     fireEvent.click(screen.getByRole("button", { name: "保存计划" }));
 
-    expect(onSave).toHaveBeenCalledWith("weekday-foundation-v1", {
+    expect(onSave).toHaveBeenCalledWith("weekday-foundation-v2", {
       enabled: false,
-      scenario_id: "service.blackbox.foundation.v2",
+      scenario_id: "service.blackbox.foundation.v3",
       weekdays: [2, 4],
       time_local: "14:30",
     });
@@ -161,5 +164,24 @@ describe("ScheduleStatus", () => {
 
     expect(screen.queryByRole("button", { name: "编辑计划" })).not.toBeInTheDocument();
     expect(screen.getByText("服务未提供本计划的可选场景清单，当前保持只读。")).toBeInTheDocument();
+  });
+
+  it("shows a legacy plan as frozen even when historical artifacts contain allowed scenarios and a suspension reason", () => {
+    render(<ScheduleStatus loading={false} schedules={[{
+      ...baseSchedule,
+      contract_id: "revit-executor-formal-2.0.3",
+      legacy: true,
+      read_only: true,
+      schedule_id: "weekday-foundation-v1",
+      plan_id: "weekday.foundation.v1",
+      state: "LEGACY_CONTRACT_DISABLED",
+      suspended_reason: "NON_PASSED_RUN",
+    }]} onRetry={vi.fn()} onSave={noopSave} />);
+
+    expect(screen.getByText("历史契约计划")).toBeInTheDocument();
+    expect(screen.getByText(/旧计划及 ledger 仅供追溯/)).toBeInTheDocument();
+    expect(screen.getByText(/只读冻结，不会继承到新计划/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "编辑计划" })).not.toBeInTheDocument();
+    expect(screen.queryByText("已暂停待复核")).not.toBeInTheDocument();
   });
 });

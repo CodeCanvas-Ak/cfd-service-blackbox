@@ -113,32 +113,42 @@ $options = Read-RequiredFile 'src/CFDServiceBlackbox/Configuration/BlackboxOptio
 Assert-Contains $options 'public bool BlackboxEnabled \{ get; set; \}(?!\s*=)' 'source default blackbox_enabled must be false'
 Assert-Contains $options 'public string TargetServiceBaseUrl \{ get; set; \} = string\.Empty;' 'source default target address must be empty'
 Assert-Contains $options 'DefaultServerUrl = "http://127\.0\.0\.1:43120"' 'default listener must remain 127.0.0.1:43120'
-Assert-Contains $options 'ApprovedTargetUrl = "http://XZA000766616\.lhwork\.net:18000"' 'approved target must match the formal server entry'
+Assert-Contains $options 'ApprovedTargetUrl = "http://XZA000766616\.lhwork\.net"' 'approved target must use the formal FQDN on default HTTP 80'
+Assert-Contains $options 'ExpectedExecutorVersion \{ get; set; \} = "2\.0\.6"' 'default Executor contract must be 2.0.6'
 if ($options -match '10\.30\.1\.106|AllowAiTests|AllowBrowserTests|TestConversationId') {
     Fail 'obsolete target or AI/conversation/browser execution controls remain in active options'
 }
 
 $catalog = Read-RequiredFile 'src/CFDServiceBlackbox/Execution/BlackboxCaseCatalog.cs'
-if (([regex]::Matches($catalog, 'new\(\s*"F2-\d{2}"')).Count -ne 12) {
-    Fail 'Foundation v2 scenario must contain exactly twelve registered cases'
+if (([regex]::Matches($catalog, 'new\("F3-P\d{3}-')).Count -ne 9) {
+    Fail 'Foundation v3 scenario must contain exactly nine registered fixed cases'
 }
-if (([regex]::Matches($catalog, 'new BlackboxScenarioDefinition')).Count -ne 5) {
-    Fail 'scenario catalog must contain exactly five registered scenarios'
+if (([regex]::Matches($catalog, '(?m)^\s*Scenario\(BlackboxScenarioIds\.')).Count -ne 6) {
+    Fail 'scenario catalog must contain exactly six registered 2.0.6 scenarios'
 }
-Assert-Contains $catalog 'AcceptanceSuiteCases \{ get; \} =\s*\[\.\. FoundationCases, \.\. CommandReadOnlyCases\]' 'acceptance suite must contain Foundation plus the Command track with one immediate E2 precheck'
-Assert-Contains $catalog 'IncludedScenarioIds =\s*\[\s*BlackboxScenarioIds\.Foundation,\s*BlackboxScenarioIds\.ExecutorReadOnly,\s*BlackboxScenarioIds\.CommandReadOnly\s*\]' 'acceptance suite must identify exactly the three mainline tracks'
+Assert-Contains $catalog 'AcceptanceSuiteCases \{ get; \} =\s*\[\.\. FoundationCases, \.\. ReleaseContractCases, \.\. CommandReadOnlyCases\]' 'acceptance suite must contain Foundation, Release, and Command with immediate Executor prechecks'
+Assert-Contains $catalog '\[BlackboxScenarioIds\.Foundation, BlackboxScenarioIds\.ReleaseContract, BlackboxScenarioIds\.ExecutorReadOnly, BlackboxScenarioIds\.CommandReadOnly\]' 'acceptance suite must identify the four mainline scenario groups'
 Assert-Contains $catalog '\{"software":"Revit"\}' 'Registry request must keep the fixed Revit request body'
-Assert-Contains $catalog '"endpoint":"command/list","params":\{"software":"Revit"\}' 'command/list must keep the fixed Revit request body'
-if ($catalog -match '请只回复|/api/conversations|AllowBrowserTests|blackbox/unknown|static/updates|api/update/check') {
-    Fail 'obsolete Prompt, conversation, browser, or legacy Foundation endpoint remains active'
+Assert-Contains $catalog 'ReadOnlyCommandId' 'Command execution must keep the fixed registered read-only Command id'
+Assert-Contains $catalog '/api/blackbox/unknown' 'Foundation v3 must include the fixed JSON 404 case'
+Assert-Contains $catalog '/static/updates/revit/production/2\.0\.6/' 'Release contract must include the static update bypass rejection'
+Assert-Contains $catalog '/api/update/check\?software=revit&amp;current_version=2\.0\.5&amp;channel=production|/api/update/check\?software=revit&current_version=2\.0\.5&channel=production' 'Release contract must include the production update check'
+if ($catalog -match '请只回复|/api/conversations|AllowBrowserTests|AllowAiTests') {
+    Fail 'Prompt, conversation, browser, or AI execution controls remain active'
 }
 $models = Read-RequiredFile 'src/CFDServiceBlackbox/Models/BlackboxModels.cs'
 Assert-Contains $models 'HistoricalFoundationV1 = "service\.blackbox\.foundation\.v1"' 'historical Foundation v1 evidence id must remain identifiable'
-Assert-Contains $models 'service\.blackbox\.foundation\.v2' 'registered Foundation v2 scenario id is missing'
-Assert-Contains $models 'service\.blackbox\.executor-readonly\.v2' 'registered Executor read-only v2 scenario id is missing'
-Assert-Contains $models 'service\.blackbox\.command-readonly\.v2' 'registered Command read-only v2 scenario id is missing'
-Assert-Contains $models 'service\.blackbox\.acceptance-suite\.v1' 'registered acceptance suite scenario id is missing'
-Assert-Contains $models 'service\.blackbox\.sse-negative\.v1' 'registered SSE negative scenario id is missing'
+Assert-Contains $models 'HistoricalFoundationV2 = "service\.blackbox\.foundation\.v2"' 'historical Foundation v2 evidence id must remain identifiable'
+Assert-Contains $models 'HistoricalExecutorReadOnlyV2 = "service\.blackbox\.executor-readonly\.v2"' 'historical Executor v2 evidence id must remain identifiable'
+Assert-Contains $models 'HistoricalCommandReadOnlyV2 = "service\.blackbox\.command-readonly\.v2"' 'historical Command v2 evidence id must remain identifiable'
+Assert-Contains $models 'HistoricalAcceptanceSuiteV1 = "service\.blackbox\.acceptance-suite\.v1"' 'historical acceptance suite v1 evidence id must remain identifiable'
+Assert-Contains $models 'HistoricalSseNegativeV1 = "service\.blackbox\.sse-negative\.v1"' 'historical SSE v1 evidence id must remain identifiable'
+Assert-Contains $models 'Foundation = "service\.blackbox\.foundation\.v3"' 'registered Foundation v3 scenario id is missing'
+Assert-Contains $models 'ReleaseContract = "service\.blackbox\.release-contract\.v1"' 'registered Release contract v1 scenario id is missing'
+Assert-Contains $models 'ExecutorReadOnly = "service\.blackbox\.executor-readonly\.v3"' 'registered Executor read-only v3 scenario id is missing'
+Assert-Contains $models 'CommandReadOnly = "service\.blackbox\.command-readonly\.v3"' 'registered Command read-only v3 scenario id is missing'
+Assert-Contains $models 'AcceptanceSuite = "service\.blackbox\.acceptance-suite\.v2"' 'registered acceptance suite v2 scenario id is missing'
+Assert-Contains $models 'SseNegative = "service\.blackbox\.sse-negative\.v2"' 'registered SSE negative v2 scenario id is missing'
 
 $scheduleModels = Read-RequiredFile 'src/CFDServiceBlackbox/Scheduling/BlackboxScheduleModels.cs'
 $scheduleService = Read-RequiredFile 'src/CFDServiceBlackbox/Scheduling/BlackboxScheduleService.cs'

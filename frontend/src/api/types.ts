@@ -33,6 +33,8 @@ export interface BlackboxStatus {
 
 export interface BlackboxScenario {
   id: string;
+  contract_id?: string;
+  requirement_ids?: string[];
   title?: string;
   short?: string;
   description?: string;
@@ -182,6 +184,9 @@ export interface BlackboxScheduleTrigger {
 }
 
 export interface BlackboxSchedule {
+  contract_id: string;
+  legacy: boolean;
+  read_only: boolean;
   schedule_id: string;
   plan_id: string;
   scenario_ids: string[];
@@ -217,13 +222,25 @@ export interface BlackboxScheduleUpdateRequest {
 }
 
 export type AcceptanceBatchStatus = "INCOMPLETE" | "BLOCKED" | "READY_FOR_OWNER_REVIEW";
-export type AcceptanceManualStatus = "PASSED" | "FAILED" | "BLOCKED" | "INCONCLUSIVE";
+export type AcceptanceManualStatus =
+  | "PASSED"
+  | "FAILED"
+  | "BLOCKED"
+  | "INCONCLUSIVE"
+  | "NOT_AUTHORIZED"
+  | "NOT_APPLICABLE"
+  | "DEFERRED_BY_DESIGN"
+  | "RISK_ACCEPTED";
 export type AcceptanceAttributionCategory = "TARGET_SERVICE" | "ENVIRONMENT" | "EXECUTOR" | "CONTRACT" | "RUNNER" | "EVIDENCE";
 export type AcceptanceAuthorizationState = "AUTHORIZED" | "EXPIRED" | "REVOKED" | "NOT_VERIFIED";
 
 export interface AcceptanceTrack {
   track_id: string;
   kind: "AUTOMATED" | "MANUAL" | string;
+  title: string;
+  description: string;
+  requirement_ids: string[];
+  allowed_statuses: AcceptanceManualStatus[];
   scenario_id?: string | null;
   status: string;
   run_id?: string | null;
@@ -233,9 +250,15 @@ export interface AcceptanceTrack {
   updated_at_utc?: string | null;
   attribution_category?: AcceptanceAttributionCategory | null;
   internal_defect_reference?: string | null;
+  risk_authorization_reference_fingerprint?: string | null;
 }
 
 export interface AcceptanceBatch {
+  schema_version: number;
+  contract_id: string;
+  legacy: boolean;
+  read_only: boolean;
+  has_exceptions: boolean;
   batch_id: string;
   label: string;
   device_alias: string;
@@ -291,6 +314,7 @@ export type AcceptanceTrackUpdateRequest =
       reviewer_alias: string;
       evidence_reference: string;
       observed_at_utc: string;
+      risk_authorization_reference?: string;
       attribution_category?: AcceptanceAttributionCategory;
       internal_defect_reference?: string;
     };

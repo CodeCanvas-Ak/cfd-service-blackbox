@@ -1,9 +1,24 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json.Serialization;
 using CFDServiceBlackbox.Configuration;
 
 namespace CFDServiceBlackbox.Transport;
+
+public enum BlackboxAuthority
+{
+    ApprovedFqdn,
+    ApprovedShortHost
+}
+
+public enum BlackboxArtifactKind
+{
+    None,
+    SetupExecutable,
+    UpdateZip
+}
 
 public sealed record BlackboxRequest(
     HttpMethod Method,
@@ -12,7 +27,10 @@ public sealed record BlackboxRequest(
     bool IncludeDeviceIdentity,
     int TimeoutSeconds,
     bool CaptureBody = true,
-    bool IncludeFloatingClientHeader = false);
+    bool IncludeFloatingClientHeader = false,
+    BlackboxAuthority Authority = BlackboxAuthority.ApprovedFqdn,
+    BlackboxArtifactKind ArtifactKind = BlackboxArtifactKind.None,
+    bool ObserveDnsAlias = false);
 
 public sealed record BlackboxResponse(
     bool TransportSucceeded,
@@ -27,7 +45,12 @@ public sealed record BlackboxResponse(
     string? ContentDispositionFileName = null,
     bool HasNoSniff = false,
     bool HasNoReferrer = false,
-    bool HasImmutableCache = false)
+    bool HasImmutableCache = false,
+    bool HasNoIndex = false,
+    IReadOnlyList<string>? AllowMethods = null,
+    bool? SameApprovedEntry = null,
+    bool ArtifactMarkerValid = false,
+    [property: JsonIgnore] string? ArtifactSha256 = null)
 {
     public bool IsTimeout => string.Equals(FailureCode, "TARGET_TIMEOUT", StringComparison.Ordinal);
     public bool IsConnectionFailure => string.Equals(FailureCode, "TARGET_CONNECTION_FAILED", StringComparison.Ordinal);
@@ -38,15 +61,31 @@ public interface IBlackboxTransport
     Task<BlackboxResponse> SendAsync(BlackboxRequest request, CancellationToken cancellationToken = default);
 }
 
+public interface IBlackboxDnsResolver
+{
+    Task<IPAddress[]> ResolveAsync(string host, CancellationToken cancellationToken);
+}
+
+internal sealed class SystemBlackboxDnsResolver : IBlackboxDnsResolver
+{
+    public Task<IPAddress[]> ResolveAsync(string host, CancellationToken cancellationToken) =>
+        Dns.GetHostAddressesAsync(host, cancellationToken);
+}
+
 public sealed class HttpBlackboxTransport : IBlackboxTransport
 {
     private readonly BlackboxOptions _options;
     private readonly HttpClient _httpClient;
+    private readonly IBlackboxDnsResolver _dnsResolver;
 
-    public HttpBlackboxTransport(BlackboxOptions options, HttpClient? httpClient = null)
+    public HttpBlackboxTransport(
+        BlackboxOptions options,
+        HttpClient? httpClient = null,
+        IBlackboxDnsResolver? dnsResolver = null)
     {
         _options = options;
         _httpClient = httpClient ?? CreateClient();
+        _dnsResolver = dnsResolver ?? new SystemBlackboxDnsResolver();
     }
 
     public async Task<BlackboxResponse> SendAsync(BlackboxRequest request, CancellationToken cancellationToken = default)
@@ -54,8 +93,24 @@ public sealed class HttpBlackboxTransport : IBlackboxTransport
         if (!_options.HasFoundationAccess)
             return Failure("TARGET_ACCESS_NOT_ENABLED", "ConfigurationBlocked");
 
-        if (!TryBuildUri(request.Path, out var uri))
+        if (!TryBuildUri(request.Path, request.Authority, out var uri))
             return Failure("TARGET_PATH_NOT_ALLOWED", "InvalidPath");
+
+        bool? sameApprovedEntry = null;
+        if (request.ObserveDnsAlias)
+        {
+            try
+            {
+                var fqdn = await _dnsResolver.ResolveAsync("XZA000766616.lhwork.net", cancellationToken).ConfigureAwait(false);
+                var shortHost = await _dnsResolver.ResolveAsync("XZA000766616", cancellationToken).ConfigureAwait(false);
+                sameApprovedEntry = fqdn.Length > 0 && shortHost.Length > 0 &&
+                    fqdn.Intersect(shortHost).Any();
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                sameApprovedEntry = false;
+            }
+        }
 
         using var message = new HttpRequestMessage(request.Method, uri);
         if (request.IncludeFloatingClientHeader)
@@ -80,7 +135,12 @@ public sealed class HttpBlackboxTransport : IBlackboxTransport
                 message,
                 HttpCompletionOption.ResponseHeadersRead,
                 timeout.Token).ConfigureAwait(false);
-            var body = await ReadBodyWithLimitAsync(response, _options.MaxResponseBytes, timeout.Token, request.CaptureBody).ConfigureAwait(false);
+            var body = await ReadBodyWithLimitAsync(
+                response,
+                _options.MaxResponseBytes,
+                timeout.Token,
+                request.CaptureBody,
+                request.ArtifactKind).ConfigureAwait(false);
             var observedBytes = body.Bytes;
             if (observedBytes == 0 &&
                 response.Content.Headers.ContentLength is long declaredLength &&
@@ -102,7 +162,12 @@ public sealed class HttpBlackboxTransport : IBlackboxTransport
                     response.Content.Headers.ContentDisposition?.FileName),
                 HasNoSniff: HeaderContains(response, "X-Content-Type-Options", "nosniff"),
                 HasNoReferrer: HeaderContains(response, "Referrer-Policy", "no-referrer"),
-                HasImmutableCache: HeaderContains(response, "Cache-Control", "immutable"));
+                HasImmutableCache: HeaderContains(response, "Cache-Control", "immutable"),
+                HasNoIndex: HeaderContains(response, "X-Robots-Tag", "noindex"),
+                AllowMethods: ReadAllowMethods(response),
+                SameApprovedEntry: sameApprovedEntry,
+                ArtifactMarkerValid: ArtifactMarkerValid(body.Prefix, request.ArtifactKind),
+                ArtifactSha256: body.Sha256);
         }
         catch (OperationCanceledException) when (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
@@ -126,7 +191,7 @@ public sealed class HttpBlackboxTransport : IBlackboxTransport
         }
     }
 
-    private bool TryBuildUri(string path, out Uri uri)
+    private bool TryBuildUri(string path, BlackboxAuthority authority, out Uri uri)
     {
         uri = default!;
         if (string.IsNullOrWhiteSpace(path) ||
@@ -137,12 +202,20 @@ public sealed class HttpBlackboxTransport : IBlackboxTransport
             return false;
         if (!BlackboxOptions.TryParseApprovedTarget(_options.TargetServiceBaseUrl, out var target))
             return false;
-        if (!Uri.TryCreate(target, path.TrimStart('/'), out var candidate) || candidate is null)
+        var authorityBase = authority switch
+        {
+            BlackboxAuthority.ApprovedFqdn => target,
+            BlackboxAuthority.ApprovedShortHost => new Uri("http://XZA000766616/", UriKind.Absolute),
+            _ => null
+        };
+        if (authorityBase is null ||
+            !Uri.TryCreate(authorityBase, path.TrimStart('/'), out var candidate) || candidate is null)
             return false;
         uri = candidate;
-        return string.Equals(uri.Host, target.Host, StringComparison.OrdinalIgnoreCase) &&
-               uri.Port == target.Port &&
-               string.Equals(uri.Scheme, target.Scheme, StringComparison.OrdinalIgnoreCase);
+        return uri.Port == 80 &&
+               string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) &&
+               (string.Equals(uri.Host, "XZA000766616.lhwork.net", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(uri.Host, "XZA000766616", StringComparison.OrdinalIgnoreCase));
     }
 
     private static HttpClient CreateClient()
@@ -172,17 +245,33 @@ public sealed class HttpBlackboxTransport : IBlackboxTransport
         return values.Any(value => value.Contains(expected, StringComparison.OrdinalIgnoreCase));
     }
 
-    private static async Task<(long Bytes, string Text, bool Truncated)> ReadBodyWithLimitAsync(
+    private static IReadOnlyList<string> ReadAllowMethods(HttpResponseMessage response) =>
+        response.Content.Headers.Allow
+            .Concat(response.Headers.TryGetValues("Allow", out var values) ? values.SelectMany(value => value.Split(',')) : [])
+            .Select(value => value.Trim().ToUpperInvariant())
+            .Where(value => value.Length > 0)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+
+    private static async Task<(long Bytes, string Text, bool Truncated, byte[] Prefix, string? Sha256)> ReadBodyWithLimitAsync(
         HttpResponseMessage response,
         int maxBytes,
         CancellationToken cancellationToken,
-        bool captureBody)
+        bool captureBody,
+        BlackboxArtifactKind artifactKind)
     {
-        if (!captureBody && response.Content.Headers.ContentLength is long declaredLength)
-            return (declaredLength, string.Empty, false);
+        const long ArtifactHardLimitBytes = 512L * 1024 * 1024;
+        var isArtifact = artifactKind != BlackboxArtifactKind.None;
+        if (isArtifact && response.Content.Headers.ContentLength is > ArtifactHardLimitBytes)
+            return (response.Content.Headers.ContentLength.Value, string.Empty, true, [], null);
+        if (!captureBody && !isArtifact && response.Content.Headers.ContentLength is long declaredLength)
+            return (declaredLength, string.Empty, false, [], null);
 
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
         await using var memory = captureBody ? new MemoryStream() : null;
+        using var hash = isArtifact ? IncrementalHash.CreateHash(HashAlgorithmName.SHA256) : null;
+        var prefix = new byte[4];
+        var prefixLength = 0;
         var buffer = new byte[8192];
         var truncated = false;
         long observedBytes = 0;
@@ -191,9 +280,24 @@ public sealed class HttpBlackboxTransport : IBlackboxTransport
             var read = await stream.ReadAsync(buffer.AsMemory(0, buffer.Length), cancellationToken).ConfigureAwait(false);
             if (read == 0) break;
             observedBytes += read;
+            if (isArtifact)
+            {
+                hash!.AppendData(buffer, 0, read);
+                var prefixCopy = Math.Min(read, prefix.Length - prefixLength);
+                if (prefixCopy > 0)
+                {
+                    Array.Copy(buffer, 0, prefix, prefixLength, prefixCopy);
+                    prefixLength += prefixCopy;
+                }
+                if (observedBytes > ArtifactHardLimitBytes)
+                {
+                    truncated = true;
+                    break;
+                }
+            }
             if (!captureBody)
             {
-                if (observedBytes > maxBytes)
+                if (!isArtifact && observedBytes > maxBytes)
                 {
                     truncated = true;
                     break;
@@ -213,12 +317,31 @@ public sealed class HttpBlackboxTransport : IBlackboxTransport
 
         if (!captureBody)
         {
-            return (response.Content.Headers.ContentLength ?? observedBytes, string.Empty, truncated);
+            return (
+                observedBytes,
+                string.Empty,
+                truncated,
+                prefix[..prefixLength],
+                isArtifact && !truncated ? Convert.ToHexString(hash!.GetHashAndReset()).ToLowerInvariant() : null);
         }
 
         var bytes = memory!.ToArray();
-        return (bytes.LongLength, Encoding.UTF8.GetString(bytes), truncated);
+        return (
+            bytes.LongLength,
+            Encoding.UTF8.GetString(bytes),
+            truncated,
+            prefix[..prefixLength],
+            isArtifact && !truncated ? Convert.ToHexString(hash!.GetHashAndReset()).ToLowerInvariant() : null);
     }
+
+    private static bool ArtifactMarkerValid(byte[] prefix, BlackboxArtifactKind kind) => kind switch
+    {
+        BlackboxArtifactKind.None => false,
+        BlackboxArtifactKind.SetupExecutable => prefix.Length >= 2 && prefix[0] == (byte)'M' && prefix[1] == (byte)'Z',
+        BlackboxArtifactKind.UpdateZip => prefix.Length >= 4 && prefix[0] == (byte)'P' && prefix[1] == (byte)'K' &&
+            prefix[2] is 3 or 5 or 7 && prefix[3] is 4 or 6 or 8,
+        _ => false
+    };
 
     private static BlackboxResponse Failure(string code, string type) =>
         new(false, null, null, 0, string.Empty, code, type);

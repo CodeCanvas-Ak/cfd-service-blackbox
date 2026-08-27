@@ -48,6 +48,11 @@ public sealed class BlackboxApiIntegrationTests
         using var batches = await GetJsonAsync(client, "/api/v1/acceptance-batches");
 
         Assert.NotEmpty(scenarios.RootElement.EnumerateArray());
+        Assert.All(scenarios.RootElement.EnumerateArray(), scenario =>
+        {
+            Assert.Equal(BlackboxScenarioIds.ContractId, scenario.GetProperty("contract_id").GetString());
+            Assert.NotEmpty(scenario.GetProperty("requirement_ids").EnumerateArray());
+        });
         Assert.Empty(history.RootElement.GetProperty("runs").EnumerateArray());
         var historyWarnings = history.RootElement.GetProperty("warnings").EnumerateArray().ToArray();
         Assert.Equal(2, historyWarnings.Length);
@@ -76,10 +81,38 @@ public sealed class BlackboxApiIntegrationTests
             test_model_alias = "NON-PRODUCTION-COPY",
             authorization_reference = "approved-local-test-reference",
             authorized_from_utc = DateTimeOffset.UtcNow.AddMinutes(-5),
-            authorized_until_utc = DateTimeOffset.UtcNow.AddMinutes(30)
+            authorized_until_utc = DateTimeOffset.UtcNow.AddMinutes(30),
+            revit_version = AcceptanceContract.CurrentRevitVersion,
+            executor_version = AcceptanceContract.CurrentExecutorVersion,
+            authorization_state = AcceptanceAuthorizationStates.Authorized,
+            last_online_at_utc = DateTimeOffset.UtcNow
         });
         Assert.Equal(HttpStatusCode.Created, batchResponse.StatusCode);
         Assert.StartsWith("/api/v1/acceptance-batches/", batchResponse.Headers.Location?.OriginalString, StringComparison.Ordinal);
+        using var batchDocument = JsonDocument.Parse(await batchResponse.Content.ReadAsStringAsync());
+        var tracks = batchDocument.RootElement.GetProperty("tracks").EnumerateArray().ToArray();
+        Assert.All(
+            tracks.Where(track => track.GetProperty("kind").GetString() == AcceptanceTrackKinds.Automated),
+            track => Assert.Empty(track.GetProperty("allowed_statuses").EnumerateArray()));
+
+        var commonManualStatuses = new[]
+        {
+            AcceptanceManualTrackStatuses.Passed,
+            AcceptanceManualTrackStatuses.Failed,
+            AcceptanceManualTrackStatuses.Blocked,
+            AcceptanceManualTrackStatuses.Inconclusive,
+            AcceptanceManualTrackStatuses.NotAuthorized,
+            AcceptanceManualTrackStatuses.DeferredByDesign
+        };
+        Assert.Equal(
+            commonManualStatuses,
+            AllowedStatuses(tracks, AcceptanceTrackIds.CommandOracle));
+        Assert.Equal(
+            [.. commonManualStatuses, AcceptanceManualTrackStatuses.NotApplicable],
+            AllowedStatuses(tracks, AcceptanceTrackIds.LegacyBootstrap));
+        Assert.Equal(
+            [.. commonManualStatuses, AcceptanceManualTrackStatuses.RiskAccepted],
+            AllowedStatuses(tracks, AcceptanceTrackIds.UpdateE2E));
 
         using var runResponse = await client.PostAsJsonAsync("/api/v1/runs", new
         {
@@ -187,6 +220,12 @@ public sealed class BlackboxApiIntegrationTests
             .ToArray();
         Assert.Equal(exposedIds, registeredIds);
         Assert.Equal(exposedIds, schemaIds);
+        Assert.Equal(2, registry.RootElement.GetProperty("schema_version").GetInt32());
+        Assert.All(registry.RootElement.GetProperty("scenarios").EnumerateArray(), scenario =>
+        {
+            Assert.Equal(BlackboxScenarioIds.ContractId, scenario.GetProperty("contract_id").GetString());
+            Assert.NotEmpty(scenario.GetProperty("requirement_ids").EnumerateArray());
+        });
         Assert.False(schema.RootElement.GetProperty("additionalProperties").GetBoolean());
         Assert.Equal("3.1.0", openApi.RootElement.GetProperty("openapi").GetString());
         Assert.True(openApi.RootElement.GetProperty("paths").TryGetProperty("/runs", out var runsPath));
@@ -207,6 +246,13 @@ public sealed class BlackboxApiIntegrationTests
         response.EnsureSuccessStatusCode();
         return JsonDocument.Parse(await response.Content.ReadAsStringAsync());
     }
+
+    private static string[] AllowedStatuses(JsonElement[] tracks, string trackId) =>
+        tracks.Single(track => track.GetProperty("track_id").GetString() == trackId)
+            .GetProperty("allowed_statuses")
+            .EnumerateArray()
+            .Select(status => status.GetString()!)
+            .ToArray();
 
     private static async Task AcquireWriteCapabilityIfAvailableAsync(HttpClient client)
     {

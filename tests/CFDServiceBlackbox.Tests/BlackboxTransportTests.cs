@@ -31,7 +31,7 @@ public sealed class BlackboxTransportTests
         Assert.Single(handler.Requests);
         var request = handler.Requests[0];
         Assert.Equal("xza000766616.lhwork.net", request.RequestUri!.Host);
-        Assert.Equal(18000, request.RequestUri.Port);
+        Assert.Equal(80, request.RequestUri.Port);
         Assert.Equal("/api/status/device-for-test", request.RequestUri.AbsolutePath);
         Assert.Equal("floating-ui", request.Headers.GetValues("X-CFD-Client").Single());
         Assert.Equal("device-for-test", request.Headers.GetValues("X-Device-MAC").Single());
@@ -101,7 +101,7 @@ public sealed class BlackboxTransportTests
 
         var response = await transport.SendAsync(new BlackboxRequest(
             HttpMethod.Get,
-            "/downloads/revit/production-next/2.0.3/CopilotForDesign-ProductionNext-Setup.exe",
+            "/downloads/revit/production-next/2.0.6/CopilotForDesign-ProductionNext-Setup.exe",
             null,
             false,
             3,
@@ -131,7 +131,7 @@ public sealed class BlackboxTransportTests
 
         var response = await transport.SendAsync(new BlackboxRequest(
             HttpMethod.Get,
-            "/downloads/revit/production-next/2.0.3/CopilotForDesign-ProductionNext-Setup.exe",
+            "/downloads/revit/production-next/2.0.6/CopilotForDesign-ProductionNext-Setup.exe",
             null,
             false,
             3,

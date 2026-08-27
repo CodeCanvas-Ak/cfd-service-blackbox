@@ -7,8 +7,10 @@ namespace CFDServiceBlackbox.Scheduling;
 
 public static class BlackboxScheduleConstants
 {
-    public const string ScheduleId = "weekday-foundation-v1";
-    public const string PlanId = "weekday.foundation.v1";
+    public const string ScheduleId = "weekday-foundation-v2";
+    public const string PlanId = "weekday.foundation.v2";
+    public const string LegacyScheduleId = "weekday-foundation-v1";
+    public const string LegacyPlanId = "weekday.foundation.v1";
     public const string TimeZone = "Asia/Shanghai";
 }
 
@@ -50,10 +52,18 @@ public static class BlackboxScheduleCatalog
         BlackboxScheduleConstants.PlanId,
         [BlackboxScenarioIds.Foundation]);
 
+    private static readonly BlackboxSchedulePlan LegacyFoundation = new(
+        BlackboxScheduleConstants.LegacyScheduleId,
+        BlackboxScheduleConstants.LegacyPlanId,
+        [BlackboxScenarioIds.HistoricalFoundationV2]);
+
+    public static BlackboxSchedulePlan Current => Foundation;
+    public static BlackboxSchedulePlan Legacy => LegacyFoundation;
+
     public static BlackboxSchedulePlan? Find(string? planId) =>
-        string.Equals(planId, Foundation.PlanId, StringComparison.OrdinalIgnoreCase)
-            ? Foundation
-            : null;
+        string.Equals(planId, Foundation.PlanId, StringComparison.OrdinalIgnoreCase) ? Foundation :
+        string.Equals(planId, LegacyFoundation.PlanId, StringComparison.OrdinalIgnoreCase) ? LegacyFoundation :
+        null;
 }
 
 public sealed class BlackboxScheduleTrigger
@@ -79,6 +89,15 @@ public sealed class BlackboxScheduleTrigger
 
 public sealed class BlackboxScheduleSnapshot
 {
+    [JsonPropertyName("contract_id")]
+    public string ContractId { get; init; } = BlackboxScenarioIds.ContractId;
+
+    [JsonPropertyName("legacy")]
+    public bool Legacy { get; init; }
+
+    [JsonPropertyName("read_only")]
+    public bool ReadOnly { get; init; }
+
     [JsonPropertyName("schedule_id")]
     public string ScheduleId { get; init; } = string.Empty;
 

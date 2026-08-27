@@ -1,26 +1,3 @@
-const stepTitles: Record<string, string> = {
-  "F2-01": "正式入口页",
-  "F2-02": "Floating 页面",
-  "F2-03": "Executor 2.0.3 下载页",
-  "F2-04": "固定安装包响应元数据",
-  "F2-05": "未知版本拒绝",
-  "F2-06": "未知文件拒绝",
-  "F2-07": "下载页方法拒绝",
-  "F2-08": "安装包方法拒绝",
-  "F2-09": "Agent Runtime 状态",
-  "F2-10": "系统连通性",
-  "F2-11": "未知 endpoint 安全失败",
-  "F2-12": "非法 JSON 安全失败",
-  "E2-01": "Executor 与 Revit 状态",
-  "E2-02": "在线 Command Registry",
-  "C2-01": "Command 列表",
-  "C2-02": "固定 Command schema",
-  "C2-03": "固定只读 Command 执行",
-  "S1-01": "SSE OPTIONS",
-  "S1-02": "SSE 空请求",
-  "S1-03": "SSE 非法 JSON",
-};
-
 const assertionLabels: Record<string, string> = {
   http_200: "服务返回 HTTP 200",
   http_204: "服务返回 HTTP 204",
@@ -34,7 +11,6 @@ const assertionLabels: Record<string, string> = {
   body_non_empty: "页面内容不为空",
   error_page_heuristic_clear: "未识别为错误页面",
   revit_2019_present: "下载页说明 Revit 2019",
-  executor_2_0_3_present: "下载页说明 Executor 2.0.3",
   setup_filename_present: "下载页包含固定安装包文件名",
   response_size_non_zero: "安装包大小有效",
   content_disposition_attachment: "安装包使用 attachment 响应",
@@ -56,7 +32,7 @@ const assertionLabels: Record<string, string> = {
   executors_array_non_empty: "Executor 列表不为空",
   executor_online: "Executor 在线",
   revit_version_expected: "Revit 版本为 2019",
-  executor_version_expected: "Executor 版本为 2.0.3",
+  executor_version_expected: "Executor 版本符合契约",
   last_seen_at_valid: "最后连接时间有效",
   commands_version_positive: "Command 版本号有效",
   total_positive: "Registry 总数大于零",
@@ -83,25 +59,7 @@ const assertionLabels: Record<string, string> = {
   json_object: "响应是可解析的 JSON 对象",
 };
 
-const riskLabels: Record<string, string> = {
-  ACCEPTANCE_SUITE_FIXED_READ_ONLY: "固定主线批次",
-  FOUNDATION_V2_READ_ONLY: "安全 HTTP",
-  EXECUTOR_V2_READ_ONLY: "只读观察",
-  COMMAND_V2_FIXED_READ_ONLY: "固定只读 Command",
-  SSE_NEGATIVE_NO_PROMPT: "无 Prompt 负例",
-};
-
-export function getStepTitle(caseId: string | null | undefined): string {
-  if (!caseId) return "未命名步骤";
-  return stepTitles[caseId] ?? "检查项";
-}
-
 export function getAssertionLabel(name: string | null | undefined): string {
   if (!name) return "未命名断言";
   return assertionLabels[name] ?? name;
-}
-
-export function getRiskLabel(risk: string | null | undefined): string {
-  if (!risk) return "固定场景";
-  return riskLabels[risk] ?? "固定场景";
 }

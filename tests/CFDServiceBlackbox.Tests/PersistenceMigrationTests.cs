@@ -32,9 +32,9 @@ public sealed class PersistenceMigrationTests
             Assert.Equal(legacySchedule, await File.ReadAllTextAsync(schedulePath + ".schema-v0.backup"));
             Assert.Equal(legacyAcceptance, await File.ReadAllTextAsync(acceptancePath + ".schema-v0.backup"));
             using (var schedule = JsonDocument.Parse(await File.ReadAllTextAsync(schedulePath)))
-                Assert.Equal(1, schedule.RootElement.GetProperty("schema_version").GetInt32());
+                Assert.Equal(PersistenceSchema.CurrentVersion, schedule.RootElement.GetProperty("schema_version").GetInt32());
             using (var acceptance = JsonDocument.Parse(await File.ReadAllTextAsync(acceptancePath)))
-                Assert.Equal(1, acceptance.RootElement.GetProperty("schema_version").GetInt32());
+                Assert.Equal(PersistenceSchema.CurrentVersion, acceptance.RootElement.GetProperty("schema_version").GetInt32());
 
             var repeated = await migration.MigrateAsync(dryRun: false);
             Assert.All(repeated, item => Assert.Equal("ALREADY_CURRENT", item.Status));
@@ -53,7 +53,7 @@ public sealed class PersistenceMigrationTests
         {
             var statePath = Path.Combine(root, "schedules", "state.json");
             Directory.CreateDirectory(Path.GetDirectoryName(statePath)!);
-            const string future = "{\"schema_version\":2,\"configuration\":null}";
+            var future = $"{{\"schema_version\":{PersistenceSchema.CurrentVersion + 1},\"configuration\":null}}";
             await File.WriteAllTextAsync(statePath, future);
 
             var results = await new PersistenceMigrationService(root).MigrateAsync(dryRun: false);

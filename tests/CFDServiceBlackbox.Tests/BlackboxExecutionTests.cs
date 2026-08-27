@@ -20,7 +20,7 @@ public sealed class BlackboxExecutionTests
                 _ when request.JsonBody?.Contains("command/list", StringComparison.Ordinal) == true => CommandResponseFor(request),
                 _ when request.JsonBody?.Contains("command/schema", StringComparison.Ordinal) == true => CommandResponseFor(request),
                 "/api/commands/execute" => CommandResponseFor(request),
-                _ => FoundationResponseFor(request)
+                _ => ReleaseResponseFor(request) ?? FoundationResponseFor(request)
             });
             var store = new BlackboxEvidenceStore(testRoot);
             await store.InitializeAsync();
@@ -31,22 +31,23 @@ public sealed class BlackboxExecutionTests
 
             Assert.Equal(BlackboxRunState.PASSED, outcome.State);
             Assert.Equal("ACCEPTANCE_SUITE_ALL_PASSED", outcome.ObservedCode);
-            Assert.Equal(17, run.Steps.Count);
-            Assert.Equal(17, transport.Requests.Count);
+            Assert.Equal(BlackboxCaseCatalog.AcceptanceSuiteCases.Count, run.Steps.Count);
+            Assert.Equal(BlackboxCaseCatalog.AcceptanceSuiteCases.Count, transport.Requests.Count);
             var suite = Assert.Single(
                 BlackboxCaseCatalog.Scenarios,
                 scenario => scenario.Id == BlackboxScenarioIds.AcceptanceSuite);
             Assert.True(suite.IsSuite);
             Assert.Equal(
-                [BlackboxScenarioIds.Foundation, BlackboxScenarioIds.ExecutorReadOnly, BlackboxScenarioIds.CommandReadOnly],
+                [BlackboxScenarioIds.Foundation, BlackboxScenarioIds.ReleaseContract, BlackboxScenarioIds.ExecutorReadOnly, BlackboxScenarioIds.CommandReadOnly],
                 suite.IncludedScenarioIds);
-            Assert.Equal(17, suite.CaseIds.Distinct(StringComparer.Ordinal).Count());
+            Assert.Equal(BlackboxCaseCatalog.AcceptanceSuiteCases.Count, suite.CaseIds.Distinct(StringComparer.Ordinal).Count());
             Assert.Equal(
                 [.. BlackboxCaseCatalog.FoundationCases.Select(item => item.CaseId),
+                 .. BlackboxCaseCatalog.ReleaseContractCases.Select(item => item.CaseId),
                  .. BlackboxCaseCatalog.CommandReadOnlyCases.Select(item => item.CaseId)],
                 run.Steps.Select(step => step.CaseId).ToArray());
             Assert.Single(transport.Requests, request => request.Path == "/api/capabilities/list");
-            Assert.DoesNotContain(run.Steps, step => step.CaseId.StartsWith("S1-", StringComparison.Ordinal));
+            Assert.DoesNotContain(run.Steps, step => step.CaseId.StartsWith("S2-", StringComparison.Ordinal));
         }
         finally
         {
@@ -71,7 +72,7 @@ public sealed class BlackboxExecutionTests
 
             Assert.Equal(BlackboxRunState.BLOCKED, outcome.State);
             Assert.Equal("EXECUTOR_OBSERVATION_NOT_ENABLED", outcome.ObservedCode);
-            Assert.Equal(17, run.Steps.Count);
+            Assert.Equal(BlackboxCaseCatalog.AcceptanceSuiteCases.Count, run.Steps.Count);
             Assert.Empty(transport.Requests);
         }
         finally
@@ -97,7 +98,7 @@ public sealed class BlackboxExecutionTests
                 _ when request.JsonBody?.Contains("command/list", StringComparison.Ordinal) == true => CommandResponseFor(request),
                 _ when request.JsonBody?.Contains("command/schema", StringComparison.Ordinal) == true => CommandResponseFor(request),
                 "/api/commands/execute" => CommandResponseFor(request),
-                _ => FoundationResponseFor(request)
+                _ => ReleaseResponseFor(request) ?? FoundationResponseFor(request)
             });
             var store = new BlackboxEvidenceStore(testRoot);
             await store.InitializeAsync();
@@ -107,8 +108,8 @@ public sealed class BlackboxExecutionTests
             var outcome = await executor.ExecuteAsync(run);
 
             Assert.Equal(BlackboxRunState.FAILED, outcome.State);
-            Assert.Equal(17, transport.Requests.Count);
-            Assert.All(run.Steps.Where(step => step.CaseId.StartsWith("C2-", StringComparison.Ordinal)),
+            Assert.Equal(BlackboxCaseCatalog.AcceptanceSuiteCases.Count, transport.Requests.Count);
+            Assert.All(run.Steps.Where(step => step.CaseId.StartsWith("C3-", StringComparison.Ordinal)),
                 step => Assert.Equal(BlackboxRunState.PASSED, step.State));
         }
         finally
@@ -118,7 +119,7 @@ public sealed class BlackboxExecutionTests
     }
 
     [Fact]
-    public async Task Foundation_v2_runs_twelve_fixed_cases_serially()
+    public async Task Foundation_v3_runs_fixed_cases_serially()
     {
         var testRoot = NewTempRoot();
         try
@@ -133,22 +134,22 @@ public sealed class BlackboxExecutionTests
             var outcome = await executor.ExecuteAsync(run);
 
             Assert.Equal(BlackboxRunState.PASSED, outcome.State);
-            Assert.Equal(12, run.Steps.Count);
-            Assert.Equal(12, transport.Requests.Count);
+            Assert.Equal(9, run.Steps.Count);
+            Assert.Equal(9, transport.Requests.Count);
             Assert.Equal(
-                ["GET", "GET", "GET", "GET", "GET", "GET", "POST", "POST", "POST", "POST", "POST", "POST"],
+                ["GET", "GET", "GET", "GET", "GET", "POST", "POST", "POST", "GET"],
                 transport.Requests.Select(request => request.Method.Method).ToArray());
             Assert.Equal(
-                ["/", "/floating.html", "/downloads/revit/production-next/"],
+                ["/", "/", "/floating.html"],
                 transport.Requests.Take(3).Select(request => request.Path).ToArray());
-            Assert.Equal("{}", transport.Requests[8].JsonBody);
-            Assert.Equal("""{"endpoint":"system/ping","params":{}}""", transport.Requests[9].JsonBody);
-            Assert.Equal("""{"endpoint":"unknown/test","params":{}}""", transport.Requests[10].JsonBody);
-            Assert.Equal("{bad-json", transport.Requests[11].JsonBody);
-            Assert.All(transport.Requests.Take(8), request => Assert.False(request.IncludeDeviceIdentity));
-            Assert.All(transport.Requests.Skip(8), request => Assert.True(request.IncludeDeviceIdentity));
+            Assert.Equal("{}", transport.Requests[5].JsonBody);
+            Assert.Equal("""{"endpoint":"system/ping","params":{}}""", transport.Requests[6].JsonBody);
+            Assert.Equal("""{"endpoint":"unknown/test","params":{}}""", transport.Requests[7].JsonBody);
+            Assert.All(transport.Requests.Take(5), request => Assert.False(request.IncludeDeviceIdentity));
+            Assert.All(transport.Requests.Skip(5).Take(3), request => Assert.True(request.IncludeDeviceIdentity));
             Assert.All(transport.Requests, request => Assert.False(request.IncludeFloatingClientHeader));
-            Assert.False(transport.Requests[3].CaptureBody);
+            Assert.Equal(BlackboxAuthority.ApprovedShortHost, transport.Requests[0].Authority);
+            Assert.True(transport.Requests[0].ObserveDnsAlias);
         }
         finally
         {
@@ -173,7 +174,7 @@ public sealed class BlackboxExecutionTests
             var outcome = await executor.ExecuteAsync(run);
 
             Assert.Equal(BlackboxRunState.BLOCKED, outcome.State);
-            Assert.Equal(12, run.Steps.Count);
+            Assert.Equal(9, run.Steps.Count);
             Assert.Empty(transport.Requests);
             Assert.False(run.TargetAccessed);
         }
@@ -200,7 +201,7 @@ public sealed class BlackboxExecutionTests
 
             Assert.Equal(BlackboxRunState.INCONCLUSIVE, outcome.State);
             Assert.Single(transport.Requests);
-            Assert.Equal(12, run.Steps.Count);
+            Assert.Equal(9, run.Steps.Count);
             Assert.Equal(BlackboxRunState.INCONCLUSIVE, run.Steps[0].State);
             Assert.All(run.Steps.Skip(1), step =>
             {
@@ -253,7 +254,7 @@ public sealed class BlackboxExecutionTests
             options.AllowExecutorObservation = true;
             options.AllowCommandTests = true;
             var transport = new FakeBlackboxTransport(request => request.Path.StartsWith("/api/status", StringComparison.Ordinal)
-                ? TestResponses.Json(200, """{"ok":true,"software":"Revit","executors":[],"software_version":"2019","executor_version":"2.0.3","last_seen_at":"2026-08-24T00:00:00Z","commands_version":3}""")
+                ? TestResponses.Json(200, """{"ok":true,"software":"Revit","executors":[],"software_version":"2019","executor_version":"2.0.6","last_seen_at":"2026-08-24T00:00:00Z","commands_version":3}""")
                 : ExecutorResponseFor(request));
             var store = new BlackboxEvidenceStore(testRoot);
             await store.InitializeAsync();
@@ -264,8 +265,8 @@ public sealed class BlackboxExecutionTests
 
             Assert.Equal(BlackboxRunState.FAILED, outcome.State);
             Assert.Equal(2, transport.Requests.Count);
-            Assert.Equal(5, run.Steps.Count);
-            Assert.All(run.Steps.Skip(2), step => Assert.Equal(BlackboxRunState.BLOCKED, step.State));
+            Assert.Equal(3, run.Steps.Count);
+            Assert.Equal(BlackboxRunState.BLOCKED, run.Steps[2].State);
             Assert.DoesNotContain(transport.Requests, request => request.Path == "/api/commands/execute");
         }
         finally
@@ -275,7 +276,7 @@ public sealed class BlackboxExecutionTests
     }
 
     [Fact]
-    public async Task Command_v2_uses_fixed_software_command_id_and_empty_args()
+    public async Task Command_v3_uses_fixed_client_software_command_id_and_empty_args()
     {
         var testRoot = NewTempRoot();
         try
@@ -291,12 +292,11 @@ public sealed class BlackboxExecutionTests
             var outcome = await executor.ExecuteAsync(NewRun(BlackboxScenarioIds.CommandReadOnly));
 
             Assert.Equal(BlackboxRunState.PASSED, outcome.State);
-            Assert.Equal(5, transport.Requests.Count);
-            Assert.Equal("""{"endpoint":"command/list","params":{"software":"Revit"}}""", transport.Requests[2].JsonBody);
-            Assert.Contains(BlackboxScenarioIds.ReadOnlyCommandId, transport.Requests[3].JsonBody, StringComparison.Ordinal);
+            Assert.Equal(3, transport.Requests.Count);
+            Assert.All(transport.Requests, request => Assert.True(request.IncludeFloatingClientHeader));
             Assert.Equal(
                 $"{{\"command_id\":\"{BlackboxScenarioIds.ReadOnlyCommandId}\",\"args\":{{}}}}",
-                transport.Requests[4].JsonBody);
+                transport.Requests[2].JsonBody);
         }
         finally
         {
@@ -381,7 +381,9 @@ public sealed class BlackboxExecutionTests
             Assert.Equal(BlackboxScenarioIds.Foundation, terminal.Provenance.ScenarioContractId);
             Assert.Equal("approved-formal-server", terminal.Provenance.TargetAlias);
             Assert.Equal("2019", terminal.Provenance.ExpectedRevitVersion);
-            Assert.Equal("2.0.3", terminal.Provenance.ExpectedExecutorVersion);
+            Assert.Equal("2.0.6", terminal.Provenance.ExpectedExecutorVersion);
+            Assert.Equal(BlackboxScenarioIds.ContractId, terminal.Provenance.ContractId);
+            Assert.Contains("P0-01", terminal.Provenance.RequirementIds);
             Assert.False(string.IsNullOrWhiteSpace(terminal.Provenance.RunnerVersion));
             Assert.False(string.IsNullOrWhiteSpace(terminal.Provenance.DeviceFingerprint));
             Assert.DoesNotContain(options.TestDeviceId!, terminal.Provenance.DeviceFingerprint!, StringComparison.OrdinalIgnoreCase);
@@ -446,6 +448,10 @@ public sealed class BlackboxExecutionTests
             TargetServiceBaseUrl = BlackboxOptions.ApprovedTargetUrl,
             TestDeviceId = "device-for-test"
         };
+        options.ExpectedSetupSizeBytes = 1234;
+        options.ExpectedSetupSha256 = new string('a', 64);
+        options.ExpectedUpdateSizeBytes = 2345;
+        options.ExpectedUpdateSha256 = new string('b', 64);
         options.Normalize();
         return options;
     }
@@ -454,7 +460,10 @@ public sealed class BlackboxExecutionTests
     {
         "/downloads/revit/production-next/" when request.Method == HttpMethod.Post => TestResponses.Json(405, """{"error":"method not allowed"}"""),
         "/downloads/revit/production-next/" => TestResponses.Html(200, "<html>Revit 2019 Executor 2.0.3 CopilotForDesign-ProductionNext-Setup.exe</html>"),
+        "/" when request.Authority == BlackboxAuthority.ApprovedShortHost => TestResponses.Html(200) with { SameApprovedEntry = true },
         "/" or "/floating.html" => TestResponses.Html(200),
+        "/health/live" => TestResponses.Json(200, """{"status":"live"}"""),
+        "/health/ready" => TestResponses.Json(200, """{"status":"ready","components":{"postgres":true,"redis":true,"result_store":true}}"""),
         "/downloads/revit/production-next/2.0.3/CopilotForDesign-ProductionNext-Setup.exe" when request.Method == HttpMethod.Get => TestResponses.Installer(),
         "/downloads/revit/production-next/2.0.4/CopilotForDesign-ProductionNext-Setup.exe" => TestResponses.Json(404, """{"error":"not found"}"""),
         "/downloads/revit/production-next/2.0.3/other.exe" => TestResponses.Json(404, """{"error":"not found"}"""),
@@ -463,13 +472,14 @@ public sealed class BlackboxExecutionTests
         "/api/agent/action" when request.JsonBody == "{bad-json" => TestResponses.Json(400, """{"error":"invalid JSON"}"""),
         "/api/agent/action" when request.JsonBody?.Contains("unknown/test", StringComparison.Ordinal) == true => TestResponses.Json(404, """{"ok":false,"error":"unknown endpoint"}"""),
         "/api/agent/action" => TestResponses.Json(200, """{"ok":true,"endpoint":"system/ping","result":{"status":"ok"}}"""),
+        "/api/blackbox/unknown" => TestResponses.Json(404, """{"error":"api_not_found"}"""),
         _ => TestResponses.Json(500, """{"error":"unexpected"}""")
     };
 
     private static BlackboxResponse ExecutorResponseFor(BlackboxRequest request) => request.Path switch
     {
-        "/api/status/device-for-test" => TestResponses.Json(200, """{"ok":true,"software":"Revit","executors":[{"online":true}],"software_version":"2019","executor_version":"2.0.3","last_seen_at":"2026-08-24T00:00:00Z","commands_version":3}"""),
-        "/api/capabilities/list" => TestResponses.Json(200, $"{{\"ok\":true,\"total\":1,\"commands\":[{{\"command_id\":\"{BlackboxScenarioIds.ReadOnlyCommandId}\",\"name\":\"Get document info\",\"software\":\"Revit\",\"availability\":\"online\",\"plugin_name\":\"Copilot.Context\",\"plugin_display_name\":\"Context\",\"plugin_version\":\"2.0.3\",\"plugin_is_built_in\":true,\"registration_status\":\"registered\",\"is_destructive\":false,\"input_schema\":{{}},\"output_schema\":{{}}}}]}}"),
+        "/api/status/device-for-test" => TestResponses.Json(200, """{"ok":true,"software":"Revit","executors":[{"online":true}],"software_version":"2019","executor_version":"2.0.6","last_seen_at":"2026-08-24T00:00:00Z","commands_version":3}"""),
+        "/api/capabilities/list" => RegistryResponse(),
         _ => TestResponses.Json(500, """{"error":"unexpected"}""")
     };
 
@@ -477,13 +487,78 @@ public sealed class BlackboxExecutionTests
     {
         if (request.Path.StartsWith("/api/status/", StringComparison.Ordinal) || request.Path == "/api/capabilities/list")
             return ExecutorResponseFor(request);
-        if (request.JsonBody?.Contains("command/list", StringComparison.Ordinal) == true)
-            return TestResponses.Json(200, $"{{\"ok\":true,\"endpoint\":\"command/list\",\"result\":{{\"commands\":[{{\"command_id\":\"{BlackboxScenarioIds.ReadOnlyCommandId}\",\"name\":\"Get document info\"}}]}}}}");
-        if (request.JsonBody?.Contains("command/schema", StringComparison.Ordinal) == true)
-            return TestResponses.Json(200, """{"ok":true,"endpoint":"command/schema","result":{"available":true,"input_schema":{},"output_schema":{}}}""");
         if (request.Path == "/api/commands/execute")
-            return TestResponses.Json(200, """{"request_id":"request-1","status":"completed","result":{"document":{"title":"test"}}}""");
+            return TestResponses.Json(200, """{"ok":true,"wait":true,"request_id":"request-1","result":{"status":"completed","content":[{"document_title":"test","revit_version":"2019","active_view":"Level 1"}]}}""");
         return TestResponses.Json(500, """{"error":"unexpected"}""");
+    }
+
+    private static BlackboxResponse? ReleaseResponseFor(BlackboxRequest request)
+    {
+        if (request.Path == BlackboxCaseCatalog.CanonicalSetupPath && request.Method == HttpMethod.Get)
+            return ArtifactResponse("CopilotForDesign-Setup.exe", 1234, new string('a', 64));
+        if (request.Path == BlackboxCaseCatalog.CompatibleSetupPath && request.Method == HttpMethod.Get)
+            return ArtifactResponse("CopilotForDesign-ProductionNext-Setup.exe", 1234, new string('a', 64));
+        if (request.Path == BlackboxCaseCatalog.CanonicalUpdatePath && request.Method == HttpMethod.Get)
+            return ArtifactResponse("CopilotForDesign-Update.zip", 2345, new string('b', 64), "application/zip");
+        if (IsMethodRejection(request))
+            return TestResponses.Json(405, """{"error":"method_not_allowed"}""") with { AllowMethods = ["GET"] };
+        if (request.Path.StartsWith("/downloads/", StringComparison.Ordinal) || request.Path.StartsWith("/static/", StringComparison.Ordinal))
+            return TestResponses.Json(404, """{"error":"not_found"}""");
+        if (request.Path.StartsWith("/api/update/check", StringComparison.Ordinal))
+        {
+            if (request.Path.Contains("channel=unknown", StringComparison.Ordinal))
+                return TestResponses.Json(400, """{"error":"unsupported_update_channel"}""");
+            if (request.Path.Contains("software=autocad", StringComparison.Ordinal))
+                return TestResponses.Json(400, """{"error":"unsupported_production_software"}""");
+            var available = request.Path.Contains("current_version=2.0.5", StringComparison.Ordinal);
+            return TestResponses.Json(200, System.Text.Json.JsonSerializer.Serialize(new
+            {
+                channel = "production",
+                latest_version = "2.0.6",
+                update_available = available,
+                package_url = $"http://XZA000766616.lhwork.net{BlackboxCaseCatalog.CanonicalUpdatePath}",
+                size = 2345,
+                sha256 = new string('b', 64),
+                executor_source_commit = "20b44ad7d7137f224e98cd9cc43728c060208efe",
+                release_commit = "dfa99de9395b866fb80c9384aa7dbde380433830",
+                release_notes = "Formal intranet traffic uses direct connections and does not inherit the Internet proxy."
+            }));
+        }
+        return null;
+    }
+
+    private static bool IsMethodRejection(BlackboxRequest request) =>
+        (request.Path == BlackboxCaseCatalog.CanonicalSetupPath || request.Path == BlackboxCaseCatalog.CanonicalUpdatePath) &&
+        request.Method != HttpMethod.Get;
+
+    private static BlackboxResponse ArtifactResponse(string fileName, long bytes, string sha256, string contentType = "application/octet-stream") =>
+        new(true, 200, contentType, bytes, string.Empty,
+            ContentDispositionAttachment: true, ContentDispositionFileName: fileName,
+            HasNoSniff: true, HasNoReferrer: true, HasImmutableCache: true, HasNoIndex: true,
+            ArtifactMarkerValid: true, ArtifactSha256: sha256);
+
+    private static BlackboxResponse RegistryResponse()
+    {
+        var commands = Enumerable.Range(0, 66).Select(index => new
+        {
+            command_id = index == 0 ? BlackboxScenarioIds.ReadOnlyCommandId : $"revit.command.{index}",
+            name = $"Command {index}", software = "Revit", availability = "online",
+            plugin_name = $"Copilot.Plugin{index % 9}", plugin_display_name = $"Plugin {index % 9}",
+            plugin_version = "2.0.6", plugin_is_built_in = true, registration_status = "registered",
+            tier = "best", is_destructive = false, input_schema = new { },
+            output_schema = new
+            {
+                type = "object",
+                properties = new
+                {
+                    document_title = new { type = "string" },
+                    revit_version = new { type = "string" },
+                    active_view = new { type = "string" }
+                },
+                required = new[] { "document_title", "revit_version", "active_view" }
+            }
+        });
+        return TestResponses.Json(200, System.Text.Json.JsonSerializer.Serialize(new { ok = true, total = 66, commands }));
     }
 
     private static BlackboxResponse SseResponseFor(BlackboxRequest request) => request.Method == HttpMethod.Options

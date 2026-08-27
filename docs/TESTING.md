@@ -64,14 +64,14 @@ git diff --check
 | allowlist、Options、Transport、Header | 允许/拒绝目标、默认零请求、无代理/重定向、固定 Header、超时和不重试测试 | `AGENTS.md`、`BLACKBOX.md`、README、REPO_MAP |
 | CaseCatalog、Validator、请求体或断言 | 每个正常/失败/边界 fixture、串行顺序、前置失败后续零请求、全量测试 | `BLACKBOX.md`、TESTING、handoff |
 | 场景 ID | 新 ID 可运行、旧 ID 不再新建、历史旧 ID 仍可读取 | README、BLACKBOX、前端显示说明 |
-| 固定主线 suite | 17 项唯一顺序、E2 不重复、SSE 不纳入、门禁缺失零请求、单 `run_id` 最终提交 | README、BLACKBOX、REPO_MAP、handoff |
+| 固定主线 suite | Foundation→Release→Executor→Command 唯一顺序、Executor 前置不重复、SSE 不纳入、门禁缺失零请求、单 `run_id` 最终提交 | README、BLACKBOX、REPO_MAP、handoff |
 | 证据格式或 EvidenceStore | 最终提交、两份 SHA 绑定、提交后不可写、篡改隔离、脱敏 | BLACKBOX、ADR、handoff |
 | run provenance / `evidence_integrity` | MANUAL/SCHEDULED 来源、场景契约、Runner 版本、目标/设备/授权脱敏指纹、版本基线；目录 `run_id` 绑定、SHA/最终提交篡改后 fail-closed | BLACKBOX、REPO_MAP、handoff |
 | 本机 API 或响应模型 | 允许/拒绝路由、只接受登记 `scenario_id`、查询和取消 | README、BLACKBOX、REPO_MAP |
 | API 版本或机器合同 | `/api/v1` 与 legacy alias 同处理器、Location、严格未知字段、OpenAPI/Schema/Registry、构建后的 React 资产、Recording Transport 零目标请求 | API_COMPATIBILITY、REPO_MAP、handoff |
 | 历史分页/索引 | 稳定 cursor 不重不漏、筛选绑定、坏索引回退且原证据字节不变、终态缓存/锁释放、1,000/10,000 容量基准 | BLACKBOX、HISTORY_CAPACITY、handoff |
 | 健康、日志或本机身份 | liveness/readiness/metrics、结构化脱敏日志与 correlation、能力过期/恶意 Origin、第二实例写盘前退出、通知禁用和目标重试 0 | ARCHITECTURE、RUNBOOK、THREAT_MODEL、handoff |
-| 验收批次 | 固定 9 轨、自动 run 的场景/终态/完整性/授权窗/冻结环境校验、读取时重新校验、人工字段/授权窗、受控归因/缺陷引用、脱敏环境档案、原子持久化、坏状态 fail-closed；`READY_FOR_OWNER_REVIEW` 不映射为 PASS | README、BLACKBOX、REPO_MAP、handoff |
+| 验收批次 | schema v2 固定 5 自动+12 人工/外部轨道、legacy v1 冻结、新状态/风险例外、自动 run 完整性/授权窗/冻结环境校验、读取时重新校验；`READY_FOR_OWNER_REVIEW` 不映射为 PASS | README、BLACKBOX、REPO_MAP、handoff |
 | 调度配置、计划或台账 | 默认零请求、受限字段保存不执行、固定计划/场景 allowlist、授权有效期、时区/窗口、单次触发、防重复、无排队/重试/补跑、非 PASS/坏证据暂停、重启恢复 | README、BLACKBOX、TESTING、REPO_MAP、handoff |
 | React 前端 | typecheck、lint、Vitest、build；桌面网页端 hash 模块导航、单模块显示、刷新和浏览器历史；Playwright 只用模拟 API 或默认阻断态 | 不把页面测试写成现场 PASS |
 | 回归趋势与基线对比 | 同场景终态筛选、默认上一次/切换旧基线、步骤新增异常与恢复、耗时差、证据完整性、单记录空态、浏览器流程 | 历史趋势不外推为当前现场 PASS |
@@ -83,7 +83,7 @@ git diff --check
 每条现场轨道开始前同时满足：
 
 - 负责人明确授权本次轨道、目标、时间和设备；
-- 目标精确为 `http://XZA000766616.lhwork.net:18000/`；
+- 目标精确为 `http://XZA000766616.lhwork.net/`，默认 HTTP 80；短主机只能由固定场景选择；
 - 使用 Windows 64 位、Revit 2019、WebView2、公司内网和非生产项目或副本；
 - 安装轨道具有管理员权限，且 Revit/Revit.exe 已退出；
 - 身份来自本设备首次安装或批准的一次性测试身份，不复制生产身份；
@@ -109,14 +109,14 @@ git diff --check
 ## 7. 固定场景执行规则
 
 1. 配置变化后，只在确认监听属于本项目并获准后重启；重新读取本机 `/api/status` 和 `/api/scenarios`。
-2. 一次只提交一个登记场景，例如 `{"scenario_id":"service.blackbox.foundation.v2"}`；一键主线也只提交固定 `service.blackbox.acceptance-suite.v1`，不得接受客户端自定义场景数组。
+2. 一次只提交一个登记场景，例如 `{"scenario_id":"service.blackbox.foundation.v3"}`；一键主线也只提交固定 `service.blackbox.acceptance-suite.v2`，不得接受客户端自定义场景数组。
 3. 一次现场场景只创建一个新 `run_id`；步骤由执行器串行运行，自动重试为 0。
 4. `202 Accepted` 后只查询同一 run，不能用旧历史替代当前状态。
 5. 任一前置失败时，Command 后续步骤必须 `BLOCKED` 且不发送请求。
 6. 只审阅脱敏摘要和最终提交，不输出原始身份或正文。
 7. 超时、断连、响应过大、没有终态、目标不符、证据不完整或执行器异常时停止。
 
-主线 suite 固定覆盖 F2-01～F2-12、E2-01～E2-02、C2-01～C2-03。Command 场景本身复用 E2 前置；suite 只执行这一组紧邻 C2 的 E2，不先额外运行一次独立 Executor 场景，因此 17 项和 17 个目标请求一一对应。SSE 继续单独运行和授权。
+主线 suite 固定覆盖 Foundation v3、Release v1、Executor v3 和 Command v3。Command 场景复用紧邻的 Executor 前置，不先额外运行独立 Executor 场景；case 数量和方案编号映射来自后端目录。SSE 继续单独运行和授权。
 
 原因确认、契约或实现修复、离线回归和新的明确授权都完成后，才能在新的测试时点创建新的唯一 run。该规则不是自动重试。
 
@@ -124,7 +124,7 @@ git diff --check
 
 ### 受控定时计划
 
-定时回归只能使用代码登记的 `weekday.foundation.v1` 调度 `service.blackbox.foundation.v2`。初始配置是在 `Asia/Shanghai` 的周一至周五 `10:00`；页面可选择星期一至星期日中的任意非空组合，并把触发时间调整为服务器约定的 `09:00–18:00` 窗口内任意 `HH:mm`。开放窗口只是一项时间门禁，不是长期或单次测试授权。
+定时回归只能使用代码登记的 `weekday.foundation.v2` 调度轻量 `service.blackbox.foundation.v3`。旧 v1 计划和 ledger 只读保留为 `LEGACY_CONTRACT_DISABLED`，启用状态和授权不得继承。初始配置是在 `Asia/Shanghai` 的周一至周五 `10:00`；开放窗口只是一项时间门禁，不是长期或单次测试授权。
 
 离线测试必须用可控时钟和假执行入口覆盖：
 
@@ -137,7 +137,7 @@ git diff --check
 - 自动重试始终为 0，对同一个 `run_id` 的只读轮询不算重试；
 - 被调度 run 的任一非 `PASSED` 终态，或 `final.commit` 缺失、篡改、SHA/ID 不一致，都会进入 `SUSPENDED` 并给出复核原因；
 - 重启能恢复 `runtime_root/schedules/` 下的状态和 occurrence 台账，但不会重复发送请求；
-- `GET /api/schedules` 仅返回脱敏摘要；`PUT /api/schedules/weekday-foundation-v1` 只接受完整的 `enabled`、单个 `scenario_id`、`weekdays`、`time_local`，拒绝未知字段、场景数组和非 allowlist 场景；
+- `GET /api/schedules` 仅返回脱敏摘要；`PUT /api/schedules/weekday-foundation-v2` 只接受完整的 `enabled`、单个 `scenario_id`、`weekdays`、`time_local`，拒绝未知字段、场景数组和非 allowlist 场景；
 - 保存计划不调用 `TickAsync` / `StartAsync`，不创建 `run_id`、claim occurrence 或写启动台账，且不会补跑保存时已经到时的 occurrence；写盘失败保持旧配置；
 - 当前 `allowed_scenario_ids` 只有 Foundation，Executor、Command、SSE 和主线 suite 不得继承 Foundation 的长期调度授权；
 - ProofBoard 分开显示调度 trigger 和 run 状态，不把 `SKIPPED` 写成 `BLOCKED`，不把局部 PASS 汇总成系统 PASS。

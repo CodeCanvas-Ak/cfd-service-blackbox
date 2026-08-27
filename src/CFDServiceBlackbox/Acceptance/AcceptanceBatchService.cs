@@ -65,6 +65,8 @@ public sealed partial class AcceptanceBatchService : IAcceptanceBatchService
         var now = _clock.GetUtcNow();
         var batch = new AcceptanceBatch
         {
+            SchemaVersion = AcceptanceContract.CurrentSchemaVersion,
+            ContractId = AcceptanceContract.CurrentId,
             BatchId = "ab_" + Guid.NewGuid().ToString("N"),
             Label = normalized.Label!,
             DeviceAlias = normalized.DeviceAlias!,
@@ -100,6 +102,8 @@ public sealed partial class AcceptanceBatchService : IAcceptanceBatchService
             var batch = await _store.GetAsync(batchId, cancellationToken).ConfigureAwait(false);
             if (batch is null)
                 return Failure("ACCEPTANCE_BATCH_NOT_FOUND", "找不到指定验收批次。");
+            if (batch.ReadOnly)
+                return Failure("ACCEPTANCE_BATCH_READ_ONLY", "旧契约验收批次已冻结，只允许读取。请为当前 2.0.6 契约创建新批次。");
 
             var track = batch.Tracks.SingleOrDefault(item =>
                 string.Equals(item.TrackId, trackId, StringComparison.Ordinal));
@@ -127,7 +131,10 @@ public sealed partial class AcceptanceBatchService : IAcceptanceBatchService
         EnsureInitialized();
         var batches = await _store.ListAsync(cancellationToken).ConfigureAwait(false);
         foreach (var batch in batches)
-            await RevalidateAutomatedTracksAsync(batch, cancellationToken).ConfigureAwait(false);
+            if (batch.ReadOnly)
+                EnrichLegacyTracks(batch);
+            else
+                await RevalidateAutomatedTracksAsync(batch, cancellationToken).ConfigureAwait(false);
         return batches.OrderByDescending(batch => batch.CreatedAtUtc).ToArray();
     }
 
@@ -137,7 +144,12 @@ public sealed partial class AcceptanceBatchService : IAcceptanceBatchService
         if (!IsSafeBatchId(batchId)) return null;
         var batch = await _store.GetAsync(batchId, cancellationToken).ConfigureAwait(false);
         if (batch is not null)
-            await RevalidateAutomatedTracksAsync(batch, cancellationToken).ConfigureAwait(false);
+        {
+            if (batch.ReadOnly)
+                EnrichLegacyTracks(batch);
+            else
+                await RevalidateAutomatedTracksAsync(batch, cancellationToken).ConfigureAwait(false);
+        }
         return batch;
     }
 
@@ -155,6 +167,7 @@ public sealed partial class AcceptanceBatchService : IAcceptanceBatchService
             request.ReviewerAlias is not null ||
             request.EvidenceReference is not null ||
             request.ObservedAtUtc is not null ||
+            request.RiskAuthorizationReference is not null ||
             !TryNormalizeAttribution(request, out var attributionCategory, out var defectReference))
             return Failure("ACCEPTANCE_AUTOMATED_TRACK_INPUT_INVALID", "自动轨道只接受受控 run_id 关联。");
 
@@ -267,6 +280,20 @@ public sealed partial class AcceptanceBatchService : IAcceptanceBatchService
             !TryNormalizeAttribution(request, out var attributionCategory, out var defectReference))
             return Failure("ACCEPTANCE_MANUAL_TRACK_INPUT_INVALID", "人工轨道复核字段不符合受控格式或授权时间窗。");
 
+        var isRiskAccepted = string.Equals(
+            request.Status,
+            AcceptanceManualTrackStatuses.RiskAccepted,
+            StringComparison.Ordinal);
+        var isNotApplicable = string.Equals(
+            request.Status,
+            AcceptanceManualTrackStatuses.NotApplicable,
+            StringComparison.Ordinal);
+        if (isRiskAccepted && !string.Equals(track.TrackId, AcceptanceTrackIds.UpdateE2E, StringComparison.Ordinal) ||
+            isNotApplicable && !string.Equals(track.TrackId, AcceptanceTrackIds.LegacyBootstrap, StringComparison.Ordinal) ||
+            isRiskAccepted && !IsSafeAuthorizationReference(request.RiskAuthorizationReference) ||
+            !isRiskAccepted && request.RiskAuthorizationReference is not null)
+            return Failure("ACCEPTANCE_MANUAL_STATUS_NOT_ALLOWED", "NOT_APPLICABLE 仅允许 legacy_bootstrap；RISK_ACCEPTED 仅允许 update_e2e 且必须提供直接风险授权引用。");
+
         track.Status = request.Status;
         track.RunId = null;
         track.ReviewerAlias = request.ReviewerAlias!.Trim();
@@ -274,6 +301,9 @@ public sealed partial class AcceptanceBatchService : IAcceptanceBatchService
         track.ObservedAtUtc = request.ObservedAtUtc;
         track.AttributionCategory = attributionCategory;
         track.InternalDefectReference = defectReference;
+        track.RiskAuthorizationReferenceFingerprint = isRiskAccepted
+            ? Fingerprint(request.RiskAuthorizationReference!.Trim())
+            : null;
         return null;
     }
 
@@ -327,10 +357,9 @@ public sealed partial class AcceptanceBatchService : IAcceptanceBatchService
             !string.IsNullOrWhiteSpace(request.AuthorizationState),
             request.LastOnlineAtUtc is not null
         };
-        if (valuesPresent.All(present => !present)) return true;
         return valuesPresent.All(present => present) &&
-               VersionAliasPattern().IsMatch(request.RevitVersion!.Trim()) &&
-               VersionAliasPattern().IsMatch(request.ExecutorVersion!.Trim()) &&
+               string.Equals(request.RevitVersion!.Trim(), AcceptanceContract.CurrentRevitVersion, StringComparison.Ordinal) &&
+               string.Equals(request.ExecutorVersion!.Trim(), AcceptanceContract.CurrentExecutorVersion, StringComparison.Ordinal) &&
                AcceptanceAuthorizationStates.All.Contains(request.AuthorizationState!.Trim()) &&
                request.LastOnlineAtUtc!.Value.Offset == TimeSpan.Zero &&
                request.LastOnlineAtUtc >= request.AuthorizedFromUtc &&
@@ -355,20 +384,32 @@ public sealed partial class AcceptanceBatchService : IAcceptanceBatchService
 
     private static List<AcceptanceTrack> BuildFixedTracks()
     {
-        var tracks = AcceptanceTrackIds.AutomatedScenarioIds.Select(pair => new AcceptanceTrack
+        return AcceptanceTrackCatalog.Current.Select(definition => new AcceptanceTrack
         {
-            TrackId = pair.Key,
-            Kind = AcceptanceTrackKinds.Automated,
-            ScenarioId = pair.Value,
-            Status = AcceptanceTrackStatuses.NotLinked
+            TrackId = definition.TrackId,
+            Title = definition.Title,
+            Description = definition.Description,
+            RequirementIds = definition.RequirementIds,
+            AllowedStatuses = definition.AllowedStatuses,
+            Kind = definition.Kind,
+            ScenarioId = definition.ScenarioId,
+            Status = definition.Kind == AcceptanceTrackKinds.Automated
+                ? AcceptanceTrackStatuses.NotLinked
+                : AcceptanceTrackStatuses.NotReviewed
         }).ToList();
-        tracks.AddRange(AcceptanceTrackIds.Manual.Select(trackId => new AcceptanceTrack
+    }
+
+    private static void EnrichLegacyTracks(AcceptanceBatch batch)
+    {
+        foreach (var track in batch.Tracks)
         {
-            TrackId = trackId,
-            Kind = AcceptanceTrackKinds.Manual,
-            Status = AcceptanceTrackStatuses.NotReviewed
-        }));
-        return tracks;
+            var definition = AcceptanceTrackCatalog.FindLegacy(track.TrackId);
+            if (definition is null) continue;
+            track.Title = definition.Title;
+            track.Description = definition.Description;
+            track.RequirementIds = definition.RequirementIds;
+            track.AllowedStatuses = definition.AllowedStatuses;
+        }
     }
 
     internal static bool IsRestrictedLabel(string? value)
@@ -423,9 +464,6 @@ public sealed partial class AcceptanceBatchService : IAcceptanceBatchService
 
     [GeneratedRegex("^controlled-evidence:[A-Za-z0-9][A-Za-z0-9._-]{0,95}$", RegexOptions.CultureInvariant)]
     private static partial Regex ControlledEvidencePattern();
-
-    [GeneratedRegex("^[A-Za-z0-9][A-Za-z0-9._+-]{0,31}$", RegexOptions.CultureInvariant)]
-    private static partial Regex VersionAliasPattern();
 
     [GeneratedRegex("^internal-defect:[A-Za-z0-9][A-Za-z0-9._-]{0,63}$", RegexOptions.CultureInvariant)]
     private static partial Regex InternalDefectPattern();

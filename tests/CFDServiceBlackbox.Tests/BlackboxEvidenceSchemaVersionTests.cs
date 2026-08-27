@@ -23,7 +23,13 @@ public sealed class BlackboxEvidenceSchemaVersionTests
             var directory = RunDirectory(store, run.RunId);
 
             using (var result = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(directory, "result.json"))))
+            {
                 Assert.Equal(PersistenceSchema.CurrentVersion, result.RootElement.GetProperty("schema_version").GetInt32());
+                var provenance = result.RootElement.GetProperty("provenance");
+                Assert.Equal(BlackboxScenarioIds.ContractId, provenance.GetProperty("contract_id").GetString());
+                Assert.Equal("20b44ad7d7137f224e98cd9cc43728c060208efe", provenance.GetProperty("executor_source_commit").GetString());
+                Assert.Equal("dfa99de9395b866fb80c9384aa7dbde380433830", provenance.GetProperty("release_commit").GetString());
+            }
             foreach (var line in await File.ReadAllLinesAsync(Path.Combine(directory, "events.jsonl")))
             {
                 using var runEvent = JsonDocument.Parse(line);
@@ -39,7 +45,7 @@ public sealed class BlackboxEvidenceSchemaVersionTests
     }
 
     [Fact]
-    public async Task Legacy_unversioned_golden_evidence_is_read_only_compatible_and_normalized_in_memory()
+    public async Task Legacy_v1_golden_evidence_keeps_missing_current_provenance_explicitly_unknown_without_rewrite()
     {
         var root = NewTempRoot();
         try
@@ -49,7 +55,7 @@ public sealed class BlackboxEvidenceSchemaVersionTests
             Directory.CreateDirectory(directory);
             const string commitId = "legacy-commit";
             var result = $$"""
-                {"run_id":"{{runId}}","scenario_id":"service.blackbox.foundation.v1","state":"PASSED","started_at_utc":"2026-08-20T00:00:00Z","ended_at_utc":"2026-08-20T00:00:01Z","duration_ms":1000,"observed_code":"LEGACY_GOLDEN_PASS","final_commit_id":"{{commitId}}"}
+                {"schema_version":1,"run_id":"{{runId}}","scenario_id":"service.blackbox.foundation.v1","state":"PASSED","started_at_utc":"2026-08-20T00:00:00Z","ended_at_utc":"2026-08-20T00:00:01Z","duration_ms":1000,"observed_code":"LEGACY_GOLDEN_PASS","provenance":{"run_origin":"MANUAL","scenario_contract_id":"service.blackbox.foundation.v1","runner_version":"1.0.0","expected_revit_version":"2019","expected_executor_version":"2.0.3"},"final_commit_id":"{{commitId}}"}
                 """;
             var events = $$"""
                 {"timestamp_utc":"2026-08-20T00:00:01Z","type":"run.completed","state":"PASSED","code":"LEGACY_GOLDEN_PASS","final_commit_id":"{{commitId}}"}
@@ -71,8 +77,13 @@ public sealed class BlackboxEvidenceSchemaVersionTests
             var read = await store.ReadRunAsync(runId);
 
             Assert.Equal(BlackboxRunState.PASSED, read!.State);
-            Assert.Equal(PersistenceSchema.CurrentVersion, read.SchemaVersion);
+            Assert.Equal(1, read.SchemaVersion);
             Assert.Equal(BlackboxEvidenceIntegrityStates.Verified, read.EvidenceIntegrity);
+            Assert.Equal("service.blackbox.foundation.v1", read.Provenance?.ScenarioContractId);
+            Assert.Equal("2.0.3", read.Provenance?.ExpectedExecutorVersion);
+            Assert.Equal(BlackboxRunProvenance.LegacyUnknownValue, read.Provenance?.ContractId);
+            Assert.Equal(BlackboxRunProvenance.LegacyUnknownValue, read.Provenance?.ExecutorSourceCommit);
+            Assert.Equal(BlackboxRunProvenance.LegacyUnknownValue, read.Provenance?.ReleaseCommit);
             Assert.Equal(before, await SnapshotFilesAsync(directory));
         }
         finally
@@ -203,7 +214,13 @@ public sealed class BlackboxEvidenceSchemaVersionTests
         StartedAtUtc = DateTimeOffset.Parse("2026-08-26T00:00:00Z"),
         EndedAtUtc = DateTimeOffset.Parse("2026-08-26T00:00:01Z"),
         DurationMs = 1000,
-        ObservedCode = "FOUNDATION_ALL_PASSED"
+        ObservedCode = "FOUNDATION_ALL_PASSED",
+        Provenance = new BlackboxRunProvenance
+        {
+            ScenarioContractId = BlackboxScenarioIds.Foundation,
+            ExpectedRevitVersion = "2019",
+            ExpectedExecutorVersion = "2.0.6"
+        }
     };
 
     private static string Sha256(string path) =>
