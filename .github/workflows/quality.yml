@@ -82,5 +82,9 @@ jobs:
         shell: pwsh
         run: ./scripts/Test-CleanInstallFixture.ps1
 
+      - name: Update rollback and future-version offline fixture
+        shell: pwsh
+        run: ./scripts/Test-UpdateRollbackFixture.ps1
+
       - name: Check whitespace errors
         run: git diff --check

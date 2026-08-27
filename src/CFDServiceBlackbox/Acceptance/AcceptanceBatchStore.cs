@@ -212,11 +212,16 @@ internal sealed class AcceptanceBatchStore
                 }
                 else if (manualTrackIds.Contains(track.TrackId, StringComparer.Ordinal))
                 {
+                    var manualDefinition = isLegacy
+                        ? AcceptanceTrackCatalog.FindLegacy(track.TrackId)
+                        : AcceptanceTrackCatalog.Find(track.TrackId);
                     var notReviewed = track.Status == AcceptanceTrackStatuses.NotReviewed &&
                                       track.ReviewerAlias is null &&
                                       track.EvidenceReference is null &&
                                       track.ObservedAtUtc is null;
                     var reviewed = AcceptanceManualTrackStatuses.All.Contains(track.Status) &&
+                                   manualDefinition is not null &&
+                                   manualDefinition.AllowedStatuses.Contains(track.Status, StringComparer.Ordinal) &&
                                    AcceptanceBatchService.IsSafeAlias(track.ReviewerAlias) &&
                                    AcceptanceBatchService.IsControlledEvidenceReference(track.EvidenceReference) &&
                                    track.ObservedAtUtc is not null &&

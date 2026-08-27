@@ -182,6 +182,8 @@ dotnet build .\CFDServiceBlackbox.sln -c Release --no-restore
 dotnet test .\CFDServiceBlackbox.sln -c Release --no-build --no-restore
 
 & .\scripts\Test-RepositoryHygiene.ps1
+& .\scripts\Test-CleanInstallFixture.ps1
+& .\scripts\Test-UpdateRollbackFixture.ps1
 git diff --check
 ```
 
@@ -209,5 +211,7 @@ git diff --check
 - 两台设备编排或网络断开；
 - 独立 Revit 业务 Oracle；
 - 正常 AI Prompt、模型回复、会话或 Provider 测试。
+
+`scripts/Test-CleanInstallFixture.ps1` 与 `scripts/Test-UpdateRollbackFixture.ps1` 是仅离线的安装清单和更新回滚 fixture；它们只在临时目录中运行，并以 `field_acceptance=NOT_EXECUTED` 标记，不能被当作上述人工/现场轨道的通过证据。
 
 这些是完整切流方案的一部分，但必须用人工验收、`cfd-proof-runner` 或另行批准的专用协议工具完成。实现新轨道前先确定协议 schema、身份、设备、模型和证据边界，不能扩展现有接口为任意代理。

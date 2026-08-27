@@ -191,6 +191,30 @@ describe("blackboxApi acceptance batches", () => {
     await expect(blackboxApi.getAcceptanceBatches()).rejects.toThrow("服务返回的验收批次列表不完整。");
   });
 
+  it("rejects a manual current status that is outside the server-declared scope", async () => {
+    const malformed = {
+      ...batch,
+      tracks: batch.tracks.map((track) => track.track_id === "command_oracle"
+        ? { ...track, status: "RISK_ACCEPTED" }
+        : track),
+    };
+    requestJsonMock.mockResolvedValueOnce({ batches: [malformed] });
+
+    await expect(blackboxApi.getAcceptanceBatches()).rejects.toThrow("服务返回的验收批次列表不完整。");
+  });
+
+  it("rejects unknown automated terminal statuses from the server", async () => {
+    const malformed = {
+      ...batch,
+      tracks: batch.tracks.map((track) => track.track_id === "foundation"
+        ? { ...track, status: "READY_FOR_OWNER_REVIEW" }
+        : track),
+    };
+    requestJsonMock.mockResolvedValueOnce({ batches: [malformed] });
+
+    await expect(blackboxApi.getAcceptanceBatches()).rejects.toThrow("服务返回的验收批次列表不完整。");
+  });
+
   it("submits the full authorization reference only in the create request", async () => {
     const request = {
       label: batch.label,

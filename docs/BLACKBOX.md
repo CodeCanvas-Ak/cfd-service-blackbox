@@ -31,6 +31,12 @@
 
 因此，前三阶段中的前两阶段已完成本机实现，但尚未形成正式服务器现场结论；第三阶段仍是外部设备验收，不应伪装为已完成的自动化阶段。该拆分与正式方案的授权、证据和切流门禁保持一致。
 
+## 后续阶段的离线实现状态
+
+正式方案第 11～15.3 节中，能够在不接触真实服务器、安装器或 Revit 的部分已补为隔离 fixture：`scripts/Test-UpdateRollbackFixture.ps1` 在 `%TEMP%` 下合成 2.0.6→2.0.7 的 metadata、pending、partial、SHA/size、staging/apply 和 transient 清理，并注入 staged-tree、root commit、Updater commit、manifest repair、post-verify 五个失败点及摘要篡改、缺失/额外 payload、路径穿越、绝对路径、User 数据路径、重复 entry、Revit 运行中八个安全变异。所有失败都要求旧 Revit 树、Updater、manifest 和用户数据保持不变，输出固定为 `field_acceptance=NOT_EXECUTED`；这只能证明本地回滚/更新编排契约，不能替代真实版本 E2E。
+
+验收批次服务与前端解析器也会对人工轨道的 `allowed_statuses` 和自动化终态做 fail-closed 校验，避免越权状态被解释为通过。WebSocket 认证/断线/多设备、正常 AI SSE/会话、退出与网络中断、安装/enrollment、代理恢复和正式部署仍必须在批准的隔离设备或外部受控证据轨道完成。
+
 ## 隔离和授权边界
 
 - CFDServiceBlackbox 独立监听 `http://127.0.0.1:43120`；同级 `cfd-proof-runner` 使用 `43119`，两者没有源码、解决方案或运行时依赖。

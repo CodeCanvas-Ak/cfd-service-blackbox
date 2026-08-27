@@ -12,7 +12,17 @@ function Assert-Condition([bool] $Condition, [string] $Message) {
 }
 
 function Write-Utf8NoBom([string] $Path, [string] $Content) {
-    [IO.File]::WriteAllText($Path, $Content, [Text.UTF8Encoding]::new($false))
+    $encoding = [Text.UTF8Encoding]::new($false)
+    for ($attempt = 1; $attempt -le 5; $attempt++) {
+        try {
+            [IO.File]::WriteAllText($Path, $Content, $encoding)
+            return
+        }
+        catch [IO.IOException] {
+            if ($attempt -eq 5) { throw }
+            Start-Sleep -Milliseconds 100
+        }
+    }
 }
 
 function Resolve-SafeChild([string] $Root, [string] $RelativePath) {
@@ -71,8 +81,15 @@ function Invoke-SyntheticUpdate($Fixture, [string] $FailureStage, [hashtable] $M
             @{ path = 'config.json'; source = (Join-Path $Fixture.Payload 'config.json') },
             @{ path = 'Updater.exe'; source = (Join-Path $Fixture.Payload 'Updater.exe') }
         )
+        if ($Mutation.ContainsKey('missing')) { $entries = @($entries | Where-Object { $_.path -ne [string]$Mutation.missing }) }
+        if ($Mutation.ContainsKey('extra')) { $entries += @{ path = 'Unexpected.txt'; source = (Join-Path $Fixture.Payload 'Main.dll') } }
         if ($Mutation.ContainsKey('path')) { $entries += @{ path = $Mutation.path; source = (Join-Path $Fixture.Payload 'Main.dll') } }
         if ($Mutation.ContainsKey('duplicate')) { $entries += @{ path = 'Main.dll'; source = (Join-Path $Fixture.Payload 'Main.dll') } }
+        $expectedEntries = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        foreach ($expected in @('Main.dll', 'config.json', 'Updater.exe')) { [void]$expectedEntries.Add($expected) }
+        $declaredEntries = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        foreach ($entry in $entries) { [void]$declaredEntries.Add([string]$entry.path) }
+        Assert-Condition ($declaredEntries.SetEquals($expectedEntries)) 'UNEXPECTED_OR_MISSING_ENTRY'
         $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
         foreach ($entry in $entries) {
             Assert-Condition $seen.Add([string]$entry.path) "DUPLICATE_ENTRY:$($entry.path)"
@@ -221,20 +238,24 @@ try {
         $fixture = New-Fixture $testRoot
         Assert-Condition (-not (Invoke-SyntheticUpdate $fixture $stage)) "Failure stage '$stage' unexpectedly passed."
     }
-    foreach ($mutation in @(
+    $mutations = @(
         @{ name = 'digest'; digest = $true },
+        @{ name = 'missing payload'; missing = 'config.json' },
+        @{ name = 'extra payload'; extra = $true },
         @{ name = 'path traversal'; path = '../escape.dll' },
         @{ name = 'absolute path'; path = [IO.Path]::GetFullPath((Join-Path $testRoot 'escape.dll')) },
+        @{ name = 'user data path'; path = 'user-data.txt' },
         @{ name = 'duplicate entry'; duplicate = $true },
         @{ name = 'Revit running'; running_revit = $true }
-    )) {
+    )
+    foreach ($mutation in $mutations) {
         Remove-Item -LiteralPath $testRoot -Recurse -Force
         [IO.Directory]::CreateDirectory($testRoot) | Out-Null
         $fixture = New-Fixture $testRoot
         Assert-Condition (-not (Invoke-SyntheticUpdate $fixture '' $mutation)) "Mutation '$($mutation.name)' unexpectedly passed."
     }
     Test-FutureVersionAutoUpdate $testRoot
-    Write-Output "Update rollback fixture tests passed: injected_stages=$($stages.Count); safety_mutations=5; future_version_gate=2.0.6-to-2.0.7; field_acceptance=NOT_EXECUTED"
+    Write-Output "Update rollback fixture tests passed: injected_stages=$($stages.Count); safety_mutations=$($mutations.Count); future_version_gate=2.0.6-to-2.0.7; field_acceptance=NOT_EXECUTED"
 }
 finally {
     if (($createdRoot -or $ownedRunRoot) -and (Test-Path -LiteralPath $testRoot)) {
