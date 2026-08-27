@@ -18,6 +18,7 @@ public sealed record BlackboxCase(
 public static class BlackboxCaseCatalog
 {
     public const string CanonicalSetupPath = "/downloads/revit/2.0.6/CopilotForDesign-Setup.exe";
+    public const string CompatibleDownloadPagePath = "/downloads/revit/production-next/";
     public const string CompatibleSetupPath = "/downloads/revit/production-next/2.0.6/CopilotForDesign-ProductionNext-Setup.exe";
     public const string CanonicalUpdatePath = "/downloads/revit/updates/production/2.0.6/CopilotForDesign-Update.zip";
 
@@ -111,6 +112,8 @@ public static class BlackboxCaseCatalog
     {
         var cases = new List<BlackboxCase>
         {
+            new("R1-P006-COMPAT-PAGE", HttpMethod.Get, CompatibleDownloadPagePath, "隐藏兼容下载页",
+                o => Get(CompatibleDownloadPagePath, o)),
             new("R1-P006-SETUP-CANONICAL", HttpMethod.Get, CanonicalSetupPath, "canonical 2.0.6 Setup",
                 o => Artifact(CanonicalSetupPath, o, BlackboxArtifactKind.SetupExecutable)),
             new("R1-P006-SETUP-COMPAT", HttpMethod.Get, CompatibleSetupPath, "兼容 2.0.6 Setup 与 canonical 字节一致",
@@ -136,12 +139,17 @@ public static class BlackboxCaseCatalog
             new("R1-P009-UNSUPPORTED-SOFTWARE", HttpMethod.Get, "/api/update/check?software=autocad&current_version=2.0.5&channel=production", "非 Revit production 查询安全失败",
                 o => Get("/api/update/check?software=autocad&current_version=2.0.5&channel=production", o))
         };
-        foreach (var endpoint in new[] { CanonicalSetupPath, CanonicalUpdatePath })
+        // Both the canonical Setup and the hidden compatibility Setup are
+        // download resources.  Keep the same GET-only method matrix on all
+        // three fixed artifact URLs so a compatibility alias cannot become a
+        // write or metadata side-channel.
+        foreach (var endpoint in new[] { CanonicalSetupPath, CompatibleSetupPath, CanonicalUpdatePath })
         foreach (var method in new[] { HttpMethod.Head, HttpMethod.Post, HttpMethod.Put, HttpMethod.Patch, HttpMethod.Delete, HttpMethod.Options })
         {
             var capturedEndpoint = endpoint;
             var capturedMethod = method;
-            var kind = endpoint == CanonicalSetupPath ? "SETUP" : "UPDATE";
+            var kind = endpoint == CanonicalUpdatePath ? "UPDATE" :
+                endpoint == CompatibleSetupPath ? "COMPAT-SETUP" : "SETUP";
             cases.Add(new BlackboxCase($"R1-P008-{kind}-{method.Method}", method, endpoint, $"{kind} 拒绝 {method.Method}",
                 o => new BlackboxRequest(capturedMethod, capturedEndpoint, null, false, o.RequestTimeoutSeconds, CaptureBody: false)));
         }

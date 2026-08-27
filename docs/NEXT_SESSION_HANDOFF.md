@@ -52,7 +52,7 @@
 ### 3.3 ProofBoard
 
 - 场景、suite 分组、case/requirement、验收轨道、允许人工状态和数量均从后端契约派生；不再硬编码 2.0.3、旧 F2/E2/C2/S1 分组或 17 项产品文案。
-- 主线中的 Command 场景虽复用 Executor 前置，但 ProofBoard 按服务端轨道顺序首次认领 case，真实 36 项互斥显示为 9 / 24 / 2 / 1，不重复计算两个 E3 步骤；`/api/contracts` 前端守卫只接受当前 schema v2，继续拒绝 v1 和未知未来版本。
+- 主线中的 Command 场景虽复用 Executor 前置，但 ProofBoard 按服务端轨道顺序首次认领 case，当前 43 项互斥显示为 9 / 31 / 2 / 1，不重复计算两个 E3 步骤；Release 轨道包含隐藏兼容下载页和兼容 Setup 的 GET-only 方法矩阵；`/api/contracts` 前端守卫只接受当前 schema v2，继续拒绝 v1 和未知未来版本。
 - 调度 UI 明确区分可编辑 v2 与 legacy 只读 v1；验收 UI 只显示脱敏指纹，不显示完整响应、完整制品摘要、设备身份或授权正文。
 - 自动轨道可从已加载候选选择，也可输入更早历史的完整 `run_id`；后端仍重新校验场景、终态、证据完整性、授权窗口和冻结环境，避免最近 200 条视图成为错误的完整候选集。
 - 页面持续明确：`READY`、局部 `PASSED`、`RISK_ACCEPTED` 和 `READY_FOR_OWNER_REVIEW` 均不是完整切流 PASS。

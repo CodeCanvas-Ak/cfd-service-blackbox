@@ -119,6 +119,7 @@ public sealed class OperationalObservabilityTests
 
         Assert.True(snapshot.Ready);
         Assert.Equal("DEGRADED", snapshot.ServiceState);
+        Assert.Equal("ready", snapshot.Status);
         Assert.True(snapshot.ActiveRun);
         Assert.Equal("active-run", snapshot.ActiveRunId);
         Assert.Equal(1, snapshot.EvidenceWarningCount);
@@ -166,6 +167,7 @@ public sealed class OperationalObservabilityTests
 
         Assert.False(snapshot.Ready);
         Assert.Equal("NOT_READY", snapshot.ServiceState);
+        Assert.Equal("not_ready", snapshot.Status);
         Assert.True(snapshot.RuntimeDiskLow);
         Assert.Equal("RUNTIME_DISK_LOW", snapshot.RuntimeWarningCode);
         Assert.Equal(0, runs.StartCalls);

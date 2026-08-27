@@ -76,6 +76,23 @@ public sealed class BlackboxTransportTests
         Assert.Empty(handler.Requests);
     }
 
+    [Theory]
+    [InlineData("/downloads/revit/2.0.6/../release.json")]
+    [InlineData("/downloads/revit/2.0.6/%2e%2e/release.json")]
+    public async Task Encoded_or_literal_traversal_paths_are_rejected_before_network(string path)
+    {
+        var options = EnabledOptions();
+        var handler = new RecordingHandler(_ => throw new InvalidOperationException("handler must not be called"));
+        using var client = new HttpClient(handler);
+        var transport = new HttpBlackboxTransport(options, client);
+
+        var response = await transport.SendAsync(new BlackboxRequest(HttpMethod.Get, path, null, false, 3));
+
+        Assert.False(response.TransportSucceeded);
+        Assert.Equal("TARGET_PATH_NOT_ALLOWED", response.FailureCode);
+        Assert.Empty(handler.Requests);
+    }
+
     [Fact]
     public async Task Metadata_only_get_uses_declared_length_and_sanitized_headers_without_reading_body()
     {

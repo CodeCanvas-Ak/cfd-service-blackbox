@@ -494,6 +494,8 @@ public sealed class BlackboxExecutionTests
 
     private static BlackboxResponse? ReleaseResponseFor(BlackboxRequest request)
     {
+        if (request.Path == BlackboxCaseCatalog.CompatibleDownloadPagePath && request.Method == HttpMethod.Get)
+            return TestResponses.Html(200, "<html>Revit 2019 Executor 2.0.6 CopilotForDesign-ProductionNext-Setup.exe</html>");
         if (request.Path == BlackboxCaseCatalog.CanonicalSetupPath && request.Method == HttpMethod.Get)
             return ArtifactResponse("CopilotForDesign-Setup.exe", 1234, new string('a', 64));
         if (request.Path == BlackboxCaseCatalog.CompatibleSetupPath && request.Method == HttpMethod.Get)
@@ -528,7 +530,9 @@ public sealed class BlackboxExecutionTests
     }
 
     private static bool IsMethodRejection(BlackboxRequest request) =>
-        (request.Path == BlackboxCaseCatalog.CanonicalSetupPath || request.Path == BlackboxCaseCatalog.CanonicalUpdatePath) &&
+        (request.Path == BlackboxCaseCatalog.CanonicalSetupPath ||
+         request.Path == BlackboxCaseCatalog.CompatibleSetupPath ||
+         request.Path == BlackboxCaseCatalog.CanonicalUpdatePath) &&
         request.Method != HttpMethod.Get;
 
     private static BlackboxResponse ArtifactResponse(string fileName, long bytes, string sha256, string contentType = "application/octet-stream") =>
