@@ -64,6 +64,11 @@ public sealed class RuntimeDiskProbe : IRuntimeDiskProbe
 
 public sealed class OperationalSnapshot
 {
+    // Stable probe-facing status used by the formal health contract. Keep the
+    // richer service_state field below for local diagnostics and UI details.
+    [JsonPropertyName("status")]
+    public string Status => Ready ? "ready" : "not_ready";
+
     [JsonPropertyName("service_state")]
     public string ServiceState { get; init; } = "READY";
 

@@ -180,6 +180,60 @@ public sealed class BackendContractV206Tests
     }
 
     [Fact]
+    public void Production_update_unavailable_fixture_is_fail_closed_and_sanitized()
+    {
+        var unavailable = TestResponses.Json(503,
+            """{"error":"production_update_unavailable","detail":"release metadata mismatch"}""");
+        var leaked = TestResponses.Json(503,
+            """{"error":"production_update_unavailable","access_token":"secret"}""");
+
+        var accepted = BlackboxResponseValidator.Validate("R1-P009-METADATA-MISMATCH", unavailable);
+        var rejected = BlackboxResponseValidator.Validate("R1-P009-UNAVAILABLE", leaked);
+
+        Assert.Equal(BlackboxRunState.PASSED, accepted.State);
+        Assert.Equal(BlackboxRunState.FAILED, rejected.State);
+        Assert.Contains(rejected.Assertions, assertion => assertion.Name == "sensitive_fields_empty" && !assertion.Passed);
+    }
+
+    [Fact]
+    public void Release_method_matrix_covers_hidden_compatibility_setup()
+    {
+        var compatMethods = BlackboxCaseCatalog.ReleaseContractCases
+            .Where(item => item.DisplayPath == BlackboxCaseCatalog.CompatibleSetupPath)
+            .Where(item => item.Method != HttpMethod.Get)
+            .ToArray();
+
+        Assert.Equal(6, compatMethods.Length);
+        Assert.All(compatMethods, item => Assert.StartsWith("R1-P008-COMPAT-SETUP-", item.CaseId, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Hidden_compatibility_download_page_requires_current_revit_and_executor_copy()
+    {
+        var valid = TestResponses.Html(200,
+            "<html>Revit 2019 Executor 2.0.6 CopilotForDesign-ProductionNext-Setup.exe</html>");
+        var stale = TestResponses.Html(200,
+            "<html>Revit 2019 Executor 2.0.3 CopilotForDesign-ProductionNext-Setup.exe</html>");
+
+        Assert.Equal(BlackboxRunState.PASSED,
+            BlackboxResponseValidator.Validate("R1-P006-COMPAT-PAGE", valid).State);
+        Assert.Equal(BlackboxRunState.FAILED,
+            BlackboxResponseValidator.Validate("R1-P006-COMPAT-PAGE", stale).State);
+    }
+
+    [Fact]
+    public void Landing_page_rejects_unverified_revit_support_range_claim()
+    {
+        var broadClaim = TestResponses.Html(200, "<html>支持 Revit 2019-2024</html>");
+        var neutral = TestResponses.Html(200, "<html>Copilot for Design</html>");
+
+        Assert.Equal(BlackboxRunState.FAILED,
+            BlackboxResponseValidator.Validate("F3-P001-LANDING", broadClaim).State);
+        Assert.Equal(BlackboxRunState.PASSED,
+            BlackboxResponseValidator.Validate("F3-P001-LANDING", neutral).State);
+    }
+
+    [Fact]
     public void New_contract_results_never_emit_legacy_observed_codes()
     {
         var response = TestResponses.Json(200,

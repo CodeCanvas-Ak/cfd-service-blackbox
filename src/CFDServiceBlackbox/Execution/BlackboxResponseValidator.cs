@@ -87,7 +87,8 @@ public static class BlackboxResponseValidator
         return caseId switch
         {
             "F3-P001-SHORT-ENTRY" => ValidateShortEntry(response),
-            "F3-P001-LANDING" or "F3-P001-FLOATING" => ValidateHtmlPage(response, caseId, "正式页面"),
+            "F3-P001-LANDING" => ValidateLandingPage(response),
+            "F3-P001-FLOATING" => ValidateHtmlPage(response, caseId, "正式页面"),
             "F3-P002-LIVE" => ValidateHealth(response, "live", caseId),
             "F3-P002-READY" => ValidateHealth(response, "ready", caseId),
             "F3-P003-AGENT-STATE" => WithCaseCode(caseId, ValidateAgentState(response)),
@@ -96,6 +97,7 @@ public static class BlackboxResponseValidator
             "F3-P005-JSON-404" => ValidateApiNotFound(response),
             "R1-P006-SETUP-CANONICAL" => ValidateArtifact(response, BlackboxArtifactKind.SetupExecutable,
                 ExpectedCanonicalSetupFileName, expectedSetupSizeBytes, expectedSetupSha256, caseId),
+            "R1-P006-COMPAT-PAGE" => ValidateCompatibleDownloadPage(response),
             "R1-P006-SETUP-COMPAT" => ValidateArtifact(response, BlackboxArtifactKind.SetupExecutable,
                 ExpectedCompatibleSetupFileName, expectedSetupSizeBytes, expectedSetupSha256, caseId, identityMatch: true),
             "R1-P007-UPDATE-ZIP" => ValidateArtifact(response, BlackboxArtifactKind.UpdateZip,
@@ -107,6 +109,12 @@ public static class BlackboxResponseValidator
             "R1-P009-CURRENT" or "R1-P009-NO-DOWNGRADE" => WithCaseCode(caseId, ValidateUpdateCheck(response, false, 200, null, expectedUpdateSizeBytes, expectedUpdateSha256)),
             "R1-P009-UNKNOWN-CHANNEL" => WithCaseCode(caseId, ValidateUpdateCheck(response, false, 400, "unsupported_update_channel", expectedUpdateSizeBytes, expectedUpdateSha256)),
             "R1-P009-UNSUPPORTED-SOFTWARE" => WithCaseCode(caseId, ValidateUpdateCheck(response, false, 400, "unsupported_production_software", expectedUpdateSizeBytes, expectedUpdateSha256)),
+            // This branch is exercised by an isolated release fixture when
+            // the server detects that the ZIP or release metadata no longer
+            // matches.  It is intentionally not sent to a live production
+            // service, where the normal upgrade matrix must remain 200.
+            "R1-P009-METADATA-MISMATCH" or "R1-P009-UNAVAILABLE" =>
+                WithCaseCode(caseId, ValidateUpdateUnavailable(response)),
             "E3-P010-STATUS" => WithCaseCode(caseId, ValidateExecutorStatus(response, expectedRevitVersion, expectedExecutorVersion)),
             "E3-P011-REGISTRY" => WithCaseCode(caseId, ValidateCapabilitiesList(response, requireV206Baseline: true)),
             "C3-P012-EXECUTE" => WithCaseCode(caseId, ValidateReadonlyCommandExecution(response, requireV206Shape: true, expectedCommandOutputFields)),
@@ -142,6 +150,22 @@ public static class BlackboxResponseValidator
         var assertions = page.Assertions.Concat([A("same_approved_entry", same)]).ToArray();
         return Contract(page.State == BlackboxRunState.PASSED && same, "F3-P001-SHORT-ENTRY",
             "短主机与 FQDN 解析到同一批准入口；证据未保存 IP。", assertions);
+    }
+
+    private static BlackboxValidationResult ValidateLandingPage(BlackboxResponse response)
+    {
+        var page = ValidateHtmlPage(response, "F3-P001-LANDING", "正式落地页");
+        // The current release is certified only for Revit 2019.  Treat the
+        // known broad "2019-2024" marketing claim as a contract violation;
+        // an absent claim remains a neutral result so this black-box runner
+        // does not infer support from an otherwise generic HTML shell.
+        var broadSupportClaim = Regex.IsMatch(
+            response.Body ?? string.Empty,
+            @"Revit\s*2019\s*[-–—]\s*2024",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        var assertions = page.Assertions.Concat([A("revit_support_range_current", !broadSupportClaim)]).ToArray();
+        return Contract(page.State == BlackboxRunState.PASSED && !broadSupportClaim,
+            "F3-P001-LANDING", "正式落地页可达，且未声明未经验收的 Revit 2020–2024 支持范围。", assertions);
     }
 
     private static BlackboxValidationResult ValidateHealth(BlackboxResponse response, string expected, string code)
@@ -250,6 +274,23 @@ public static class BlackboxResponseValidator
         return Contract(assertions.All(a => a.Passed), "R1-P009", "production update 通道满足 2.0.6 升级和不降级契约。", assertions);
     }
 
+    private static BlackboxValidationResult ValidateUpdateUnavailable(BlackboxResponse response)
+    {
+        var json = TryParseObject(response.Body, out var root);
+        var error = json ? GetString(root, "error") : null;
+        var expected = string.Equals(error, "production_update_unavailable", StringComparison.Ordinal);
+        return Contract(
+            response.StatusCode == 503 && expected && json && SensitiveValuesEmpty(root),
+            "R1-P009-UNAVAILABLE",
+            "发布制品或 metadata 不一致时，production update 接口 fail-closed 返回 503。",
+            [
+                A("http_503", response.StatusCode == 503),
+                A("error_production_update_unavailable", expected),
+                A("json_object", json),
+                A("sensitive_fields_empty", json && SensitiveValuesEmpty(root))
+            ]);
+    }
+
     private static BlackboxValidationResult ValidateHtmlPage(BlackboxResponse response, string code, string label)
     {
         var html = IsHtml(response.ContentType);
@@ -292,6 +333,29 @@ public static class BlackboxResponseValidator
                 A("referrer_policy_no_referrer", response.HasNoReferrer),
                 A("cache_control_immutable", response.HasImmutableCache)
             ]);
+    }
+
+    private static BlackboxValidationResult ValidateCompatibleDownloadPage(BlackboxResponse response)
+    {
+        var html = IsHtml(response.ContentType);
+        var body = response.Body ?? string.Empty;
+        var hasRevit2019 = body.Contains("Revit", StringComparison.OrdinalIgnoreCase) &&
+                           body.Contains("2019", StringComparison.OrdinalIgnoreCase);
+        var hasExecutor206 = body.Contains("Executor", StringComparison.OrdinalIgnoreCase) &&
+                             body.Contains("2.0.6", StringComparison.OrdinalIgnoreCase);
+        var hasSetupFileName = body.Contains(ExpectedCompatibleSetupFileName, StringComparison.OrdinalIgnoreCase);
+        var nonEmpty = response.ResponseBytes > 0 && !string.IsNullOrWhiteSpace(body);
+        var assertions = new[]
+        {
+            A("http_200", response.StatusCode == 200),
+            A("content_type_html", html),
+            A("body_non_empty", nonEmpty),
+            A("revit_2019_present", hasRevit2019),
+            A("executor_2_0_6_present", hasExecutor206),
+            A("setup_filename_present", hasSetupFileName)
+        };
+        return Contract(assertions.All(item => item.Passed), "R1-P006-COMPAT-PAGE",
+            "隐藏兼容下载页明确说明 Revit 2019、Executor 2.0.6 和固定兼容安装包文件名。", assertions);
     }
 
     private static BlackboxValidationResult ValidateDownloadPage(BlackboxResponse response)

@@ -194,11 +194,23 @@ public sealed class HttpBlackboxTransport : IBlackboxTransport
     private bool TryBuildUri(string path, BlackboxAuthority authority, out Uri uri)
     {
         uri = default!;
+        string decodedPath;
+        try
+        {
+            decodedPath = Uri.UnescapeDataString(path ?? string.Empty);
+        }
+        catch (UriFormatException)
+        {
+            return false;
+        }
         if (string.IsNullOrWhiteSpace(path) ||
             !path.StartsWith("/", StringComparison.Ordinal) ||
             path.Contains('\\') ||
             path.Contains("..", StringComparison.Ordinal) ||
-            path.Contains("://", StringComparison.Ordinal))
+            path.Contains("://", StringComparison.Ordinal) ||
+            decodedPath.Contains('\\') ||
+            decodedPath.Contains("..", StringComparison.Ordinal) ||
+            decodedPath.Contains("://", StringComparison.Ordinal))
             return false;
         if (!BlackboxOptions.TryParseApprovedTarget(_options.TargetServiceBaseUrl, out var target))
             return false;
