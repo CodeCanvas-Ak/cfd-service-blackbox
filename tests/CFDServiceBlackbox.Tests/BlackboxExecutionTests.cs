@@ -305,7 +305,7 @@ public sealed class BlackboxExecutionTests
     }
 
     [Fact]
-    public async Task Sse_negative_v1_sends_no_prompt_and_requires_explicit_gate()
+    public async Task Sse_negative_v2_sends_no_prompt_and_uses_fixed_api_headers()
     {
         var testRoot = NewTempRoot();
         try
@@ -329,7 +329,10 @@ public sealed class BlackboxExecutionTests
             Assert.Equal(BlackboxRunState.PASSED, passed.State);
             Assert.Equal(new string?[] { null, "{}", "{bad-json" }, transport.Requests.Select(request => request.JsonBody).ToArray());
             Assert.DoesNotContain(transport.Requests, request => request.JsonBody?.Contains("message", StringComparison.OrdinalIgnoreCase) == true);
-            Assert.All(transport.Requests, request => Assert.False(request.IncludeDeviceIdentity));
+            Assert.False(transport.Requests[0].IncludeDeviceIdentity);
+            Assert.False(transport.Requests[0].IncludeFloatingClientHeader);
+            Assert.All(transport.Requests.Skip(1), request => Assert.True(request.IncludeDeviceIdentity));
+            Assert.All(transport.Requests.Skip(1), request => Assert.True(request.IncludeFloatingClientHeader));
         }
         finally
         {
