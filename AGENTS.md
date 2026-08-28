@@ -64,7 +64,6 @@ if (Test-Path -LiteralPath .git) {
 | 本项目从正式方案派生的自动化契约 | [`docs/BLACKBOX.md`](./docs/BLACKBOX.md) |
 | 测试分层、质量门和完整切流判定 | [`docs/TESTING.md`](./docs/TESTING.md) |
 | 代码入口、模块关系和调试路线 | [`docs/REPO_MAP.md`](./docs/REPO_MAP.md) |
-| 旧环境需求背景 | [`docs/reference/ORIGINAL_REQUIREMENTS_V0.1.md`](./docs/reference/ORIGINAL_REQUIREMENTS_V0.1.md) |
 
 历史清单、配置文件和交接记录都不能单独构成本次现场执行或正式切流授权。
 
