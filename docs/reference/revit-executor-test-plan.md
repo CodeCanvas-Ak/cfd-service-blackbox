@@ -1,14 +1,6 @@
 # Revit Executor 2.0.6 正式服务器系统测试与切流前验收方案
 
-> 文档性质：正式服务器建设与测试阶段的综合验收文档。测试完成后归档；后续版本应复制并更新版本契约，不能直接沿用旧结论。
->
-> 源码基线：提交 `20b44ad7d7137f224e98cd9cc43728c060208efe`（位于 2.0.6 release lineage；本轮没有单独的远端 fix 分支）。
->
-> 发布产物基线：`origin/release/formal-auto-update-2.0.6`，提交 `dfa99de9395b866fb80c9384aa7dbde380433830`。
->
 > 测试对象：正式服务器（Ubuntu）、XZA 内网入口、Revit Executor 2.0.6、正式内网流量的代理绕过策略、2.0.6 安装/更新产物以及 Floating/Agent 对外接口。
->
-> 安全边界：未获得对应授权前，不执行 Command、不发送 AI Prompt、不写入 Provider Key、不测试破坏性操作、不修改正式服务器、Windows 代理配置或测试设备身份。
 
 ## 1. 测试目标与总验收标准
 

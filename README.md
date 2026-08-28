@@ -115,6 +115,5 @@ Copy-Item .\blackbox.config.example.json .\blackbox.config.local.json
 5. [`docs/TESTING.md`](./docs/TESTING.md)：离线质量门、分轨现场验收和切流判定。
 6. [`docs/REPO_MAP.md`](./docs/REPO_MAP.md)：代码入口、模块和调试路线。
 7. [`CONTRIBUTING.md`](./CONTRIBUTING.md)：分支、提交、CI 和 PR 规范。
-8. [`docs/reference/ORIGINAL_REQUIREMENTS_V0.1.md`](./docs/reference/ORIGINAL_REQUIREMENTS_V0.1.md)：旧目标历史来源，不再是当前接口依据。
 
 唯一批准远端是私有 [`CodeCanvas-Ak/cfd-service-blackbox`](https://github.com/CodeCanvas-Ak/cfd-service-blackbox)。未经明确授权，不新增/替换 remote、不改公开性、不 fork、不 force-push、不删除远端内容。

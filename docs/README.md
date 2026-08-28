@@ -20,8 +20,7 @@
 | [`security/THREAT_MODEL.md`](./security/THREAT_MODEL.md) | 威胁、控制、测试、残余风险和负责角色 | 安全边界或控制变化时更新 |
 | [`security/SUPPLY_CHAIN.md`](./security/SUPPLY_CHAIN.md) | Dependabot、SBOM、漏洞门禁和例外 | 依赖或供应链政策变化时更新 |
 | 根目录 [`CONTRIBUTING.md`](../CONTRIBUTING.md) | 分支、提交、质量门、文档同步和 PR 检查 | 协作流程变化时更新 |
-| [`reference/ORIGINAL_REQUIREMENTS_V0.1.md`](./reference/ORIGINAL_REQUIREMENTS_V0.1.md) | 旧目标与 Stable 1.x 需求来源 | 历史参考；不再是当前接口依据 |
 
 根目录 [`AGENTS.md`](../AGENTS.md) 是操作和安全边界入口；根目录 [`README.md`](../README.md) 是安装、启动和常用命令入口。`.github/PULL_REQUEST_TEMPLATE.md`、`.github/dependabot.yml` 和 [`adr/`](./adr/) 分别保存 PR、依赖治理和已接受的架构决策。
 
-正式方案描述“应该测试什么”；源码和测试描述“Runner 已实现什么”；唯一 `run_id` 证据描述“某次现场发生了什么”。三者不得互相替代。
+`reference/revit-executor-test-plan.md` 是唯一保留的正式方案输入；已删除的旧需求文档不再参与事实路由。正式方案描述“应该测试什么”；源码和测试描述“Runner 已实现什么”；唯一 `run_id` 证据描述“某次现场发生了什么”。三者不得互相替代。

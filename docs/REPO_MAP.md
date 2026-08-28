@@ -51,8 +51,7 @@ cfd-service-blackbox/
 │  ├─ security/                      威胁模型
 │  ├─ adr/                            架构决策
 │  └─ reference/
-│     ├─ revit-executor-test-plan.md 当前正式方案输入
-│     └─ ORIGINAL_REQUIREMENTS_V0.1.md 旧目标历史来源
+│     └─ revit-executor-test-plan.md 当前唯一正式方案输入
 └─ runtime/                          未跟踪现场证据，禁止清理/提交
 ```
 

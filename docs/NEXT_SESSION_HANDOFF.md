@@ -37,9 +37,7 @@
 - 批准的唯一远端：私有 `https://github.com/CodeCanvas-Ak/cfd-service-blackbox.git`。
 - 本轮 topic branch：`codex/formal-revit-2019-acceptance`。必须通过 PR、`quality` 和线性/rebase 合并；不得直接推送受保护 `main`。
 - 本地配置 `blackbox.config.local.json` 继续忽略，不提交。它已启用正式 FQDN/default 80、Revit 2019 / Executor 2.0.6、五条固定现场门禁和批准 release metadata；设备身份及完整摘要不回显。
-- 用户自己的两项未提交 reference 改动必须继续保留且不得纳入本轮提交：
-  - `D docs/reference/ORIGINAL_REQUIREMENTS_V0.1.md`；
-  - `M docs/reference/revit-executor-test-plan.md`。
+- 所有者已决定以更新后的 `docs/reference/revit-executor-test-plan.md` 为唯一正式方案，并删除 `docs/reference/ORIGINAL_REQUIREMENTS_V0.1.md`；两项均纳入本轮 PR，仓库索引和事实路由已同步。
 - `runtime/`、历史证据、`bin/`、`obj/` 和测试输出未清理、未重写。
 - 当前 43120 监听 PID、Revit PID、远端 HEAD 和 PR 状态必须在下一会话重新读取；不得信任本文中的历史 PID。
 
@@ -49,7 +47,7 @@
 - xUnit：206/206 通过；
 - `git diff --check`：通过；
 - 前端门禁：`npm ci`、typecheck、lint、93/93 Vitest、production build 通过；较早的 10/10 Playwright 仍通过，本轮后续没有修改前端。
-- 仓库卫生在当前本地工作区因用户未提交删除 `docs/reference/ORIGINAL_REQUIREMENTS_V0.1.md` 检出 4 个链接缺失；不得为通过卫生扫描而恢复或提交该用户改动。远端 topic branch 不包含该删除，CI 应按提交树验证。
+- 仓库卫生：通过；旧需求文档删除后的索引、目录树和本地链接已同步更新。
 
 ## 5. 仍未完成的正式轨道
 
@@ -74,7 +72,7 @@
 
 1. 按 `AGENTS.md` 先检查 43120 监听进程路径/命令行、`git status --short --branch`、`git remote -v`。
 2. 读取本地 `/api/status`，确认无活动 run；不要再重复五条已完成自动轨道。
-3. 核对当前 PR、`quality` 和远端 `main`。若本轮 PR 已合并，只做 `fetch --prune`、`git merge --ff-only origin/main` 和已合并 topic branch 清理，保留用户两项 reference 改动。
+3. 核对当前 PR、`quality` 和远端 `main`。若本轮 PR 已合并，只做 `fetch --prune`、`git merge --ff-only origin/main` 和已合并 topic branch 清理。
 4. 若继续人工轨道，先为每条轨道准备合法 `controlled-evidence:` 引用、复核人别名、UTC 时间和独立门禁；正常 AI、WebSocket、多设备、网络中断或更新 E2E 不继承本轮自动化授权。
 
 ## 7. 不变安全边界

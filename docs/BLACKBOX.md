@@ -2,7 +2,7 @@
 
 本文档把 [`reference/revit-executor-test-plan.md`](./reference/revit-executor-test-plan.md) 中适合本机固定 HTTP Runner 的部分转成可执行契约。正式方案决定当前接口、版本和限制；当前源码和测试决定 Runner 实际已经实现的能力。人工安装、Revit UI、WebSocket 协议和业务正确性 Oracle 仍是独立验收轨道，不能由本项目的单个 PASS 替代。
 
-旧 [`reference/ORIGINAL_REQUIREMENTS_V0.1.md`](./reference/ORIGINAL_REQUIREMENTS_V0.1.md)、Foundation v1/v2、Executor/Command v2、SSE v1、suite v1 及其历史 `run_id` 只描述旧目标或旧版本契约，不再是当前正式接口依据，也不允许重新执行。
+已删除的旧需求文档、Foundation v1/v2、Executor/Command v2、SSE v1、suite v1 及其历史 `run_id` 只描述旧目标或旧版本契约，不再是当前正式接口依据，也不允许重新执行。
 
 ## 当前目标
 
