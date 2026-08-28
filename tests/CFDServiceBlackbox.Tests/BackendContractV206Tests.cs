@@ -284,6 +284,8 @@ public sealed class BackendContractV206Tests
 
         Assert.Equal(BlackboxRunState.PASSED, validation.State);
         Assert.Equal("E3-P010-STATUS", validation.Code);
+        Assert.Contains("Executor 2.0.6", validation.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("Executor 2.0.3", validation.Message, StringComparison.Ordinal);
         Assert.Equal(BlackboxRunState.FAILED, invalid.State);
         Assert.Equal("CONTRACT_ASSERTION_FAILED", invalid.Code);
     }

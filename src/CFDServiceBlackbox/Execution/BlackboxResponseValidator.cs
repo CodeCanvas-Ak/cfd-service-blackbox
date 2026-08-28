@@ -500,7 +500,7 @@ public static class BlackboxResponseValidator
         return Contract(
             assertions.All(assertion => assertion.Passed),
             "E2-01",
-            "Executor 状态返回 Revit 2019、Executor 2.0.3、在线状态、最后连接时间和 Command 版本。",
+            $"Executor 状态返回 Revit {expectedRevitVersion}、Executor {expectedExecutorVersion}、在线状态、最后连接时间和 Command 版本。",
             assertions);
     }
 
