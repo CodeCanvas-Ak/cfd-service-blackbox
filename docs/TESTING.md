@@ -73,7 +73,7 @@ git diff --check
 | API 版本或机器合同 | `/api/v1` 与 legacy alias 同处理器、Location、严格未知字段、OpenAPI/Schema/Registry、构建后的 React 资产、Recording Transport 零目标请求 | API_COMPATIBILITY、REPO_MAP、handoff |
 | 历史分页/索引 | 稳定 cursor 不重不漏、筛选绑定、坏索引回退且原证据字节不变、终态缓存/锁释放、1,000/10,000 容量基准 | BLACKBOX、HISTORY_CAPACITY、handoff |
 | 健康、日志或本机身份 | liveness/readiness/metrics、结构化脱敏日志与 correlation、能力过期/恶意 Origin、第二实例写盘前退出、通知禁用和目标重试 0 | ARCHITECTURE、RUNBOOK、THREAT_MODEL、handoff |
-| 验收批次 | schema v2 固定 5 自动+12 人工/外部轨道、legacy v1 冻结、新状态/风险例外、自动 run 完整性/授权窗/冻结环境校验、读取时重新校验；`READY_FOR_OWNER_REVIEW` 不映射为 PASS | README、BLACKBOX、REPO_MAP、handoff |
+| 验收批次 | schema v2 固定 5 自动+12 人工/外部轨道、legacy v1 冻结、新状态/风险例外、自动 run 完整性/授权窗/冻结环境校验、读取时重新校验；受控人工证据脚本的固定布尔键、拒绝秘密/自由文本、忽略目录与原子写；`READY_FOR_OWNER_REVIEW` 不映射为 PASS | README、BLACKBOX、REPO_MAP、handoff |
 | 调度配置、计划或台账 | 默认零请求、受限字段保存不执行、固定计划/场景 allowlist、授权有效期、时区/窗口、单次触发、防重复、无排队/重试/补跑、非 PASS/坏证据暂停、重启恢复 | README、BLACKBOX、TESTING、REPO_MAP、handoff |
 | React 前端 | typecheck、lint、Vitest、build；桌面网页端 hash 模块导航、单模块显示、刷新和浏览器历史；Playwright 只用模拟 API 或默认阻断态 | 不把页面测试写成现场 PASS |
 | 回归趋势与基线对比 | 同场景终态筛选、默认上一次/切换旧基线、步骤新增异常与恢复、耗时差、证据完整性、单记录空态、浏览器流程 | 历史趋势不外推为当前现场 PASS |
@@ -109,6 +109,8 @@ git diff --check
 对应正式方案前三个阶段时，步骤 1 的 P0-01～P0-05 使用 `foundation.v3`，下载/发布部分的 P0-06～P0-09 使用 `release-contract.v1`；步骤 2 中的 2.0.6 干净安装、首次 Revit 启动与 enrollment 属于人工/安装器轨道，不由 HTTP Runner 代执行。前两条 Runner 场景即使 `PASSED`，也不能跳过第三阶段或形成正式切流 PASS。
 
 后续阶段中可离线执行的更新安全部分由 `scripts/Test-UpdateRollbackFixture.ps1` 覆盖：脚本在 `%TEMP%` 合成 2.0.6→2.0.7 的更新生命周期，并验证五个提交阶段故障、八个 payload/路径/摘要/运行状态变异、transient 清理及旧文件和用户数据保留。输出固定标记 `field_acceptance=NOT_EXECUTED`，不能替代真实代理、安装器、Revit、WebSocket 或正式服务器验收。
+
+人工轨道使用 `scripts/New-ManualAcceptanceEvidence.ps1` 写入受控记录。参数为 `-BatchId`、`-TrackId`、`-Status`、`-ReviewerAlias`、`-ObservedAtUtc` 和 PowerShell hashtable `-Checklist`；脚本必须只接受 schema v2 的 12 条人工轨道及目录允许状态，并按轨道拒绝缺失、额外或非布尔检查项。它不接收自由文本和秘密字段，只原子写入已忽略的 `runtime/manual-evidence/<batch_id>/`，成功时只输出 `controlled-evidence:<slug>`。`scripts/Test-ManualAcceptanceEvidence.ps1` 至少覆盖每条轨道的合法固定键、非法轨道/状态/批次/UTC、路径逃逸、秘密样式或额外键、非布尔值和输出不泄露；测试使用唯一批次目录，结束时只清理自己创建的记录。记录生成成功不等于该轨道通过，也不替代批次 API 对状态、时间窗和证据引用的校验。
 
 前一阶段出现 Sev-0/Sev-1、未知终态或证据归属不明时，立即停止，不进入下一阶段。
 
@@ -190,7 +192,9 @@ runtime/blackbox-runs/runs/<run_id>/
 
 离线恢复回归还必须覆盖：创建 run 后、写事件后、写运行中结果后和写最终 marker 前四个终止点；启动只做本机收敛且 Fake Transport 请求数为 0。`PENDING/RUNNING` 收敛为已提交的 `INTERRUPTED`，终态但未提交的结果保持隔离，不能转成 PASS。测试同时覆盖 JSONL 最后半行、未来开始时间造成的时钟回拨、磁盘满和权限拒绝故障注入；任一耐久写失败都不得留下 `final.commit`。中间 JSONL 坏行或恢复落盘失败应阻止安全初始化，不能静默启动后继续调度。
 
-人工/协议记录至少包含测试编号、人员和设备别名、Windows/Revit/Executor 版本、时间、预期、实际、Pass/Fail、受控截图或日志引用以及是否阻塞后续测试。完整身份和原始响应只能保存在批准的企业内部证据区。
+人工/协议记录至少包含测试编号、人员和设备别名、Windows/Revit/Executor 版本、时间、预期、实际、登记状态、固定布尔检查项、受控截图或日志引用以及是否阻塞后续测试。可由 `scripts/New-ManualAcceptanceEvidence.ps1` 保存的批次内记录仅含批次、轨道、状态、UTC、复核人别名和该轨道固定布尔项；完整身份、原始响应和需人工阅读的详细材料只能保存在批准的企业内部证据区。
+
+`release_deployment` 的可验证对象限于黑盒测试机实际取得的最终 Setup/ZIP、已配置 release metadata、安装结果和最终入口可观察的外部部署行为。`executor_source_commit` 与 `release_commit` 继续保留在现有 schema 中，但报告必须明确标为“提供方声明的 provenance，测试机未独立验证”，不能仅凭这两个字段宣布源码或发布身份已被独立复核。
 
 问题等级：
 
@@ -218,7 +222,7 @@ runtime/blackbox-runs/runs/<run_id>/
 
 ```text
 正式方案版本/来源：
-正式服务器部署提交：
+提供方声明的 executor/release 提交（测试机未独立验证）：
 测试入口：
 Revit / Executor 版本：
 测试时间、人员和设备别名：

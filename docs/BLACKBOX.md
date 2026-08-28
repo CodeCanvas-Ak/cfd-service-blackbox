@@ -26,7 +26,7 @@
 | 阶段 | 方案编号 | 本仓库状态 | 结论边界 |
 | --- | --- | --- | --- |
 | 第一阶段：无副作用 P0 | P0-01～P0-05 | `service.blackbox.foundation.v3` 已实现 | 仅在配置批准目标后执行固定 HTTP 只读请求；本机测试和 `PASSED` 只代表 Runner 场景，不代表正式服务器 PASS |
-| 第二阶段：下载与发布契约 | P0-06～P0-09 | `service.blackbox.release-contract.v1` 已实现 | 需要未跟踪的批准 release metadata；缺失时 fail-closed 且目标请求数为零。源码/发布身份和部署证据仍需独立复核 |
+| 第二阶段：下载与发布契约 | P0-06～P0-09 | `service.blackbox.release-contract.v1` 已实现 | 需要未跟踪的批准 release metadata；缺失时 fail-closed 且目标请求数为零。自动轨道核验最终制品字节与 metadata；安装结果和外部部署行为仍由 `release_deployment` 人工轨道复核，两个提交号只保留为提供方声明的 provenance |
 | 第三阶段：2.0.6 干净安装 | 安装、首次启动、enrollment | `scripts/Test-CleanInstallFixture.ps1` 仅验证脱敏离线清单；HTTP Runner 不执行真实安装 | 必须在 Revit 2019 + WebView2 隔离设备上人工/安装器轨道验证；离线 fixture、下载成功或健康检查均不能替代现场证据 |
 
 因此，前三阶段中的前两阶段已完成本机实现，但尚未形成正式服务器现场结论；第三阶段仍是外部设备验收，不应伪装为已完成的自动化阶段。该拆分与正式方案的授权、证据和切流门禁保持一致。
@@ -113,6 +113,8 @@ ProofBoard 的回归趋势和基线对比是 `/api/runs` 已提交历史的派�
 
 人工状态除原有值外还包括 `NOT_AUTHORIZED`、`NOT_APPLICABLE`、`DEFERRED_BY_DESIGN` 和 `RISK_ACCEPTED`。`NOT_APPLICABLE` 只允许 legacy bootstrap；`RISK_ACCEPTED` 只允许 update E2E，二者都要求受控证据。未授权、deferred 和 inconclusive 保持 `INCOMPLETE`；失败、阻断或证据失效形成 `BLOCKED`。`READY_FOR_OWNER_REVIEW` 只表示固定材料齐备，可能仍含已明确标出的更新风险例外；它不是整体 PASS，也不构成切流授权。
 
+`scripts/New-ManualAcceptanceEvidence.ps1` 是人工轨道的受控本机记录入口。调用者提供 `-BatchId`、`-TrackId`、`-Status`、`-ReviewerAlias`、`-ObservedAtUtc` 和 `-Checklist`；`-Checklist` 是 PowerShell hashtable，键集合由 `track_id` 固定且每个值必须为布尔值。脚本只接受 schema v2 登记的 12 条人工轨道及其目录允许状态，只原子写入已忽略的 `runtime/manual-evidence/<batch_id>/<slug>.json`，成功时 stdout 只返回 `controlled-evidence:<slug>`。它不接收自由文本、路径、完整 Credential、设备 ID、代理地址、Token、Key、Prompt、Command 正文或完整制品摘要；该引用只证明对应检查表已受控记录，不会自行把轨道或批次判为 PASS。`scripts/Test-ManualAcceptanceEvidence.ps1` 使用唯一测试批次验证全部 12 条轨道及 fail-closed 输入，结束时只删除自己创建的测试批次，不碰既有现场证据。
+
 ## 受控调度契约
 
 调度器只复用现有 `/api/runs` 执行能力，不新增目标执行接口，也不改变固定场景的请求和断言。当前代码目录只登记一个计划：
@@ -153,7 +155,7 @@ ProofBoard 的一键主线入口，按 Foundation v3 → Release v1 → Executor
 
 ### `service.blackbox.release-contract.v1`
 
-覆盖 P0-06～P0-09：隐藏兼容下载页、canonical/兼容 Setup、canonical Update ZIP、未知版本/文件/旁路拒绝、三个固定制品端点的 HEAD/POST/PUT/PATCH/DELETE/OPTIONS `405 Allow: GET`，以及 production update 的 2.0.5、2.0.6、2.0.7、未知 channel/software 固定矩阵。2.0.5 升级响应必须让 canonical URL、`size` / `package_size_bytes` / `package_size`、SHA-256 和版本结论与批准的实际制品字节一致；证据只保存匹配布尔值，不保存完整摘要。当前 API 不返回源码/发布提交，源码身份、部署证据和 direct-intranet 现场行为分别由 `release_deployment` 与 `proxy_bypass_restore` 人工轨道复核，不能由自动下载轨道替代。
+覆盖 P0-06～P0-09：隐藏兼容下载页、canonical/兼容 Setup、canonical Update ZIP、未知版本/文件/旁路拒绝、三个固定制品端点的 HEAD/POST/PUT/PATCH/DELETE/OPTIONS `405 Allow: GET`，以及 production update 的 2.0.5、2.0.6、2.0.7、未知 channel/software 固定矩阵。2.0.5 升级响应必须让 canonical URL、`size` / `package_size_bytes` / `package_size`、SHA-256 和版本结论与批准的实际制品字节一致；证据只保存匹配布尔值，不保存完整摘要。`release_deployment` 在黑盒测试机上复核最终 Setup/ZIP、已配置 release metadata、实际安装结果和最终入口可观察的外部部署行为。现有 `executor_source_commit` 与 `release_commit` 字段为兼容历史 schema 继续保留，但其值只是提供方声明的 provenance，测试机未独立验证，不能将其写成测试机确认的源码/发布身份。direct-intranet 现场行为继续由 `proxy_bypass_restore` 人工轨道复核，不能由自动下载轨道替代。
 
 Setup/ZIP 只在内存中流式检查 PE/ZIP 标记、大小、SHA-256 和响应头，硬上限 512 MiB。完整正文和摘要不落盘、不写日志；双 Setup 只保存 `identity_match=true/false`。缺少未跟踪 release metadata 时整个 Release 场景为 `BLOCKED / RELEASE_METADATA_NOT_CONFIGURED`，目标请求数为零。服务端故障注入的 `503 production_update_unavailable` 只在隔离 fixture 验证，不在正式服务上篡改产物。
 
@@ -181,7 +183,7 @@ P0-13 未知 Command 等安全失败只由隔离 fixture 和外部受控证据�
 
 以下内容仍属于正式方案的必测范围，但必须用人工验收、隔离 fixture、真实 Executor 或批准的专用协议工具完成：
 
-- release/source/deployment identity、39 文件 manifest、签名边界和外部支持文案；
+- 最终制品、已配置 metadata、安装结果、外部部署行为、39 文件 manifest、签名边界和外部支持文案；`executor_source_commit` / `release_commit` 只记录提供方声明的 provenance，不是测试机独立验证；
 - 2.0.6 干净安装/enrollment、旧 2.0.4/2.0.5 bootstrap、代理绕过/恢复和后续版本 update E2E；
 - Revit 2019 首次启动、Floating、Commands 面板和插件/Command 汇总一致性；
 - 错误输入提示、断线/重连、刷新后的结果持久化、正常退出和再次启动；

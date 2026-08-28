@@ -60,7 +60,7 @@ Invoke-RestMethod http://127.0.0.1:43120/api/v1/contracts
 
 首页 `http://127.0.0.1:43120/` 默认只读取本机状态、固定场景、调度摘要、验收批次和历史。回归对比区会从同一 `scenario_id` 的已提交终态历史中选择最新结果和一条旧基线，展示趋势、结论/耗时、证据完整性和步骤变化。每个新 run 冻结非秘密 contract/provenance；只有用户明确点击已登记场景后，才会向本机 `/api/runs` 提交固定 `scenario_id`。主线项目数和分组来自后端场景目录，不接受客户端场景数组或目标参数。`GET /api/schedules` 只读取调度状态；页面保存计划只更新未来配置，不立即触发目标请求或创建 `run_id`。
 
-“验收批次”模块汇总 5 条自动化轨道和 12 条独立人工/外部轨道。自动化关联要求同场景终态、已校验最终证据、批次授权时间窗和冻结环境一致；读取批次时会重新验证已关联证据。`READY_FOR_OWNER_REVIEW` 只表示材料齐备、等待所有者复核，不是整体 PASS，也不是正式服务器切流授权。
+“验收批次”模块汇总 5 条自动化轨道和 12 条独立人工/外部轨道。自动化关联要求同场景终态、已校验最终证据、批次授权时间窗和冻结环境一致；读取批次时会重新验证已关联证据。人工检查可用 `scripts/New-ManualAcceptanceEvidence.ps1` 按轨道固定布尔 `Checklist` 写入已忽略的 `runtime/manual-evidence/<batch_id>/`；脚本只返回 `controlled-evidence:<slug>` 引用，不接收自由文本或秘密，也不自行判定 PASS。`release_deployment` 复核测试机可见的最终制品、已配置 metadata、安装结果和外部部署行为；现有 `executor_source_commit` / `release_commit` 只保留为提供方声明的 provenance，测试机未独立验证。`READY_FOR_OWNER_REVIEW` 只表示材料齐备、等待所有者复核，不是整体 PASS，也不是正式服务器切流授权。
 
 公开合同路径为 `/api/v1`，现有 `/api` 是兼容别名；OpenAPI、JSON Schema 和固定场景 Registry 可从本机合同端点读取。写操作还要求 10 分钟本机会话能力，浏览器首页自动取得 HttpOnly cookie；CLI 可先 GET `/api/control-capability` 并复用返回 cookie。能力不会进入 URL、证据或日志。历史接口支持稳定游标及场景、UTC 时间、终态筛选；前端分页显式加载后续结果。`/health/live`、`/health/ready` 和 `/api/metrics` 只说明本机运行条件，不证明正式目标通过。
 

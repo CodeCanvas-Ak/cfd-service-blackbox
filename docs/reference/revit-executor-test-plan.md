@@ -416,7 +416,7 @@ curl.exe --noproxy "*" -sS `
 - `latest_version=2.0.6`；
 - `update_available=true`；
 - package URL 指向 canonical 2.0.6 Update ZIP；
-- size、SHA-256、源码身份和 release notes 与发布 metadata 一致；
+- size、SHA-256 和 release notes 与发布 metadata 一致；`executor_source_commit` / `release_commit` 只核对为已配置 metadata 中的提供方声明 provenance，黑盒测试机不独立验证源码仓库或提交身份；
 - release notes 指明正式内网更新检查不继承用户和系统 Internet 代理。
 
 再验证：
@@ -426,7 +426,7 @@ curl.exe --noproxy "*" -sS `
 - 未知 channel：HTTP 400，`unsupported_update_channel`；
 - production + 非 Revit software：HTTP 400，`unsupported_production_software`。
 
-若发布 ZIP、release metadata 或源码身份不一致，接口必须 HTTP 503、`production_update_unavailable`。不要在运行中的正式服务器上人为破坏文件验证此项；该失败分支由隔离测试完成。
+若发布 ZIP、release metadata 或其中提供方声明的提交字段不一致，接口必须 HTTP 503、`production_update_unavailable`。该接口约束不等于黑盒测试机独立验证了源码仓库或发布提交；不要在运行中的正式服务器上人为破坏文件验证此项，该失败分支由隔离测试完成。
 
 ## 10. 第三阶段：2.0.6 干净安装
 
@@ -534,7 +534,7 @@ curl.exe --noproxy "*" -sS `
 服务端和产物层必须证明：
 
 - 2.0.5 查询 production 通道时得到 2.0.6；
-- canonical 2.0.6 ZIP 与 release metadata、源码身份和 per-file manifest 一致；
+- canonical 2.0.6 ZIP 与 release metadata 和 per-file manifest 一致；metadata 中的两个提交字段只保留为提供方声明的 provenance，测试机未独立验证；
 - 2.0.6 查询自身时不重复更新；
 - 在**没有代理继承故障**的隔离对照机上，可选执行 2.0.5 → 2.0.6，以验证安全 apply、manifest repair 和 Updater 自更新仍未回归。
 
@@ -769,7 +769,7 @@ curl.exe --noproxy "*" -i -X OPTIONS "$BASE/api/chat/stream"
 3. `IntranetUpdateNetworkFixture` 在默认代理指向不可达地址时仍确认正式 update request 的 `Proxy=null`；
 4. 完整 Architecture Runner；
 5. 干净 Windows 构建和 release artifact 审计；
-6. Setup 与 Update ZIP 的版本、大小、摘要、源码身份和 39 个 payload 文件的 manifest 一致性；
+6. Setup 与 Update ZIP 的版本、大小、摘要和 39 个 payload 文件的 manifest 一致性；metadata 中的 `executor_source_commit` / `release_commit` 仅作为提供方声明的 provenance 记录；
 7. 干净 Windows/Revit 2019 的 2.0.6 安装验收；
 8. 隔离 Windows 代理场景下的 Floating、enrollment、WebSocket、Registry 和 shutdown 检查；
 9. 用后续批准的更高语义版本完成 2.0.6 起点的自动更新，或为 `Deferred by design` 取得直接风险授权；
@@ -835,9 +835,9 @@ curl.exe --noproxy "*" -i -X OPTIONS "$BASE/api/chat/stream"
 
 ```text
 测试版本：Executor 2.0.6
-源码提交：20b44ad7d7137f224e98cd9cc43728c060208efe
-发布分支：origin/release/formal-auto-update-2.0.6
-发布提交：dfa99de9395b866fb80c9384aa7dbde380433830
+提供方声明的源码提交（测试机未独立验证）：20b44ad7d7137f224e98cd9cc43728c060208efe
+提供方声明的发布分支（测试机未独立验证）：origin/release/formal-auto-update-2.0.6
+提供方声明的发布提交（测试机未独立验证）：dfa99de9395b866fb80c9384aa7dbde380433830
 正式服务器部署身份：<由负责人在受控记录中填写>
 测试入口：http://XZA000766616.lhwork.net/
 测试时间：

@@ -7,6 +7,20 @@ namespace CFDServiceBlackbox.Tests;
 public sealed class AcceptanceBatchTests
 {
     [Fact]
+    public void Release_deployment_catalog_limits_scope_to_test_machine_evidence_and_declared_provenance()
+    {
+        var track = AcceptanceTrackCatalog.Find(AcceptanceTrackIds.ReleaseDeployment);
+
+        Assert.NotNull(track);
+        Assert.Equal(AcceptanceTrackKinds.Manual, track.Kind);
+        Assert.Equal(
+            "复核黑盒测试机可验证的 2.0.6 最终制品、release metadata、安装结果与外部部署行为；executor_source_commit 与 release_commit 仅作为提供方声明的 provenance 保留，测试机未独立验证。",
+            track.Description);
+        Assert.Equal(["P0-06", "P0-07", "P0-08", "P0-09"], track.RequirementIds);
+        Assert.Null(track.ScenarioId);
+    }
+
+    [Fact]
     public async Task Create_persists_only_restricted_metadata_and_fixed_tracks_in_independent_state()
     {
         await WithServiceAsync(async (service, store, _, _) =>
@@ -75,6 +89,41 @@ public sealed class AcceptanceBatchTests
             Assert.True(second.Succeeded);
             using var rewritten = JsonDocument.Parse(await File.ReadAllTextAsync(statePath));
             Assert.Equal(PersistenceSchema.CurrentVersion, rewritten.RootElement.GetProperty("schema_version").GetInt32());
+        });
+    }
+
+    [Fact]
+    public async Task Current_v2_batch_with_previous_release_description_loads_without_rewrite()
+    {
+        await WithServiceAsync(async (service, store, runs, clock) =>
+        {
+            var created = (await service.CreateAsync(ValidCreateRequest())).Batch!;
+            var statePath = Path.Combine(store.RootDirectory, "acceptance-batches", "state.json");
+            var root = JsonNode.Parse(await File.ReadAllTextAsync(statePath))!.AsObject();
+            var tracks = root["batches"]![0]!["tracks"]!.AsArray();
+            var releaseDeployment = tracks.Single(track =>
+                track!["track_id"]!.GetValue<string>() == AcceptanceTrackIds.ReleaseDeployment)!.AsObject();
+            const string previousDescription = "复核 2.0.6 源码、发布提交、metadata 与部署证据。";
+            releaseDeployment["description"] = previousDescription;
+            var previousState = root.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+            await File.WriteAllTextAsync(statePath, previousState);
+
+            var restarted = new AcceptanceBatchService(store, runs, clock);
+            await restarted.InitializeAsync();
+            var preserved = await restarted.GetAsync(created.BatchId);
+
+            Assert.Equal(
+                previousDescription,
+                preserved!.Tracks.Single(track => track.TrackId == AcceptanceTrackIds.ReleaseDeployment).Description);
+            Assert.Equal(previousState, await File.ReadAllTextAsync(statePath));
+
+            releaseDeployment["description"] = "arbitrary replacement";
+            var invalidState = root.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+            await File.WriteAllTextAsync(statePath, invalidState);
+            var rejected = new AcceptanceBatchService(store, runs, clock);
+
+            await Assert.ThrowsAsync<InvalidDataException>(() => rejected.InitializeAsync());
+            Assert.Equal(invalidState, await File.ReadAllTextAsync(statePath));
         });
     }
 

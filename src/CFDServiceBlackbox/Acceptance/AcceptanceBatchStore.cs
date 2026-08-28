@@ -8,6 +8,9 @@ namespace CFDServiceBlackbox.Acceptance;
 
 internal sealed class AcceptanceBatchStore
 {
+    private const string PreviousReleaseDeploymentDescription =
+        "复核 2.0.6 源码、发布提交、metadata 与部署证据。";
+
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
         WriteIndented = true,
@@ -178,11 +181,7 @@ internal sealed class AcceptanceBatchStore
             foreach (var track in batch.Tracks)
             {
                 var definition = isLegacy ? null : AcceptanceTrackCatalog.Find(track.TrackId);
-                if (!isLegacy && (definition is null ||
-                    !string.Equals(track.Title, definition.Title, StringComparison.Ordinal) ||
-                    !string.Equals(track.Description, definition.Description, StringComparison.Ordinal) ||
-                    !track.RequirementIds.SequenceEqual(definition.RequirementIds, StringComparer.Ordinal) ||
-                    !track.AllowedStatuses.SequenceEqual(definition.AllowedStatuses, StringComparer.Ordinal)))
+                if (!isLegacy && (definition is null || !MatchesPersistedDefinition(track, definition)))
                     return false;
                 if ((track.AttributionCategory is null) != (track.InternalDefectReference is null) &&
                     track.AttributionCategory is null)
@@ -260,6 +259,22 @@ internal sealed class AcceptanceBatchStore
     private static bool IsShortFingerprint(string value) =>
         value.Length == 16 && value.All(character =>
             character is >= '0' and <= '9' or >= 'a' and <= 'f');
+
+    private static bool MatchesPersistedDefinition(
+        AcceptanceTrack track,
+        AcceptanceTrackDefinition definition)
+    {
+        var descriptionMatches = string.Equals(
+            track.Description,
+            definition.Description,
+            StringComparison.Ordinal) ||
+            string.Equals(track.TrackId, AcceptanceTrackIds.ReleaseDeployment, StringComparison.Ordinal) &&
+            string.Equals(track.Description, PreviousReleaseDeploymentDescription, StringComparison.Ordinal);
+        return string.Equals(track.Title, definition.Title, StringComparison.Ordinal) &&
+               descriptionMatches &&
+               track.RequirementIds.SequenceEqual(definition.RequirementIds, StringComparer.Ordinal) &&
+               track.AllowedStatuses.SequenceEqual(definition.AllowedStatuses, StringComparer.Ordinal);
+    }
 
     private static bool IsValidEnvironment(AcceptanceAutomatedEnvironment environment) =>
         IsProvenanceFingerprint(environment.TargetEndpointFingerprint) &&
