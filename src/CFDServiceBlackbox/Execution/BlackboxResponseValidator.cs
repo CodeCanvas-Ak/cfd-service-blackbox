@@ -17,8 +17,6 @@ public static class BlackboxResponseValidator
     private const string ExpectedCanonicalSetupFileName = "CopilotForDesign-Setup.exe";
     private const string ExpectedCompatibleSetupFileName = "CopilotForDesign-ProductionNext-Setup.exe";
     private const string ExpectedUpdateFileName = "CopilotForDesign-Update.zip";
-    private const string ExpectedExecutorSourceCommit = "20b44ad7d7137f224e98cd9cc43728c060208efe";
-    private const string ExpectedReleaseCommit = "dfa99de9395b866fb80c9384aa7dbde380433830";
 
     private static readonly string[] ExecutableContentTypes =
     [
@@ -237,17 +235,8 @@ public static class BlackboxResponseValidator
         var packageUrl = GetString(root, "package_url") ?? GetString(root, "url");
         var packageCorrect = !updateAvailable || string.Equals(packageUrl,
             "http://XZA000766616.lhwork.net/downloads/revit/updates/production/2.0.6/CopilotForDesign-Update.zip", StringComparison.OrdinalIgnoreCase);
-        var packageSize = GetInteger(root, "size") ?? GetInteger(root, "package_size_bytes");
+        var packageSize = GetInteger(root, "size") ?? GetInteger(root, "package_size_bytes") ?? GetInteger(root, "package_size");
         var packageSha256 = GetString(root, "sha256") ?? GetString(root, "package_sha256");
-        var sourceCommit = GetString(root, "executor_source_commit") ?? GetString(root, "source_commit");
-        var releaseCommit = GetString(root, "release_commit");
-        var releaseNotes = GetString(root, "release_notes");
-        var notesDescribeDirectIntranet = !updateAvailable || (!string.IsNullOrWhiteSpace(releaseNotes) &&
-            (releaseNotes.Contains("direct-intranet", StringComparison.OrdinalIgnoreCase) ||
-             releaseNotes.Contains("does not inherit", StringComparison.OrdinalIgnoreCase) ||
-             releaseNotes.Contains("not inherit", StringComparison.OrdinalIgnoreCase) ||
-             releaseNotes.Contains("without proxy", StringComparison.OrdinalIgnoreCase) ||
-             releaseNotes.Contains("proxy bypass", StringComparison.OrdinalIgnoreCase)));
         var assertions = new List<BlackboxAssertionSummary>
         {
             A("http_200", response.StatusCode == 200), A("channel_production", GetString(root, "channel") == "production"),
@@ -260,11 +249,9 @@ public static class BlackboxResponseValidator
             assertions.Add(A("release_size_match", expectedUpdateSize > 0 && packageSize == expectedUpdateSize));
             assertions.Add(A("release_sha256_match", expectedUpdateSha256 is { Length: 64 } &&
                 string.Equals(packageSha256, expectedUpdateSha256, StringComparison.OrdinalIgnoreCase)));
-            assertions.Add(A("executor_source_commit_match", string.Equals(sourceCommit, ExpectedExecutorSourceCommit, StringComparison.OrdinalIgnoreCase)));
-            assertions.Add(A("release_commit_match", string.Equals(releaseCommit, ExpectedReleaseCommit, StringComparison.OrdinalIgnoreCase)));
-            assertions.Add(A("release_notes_direct_intranet", notesDescribeDirectIntranet));
         }
-        return Contract(assertions.All(a => a.Passed), "R1-P009", "production update 通道满足 2.0.6 升级和不降级契约。", assertions);
+        return Contract(assertions.All(a => a.Passed), "R1-P009",
+            "production update 通道满足 2.0.6 URL、版本、大小、摘要和不降级契约；源码、部署和代理行为由独立轨道复核。", assertions);
     }
 
     private static BlackboxValidationResult ValidateUpdateUnavailable(BlackboxResponse response)

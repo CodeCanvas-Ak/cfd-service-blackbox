@@ -153,7 +153,7 @@ ProofBoard 的一键主线入口，按 Foundation v3 → Release v1 → Executor
 
 ### `service.blackbox.release-contract.v1`
 
-覆盖 P0-06～P0-09：隐藏兼容下载页、canonical/兼容 Setup、canonical Update ZIP、未知版本/文件/旁路拒绝、三个固定制品端点的 HEAD/POST/PUT/PATCH/DELETE/OPTIONS `405 Allow: GET`，以及 production update 的 2.0.5、2.0.6、2.0.7、未知 channel/software 固定矩阵。2.0.5 升级响应还必须让 size、SHA-256、开发方提供的源码/发布提交和 direct-intranet release notes 与批准 metadata 一致；证据只保存匹配布尔值，不保存完整摘要。
+覆盖 P0-06～P0-09：隐藏兼容下载页、canonical/兼容 Setup、canonical Update ZIP、未知版本/文件/旁路拒绝、三个固定制品端点的 HEAD/POST/PUT/PATCH/DELETE/OPTIONS `405 Allow: GET`，以及 production update 的 2.0.5、2.0.6、2.0.7、未知 channel/software 固定矩阵。2.0.5 升级响应必须让 canonical URL、`size` / `package_size_bytes` / `package_size`、SHA-256 和版本结论与批准的实际制品字节一致；证据只保存匹配布尔值，不保存完整摘要。当前 API 不返回源码/发布提交，源码身份、部署证据和 direct-intranet 现场行为分别由 `release_deployment` 与 `proxy_bypass_restore` 人工轨道复核，不能由自动下载轨道替代。
 
 Setup/ZIP 只在内存中流式检查 PE/ZIP 标记、大小、SHA-256 和响应头，硬上限 512 MiB。完整正文和摘要不落盘、不写日志；双 Setup 只保存 `identity_match=true/false`。缺少未跟踪 release metadata 时整个 Release 场景为 `BLOCKED / RELEASE_METADATA_NOT_CONFIGURED`，目标请求数为零。服务端故障注入的 `503 production_update_unavailable` 只在隔离 fixture 验证，不在正式服务上篡改产物。
 
