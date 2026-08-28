@@ -160,7 +160,7 @@ Setup/ZIP 只在内存中流式检查 PE/ZIP 标记、大小、SHA-256 和响应
 ### `service.blackbox.executor-readonly.v3`
 
 - `E3-P010-STATUS`：Revit 2019、Executor 2.0.6、online Executor、有效 `last_seen_at` 和非零 `commands_version`；不假设顶层 `online` 字段。
-- `E3-P011-REGISTRY`：9 个内置 Addin / 66 个 online Command，固定只读 Command 为 best、registered、online、non-destructive，并包含 input/output schema。
+- `E3-P011-REGISTRY`：9 个 Addin 分组 / 66 个 online Command，固定只读 Command 为 registered、online、non-destructive，并包含可校验的 input/output schema。当前 API 的 `plugin_is_built_in=false` 且不返回 tier，因此来源和 tier 不由该自动轨道推断，仍由独立发布/人工轨道复核；显式返回非 `best` tier 时继续拒绝。
 
 请求统一发送 `X-Device-MAC` 与 `X-CFD-Client: floating-ui`。Runner 只保存计数和字段断言，不保存完整 Registry descriptor。
 
