@@ -35,11 +35,12 @@
 
 - 项目根：`C:\Users\w_ankaieryasen\Desktop\cfd-service-blackbox`。
 - 批准的唯一远端：私有 `https://github.com/CodeCanvas-Ak/cfd-service-blackbox.git`。
-- 本轮 topic branch：`codex/formal-revit-2019-acceptance`。必须通过 PR、`quality` 和线性/rebase 合并；不得直接推送受保护 `main`。
+- 正式实现与现场事实已通过 [PR #32](https://github.com/CodeCanvas-Ak/cfd-service-blackbox/pull/32) rebase/线性合并，merge commit 为 `e3e90ea`；两条 `quality` 均通过。
+- 已确认 PR #26～#31 全部合并后，清理其 6 条历史远端分支和 5 条残留本地分支；PR #32 的 topic branch 也已删除。收口时本地和远端只保留 `main`。
 - 本地配置 `blackbox.config.local.json` 继续忽略，不提交。它已启用正式 FQDN/default 80、Revit 2019 / Executor 2.0.6、五条固定现场门禁和批准 release metadata；设备身份及完整摘要不回显。
 - 所有者已决定以更新后的 `docs/reference/revit-executor-test-plan.md` 为唯一正式方案，并删除 `docs/reference/ORIGINAL_REQUIREMENTS_V0.1.md`；两项均纳入本轮 PR，仓库索引和事实路由已同步。
 - `runtime/`、历史证据、`bin/`、`obj/` 和测试输出未清理、未重写。
-- 当前 43120 监听 PID、Revit PID、远端 HEAD 和 PR 状态必须在下一会话重新读取；不得信任本文中的历史 PID。
+- 本轮收口时 `127.0.0.1:43120` 由 PID 37744 监听，命令行已确认是本项目 Release DLL；`/api/status` 为 `READY`、无活动 run、release metadata 已配置，`/api/scenarios` 为 6 个当前场景。Revit 2019 进程 PID 31380 仍在运行。PID 与进程状态易变，下一会话必须重新核对，不能直接信任历史值。
 
 ## 4. 验证状态
 
@@ -72,7 +73,7 @@
 
 1. 按 `AGENTS.md` 先检查 43120 监听进程路径/命令行、`git status --short --branch`、`git remote -v`。
 2. 读取本地 `/api/status`，确认无活动 run；不要再重复五条已完成自动轨道。
-3. 核对当前 PR、`quality` 和远端 `main`。若本轮 PR 已合并，只做 `fetch --prune`、`git merge --ff-only origin/main` 和已合并 topic branch 清理。
+3. fetch/prune 后核对远端 `main`；不要重新创建或恢复已经清理的 PR #26～#32 topic branch。
 4. 若继续人工轨道，先为每条轨道准备合法 `controlled-evidence:` 引用、复核人别名、UTC 时间和独立门禁；正常 AI、WebSocket、多设备、网络中断或更新 E2E 不继承本轮自动化授权。
 
 ## 7. 不变安全边界
