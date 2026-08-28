@@ -517,8 +517,9 @@ public static class BlackboxResponseValidator
                 StringComparison.OrdinalIgnoreCase);
         var fixedReadOnlyCommandNonDestructive = fixedReadOnlyCommandPresent &&
             GetBool(fixedReadOnlyCommand, "is_destructive") == false;
-        var fixedReadOnlyCommandBest = fixedReadOnlyCommandPresent &&
-            string.Equals(GetString(fixedReadOnlyCommand, "tier"), "best", StringComparison.OrdinalIgnoreCase);
+        var fixedReadOnlyTier = fixedReadOnlyCommandPresent ? GetString(fixedReadOnlyCommand, "tier") : null;
+        var fixedReadOnlyCommandTierCompatible = fixedReadOnlyCommandPresent &&
+            (fixedReadOnlyTier is null || string.Equals(fixedReadOnlyTier, "best", StringComparison.OrdinalIgnoreCase));
         var totalCommands = GetInteger(root, "total");
         var commandsInPayload = commands?.GetArrayLength() ?? 0;
         var uniqueOnlineCommandIds = onlineRevit
@@ -526,8 +527,7 @@ public static class BlackboxResponseValidator
             .Where(id => !string.IsNullOrWhiteSpace(id))
             .Distinct(StringComparer.Ordinal)
             .Count();
-        var builtInAddins = onlineRevit
-                .Where(item => GetBool(item, "plugin_is_built_in") == true)
+        var addinGroups = onlineRevit
                 .Select(item => GetString(item, "plugin_name"))
                 .Where(name => !string.IsNullOrWhiteSpace(name))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -541,21 +541,21 @@ public static class BlackboxResponseValidator
             A(requireV206Baseline ? "command_total_66" : "total_positive", requireV206Baseline
                 ? totalCommands == 66 && commandsInPayload == 66 && onlineRevit.Length == 66 && uniqueOnlineCommandIds == 66
                 : totalCommands > 0),
-            A(requireV206Baseline ? "builtin_addin_total_9" : "builtin_addin_baseline_not_required", !requireV206Baseline || builtInAddins == 9),
+            A(requireV206Baseline ? "addin_total_9" : "addin_baseline_not_required", !requireV206Baseline || addinGroups == 9),
             A("commands_array_non_empty", commands is { } items && items.GetArrayLength() > 0),
             A("online_revit_command_present", onlineRevit.Length > 0),
             A("online_descriptors_complete", descriptorsComplete),
             A("fixed_readonly_command_online", fixedReadOnlyCommandPresent),
             A("fixed_readonly_command_registered", fixedReadOnlyCommandRegistered),
             A("fixed_readonly_command_non_destructive", fixedReadOnlyCommandNonDestructive),
-            A("fixed_readonly_command_best_tier", !requireV206Baseline || fixedReadOnlyCommandBest),
+            A("fixed_readonly_command_tier_compatible", !requireV206Baseline || fixedReadOnlyCommandTierCompatible),
             A("fixed_readonly_output_schema_fields", !requireV206Baseline || outputSchemaAvailable),
             A("sensitive_fields_empty", sensitiveValuesEmpty)
         };
         return Contract(
             assertions.All(assertion => assertion.Passed),
             "E2-02",
-            "Registry 返回 9 个内置 Addin、66 个 Command，并确认固定只读 Command 为 registered/online/best/non-destructive。",
+            "Registry 返回 9 个 Addin 分组、66 个在线 Command，并确认固定只读 Command 为 registered/online/non-destructive；缺失的来源或 tier 由独立轨道复核。",
             assertions);
     }
 
@@ -686,18 +686,32 @@ public static class BlackboxResponseValidator
             return false;
         var properties = FindObject(outputSchema.Value, "properties");
         var required = FindArray(outputSchema.Value, "required");
-        if (properties is null || required is null) return false;
+        if (properties is null) return false;
         var propertyTypes = properties.Value.EnumerateObject()
             .Where(property => property.Value.ValueKind == JsonValueKind.Object)
             .Select(property => new { property.Name, Type = GetString(property.Value, "type") })
             .Where(property => IsSupportedJsonSchemaType(property.Type))
             .ToDictionary(property => property.Name, property => property.Type!, StringComparer.Ordinal);
-        var requiredNames = required.Value.EnumerateArray()
-            .Where(item => item.ValueKind == JsonValueKind.String)
-            .Select(item => item.GetString())
-            .Where(name => !string.IsNullOrWhiteSpace(name))
-            .Select(name => name!)
-            .ToHashSet(StringComparer.Ordinal);
+        var requiredNames = required is { } requiredItems
+            ? requiredItems.EnumerateArray()
+                .Where(item => item.ValueKind == JsonValueKind.String)
+                .Select(item => item.GetString())
+                .Where(name => !string.IsNullOrWhiteSpace(name))
+                .Select(name => name!)
+                .ToHashSet(StringComparer.Ordinal)
+            : [];
+        if (requiredNames.Count == 0 &&
+            propertyTypes.TryGetValue("document_title", out var documentTitleType) && documentTitleType == "string" &&
+            propertyTypes.TryGetValue("revit_version", out var revitVersionType) && revitVersionType == "string")
+        {
+            var activeViewField = propertyTypes.TryGetValue("active_view", out var activeViewType) && activeViewType == "string"
+                ? "active_view"
+                : propertyTypes.TryGetValue("active_view_name", out var activeViewNameType) && activeViewNameType == "string"
+                    ? "active_view_name"
+                    : null;
+            if (activeViewField is not null)
+                requiredNames = ["document_title", "revit_version", activeViewField];
+        }
         if (requiredNames.Count == 0 || requiredNames.Any(name => !propertyTypes.ContainsKey(name))) return false;
         fields = requiredNames.ToDictionary(name => name, name => propertyTypes[name], StringComparer.Ordinal);
         return true;

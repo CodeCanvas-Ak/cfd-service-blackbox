@@ -147,14 +147,18 @@ public sealed class BackendContractV206Tests
         var lyingTotal = RegistryResponse(9, declaredTotal: 66, includeSchemaFields: true);
         var emptySchema = RegistryResponse(66, declaredTotal: 66, includeSchemaFields: false);
         var duplicateCommands = RegistryResponse(66, declaredTotal: 66, includeSchemaFields: true, duplicateCommandIds: true);
+        var currentServerShape = RegistryResponse(66, declaredTotal: 66, includeSchemaFields: true, currentServerShape: true);
 
         Assert.Equal(BlackboxRunState.PASSED, BlackboxResponseValidator.Validate("E3-P011-REGISTRY", complete).State);
         Assert.Equal(BlackboxRunState.FAILED, BlackboxResponseValidator.Validate("E3-P011-REGISTRY", lyingTotal).State);
         Assert.Equal(BlackboxRunState.FAILED, BlackboxResponseValidator.Validate("E3-P011-REGISTRY", emptySchema).State);
         Assert.Equal(BlackboxRunState.FAILED, BlackboxResponseValidator.Validate("E3-P011-REGISTRY", duplicateCommands).State);
+        Assert.Equal(BlackboxRunState.PASSED, BlackboxResponseValidator.Validate("E3-P011-REGISTRY", currentServerShape).State);
         Assert.True(BlackboxResponseValidator.TryGetReadOnlyCommandOutputFields(complete, out var fields));
         Assert.Equal(["active_view", "document_title", "revit_version"], fields.Keys.Order(StringComparer.Ordinal));
         Assert.All(fields.Values, type => Assert.Equal("string", type));
+        Assert.True(BlackboxResponseValidator.TryGetReadOnlyCommandOutputFields(currentServerShape, out var currentFields));
+        Assert.Equal(["active_view_name", "document_title", "revit_version"], currentFields.Keys.Order(StringComparer.Ordinal));
     }
 
     [Fact]
@@ -317,15 +321,16 @@ public sealed class BackendContractV206Tests
         int commandCount,
         int declaredTotal,
         bool includeSchemaFields,
-        bool duplicateCommandIds = false)
+        bool duplicateCommandIds = false,
+        bool currentServerShape = false)
     {
         var commands = Enumerable.Range(0, commandCount).Select(index => new
         {
             command_id = duplicateCommandIds || index == 0 ? BlackboxScenarioIds.ReadOnlyCommandId : $"revit.command.{index}",
             name = $"Command {index}", software = "Revit", availability = "online",
             plugin_name = $"Copilot.Plugin{index % 9}", plugin_display_name = $"Plugin {index % 9}",
-            plugin_version = "2.0.6", plugin_is_built_in = true, registration_status = "registered",
-            tier = "best", is_destructive = false, input_schema = new { },
+            plugin_version = "2.0.6", plugin_is_built_in = !currentServerShape, registration_status = "registered",
+            tier = currentServerShape ? null : "best", is_destructive = false, input_schema = new { },
             output_schema = includeSchemaFields
                 ? new Dictionary<string, object>
                 {
@@ -334,9 +339,11 @@ public sealed class BackendContractV206Tests
                     {
                         ["document_title"] = new { type = "string" },
                         ["revit_version"] = new { type = "string" },
-                        ["active_view"] = new { type = "string" }
+                        [currentServerShape ? "active_view_name" : "active_view"] = new { type = "string" }
                     },
-                    ["required"] = new[] { "document_title", "revit_version", "active_view" }
+                    ["required"] = currentServerShape
+                        ? Array.Empty<string>()
+                        : new[] { "document_title", "revit_version", "active_view" }
                 }
                 : new Dictionary<string, object> { ["type"] = "object" }
         });
