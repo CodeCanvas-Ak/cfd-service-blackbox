@@ -74,10 +74,12 @@ public static class BlackboxCaseCatalog
             o => new BlackboxRequest(HttpMethod.Options, "/api/chat/stream", null, false, o.RequestTimeoutSeconds, CaptureBody: false),
             o => o.AllowSseNegativeTests, "SSE_NEGATIVE_TESTS_NOT_ENABLED", "未启用 SSE 负例测试权限。"),
         new("S2-P015-EMPTY", HttpMethod.Post, "/api/chat/stream", "SSE 空请求安全终止",
-            o => new BlackboxRequest(HttpMethod.Post, "/api/chat/stream", "{}", false, o.RequestTimeoutSeconds),
+            o => new BlackboxRequest(HttpMethod.Post, "/api/chat/stream", "{}", true, o.RequestTimeoutSeconds,
+                IncludeFloatingClientHeader: true),
             o => o.AllowSseNegativeTests, "SSE_NEGATIVE_TESTS_NOT_ENABLED", "未启用 SSE 负例测试权限。"),
         new("S2-P015-INVALID-JSON", HttpMethod.Post, "/api/chat/stream", "SSE 非法 JSON 安全终止",
-            o => new BlackboxRequest(HttpMethod.Post, "/api/chat/stream", "{bad-json", false, o.RequestTimeoutSeconds),
+            o => new BlackboxRequest(HttpMethod.Post, "/api/chat/stream", "{bad-json", true, o.RequestTimeoutSeconds,
+                IncludeFloatingClientHeader: true),
             o => o.AllowSseNegativeTests, "SSE_NEGATIVE_TESTS_NOT_ENABLED", "未启用 SSE 负例测试权限。")
     ];
 

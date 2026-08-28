@@ -173,7 +173,7 @@ P0-13 未知 Command 等安全失败只由隔离 fixture 和外部受控证据�
 ### `service.blackbox.sse-negative.v2`
 
 - `S2-P014-OPTIONS`：`OPTIONS /api/chat/stream` 返回 204，不创建会话。
-- `S2-P015-EMPTY` 与 `S2-P015-INVALID-JSON`：返回受控 400 或明确 terminal error，不泄露堆栈、Credential、Token 或 Prompt。
+- `S2-P015-EMPTY` 与 `S2-P015-INVALID-JSON`：POST 统一携带专用设备身份与 `X-CFD-Client: floating-ui`；进入 SSE 前允许受控 400，进入 SSE 后必须以 `done` 或 `error` 等明确 terminal 结束，且不泄露堆栈、Credential、Token 或 Prompt。
 
 本场景不发送正常 AI Prompt，不验证模型回复、会话查询、工具调用或 Provider。
 

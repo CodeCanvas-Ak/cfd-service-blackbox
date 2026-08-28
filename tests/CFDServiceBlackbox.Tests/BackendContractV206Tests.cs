@@ -317,6 +317,39 @@ public sealed class BackendContractV206Tests
         Assert.All(validation.Assertions, assertion => Assert.True(assertion.Passed, assertion.Name));
     }
 
+    [Fact]
+    public void Sse_v2_accepts_sanitized_plain_400_before_streaming_and_still_requires_stream_terminal()
+    {
+        var empty = new BlackboxResponse(true, 400, null, 13, "Invalid input");
+        var invalidJson = new BlackboxResponse(true, 400, null, 12, "Invalid JSON");
+        var streamed = new BlackboxResponse(
+            true,
+            200,
+            "text/event-stream",
+            45,
+            "event:error\ndata:invalid json\n\nevent:done\n\n");
+        var errorTerminalStream = new BlackboxResponse(
+            true,
+            200,
+            "text/event-stream",
+            31,
+            "event:error\ndata:invalid json\n\n");
+        var unterminatedStream = new BlackboxResponse(
+            true,
+            200,
+            "text/event-stream",
+            32,
+            "event:status\ndata:invalid json\n\n");
+        var leaked = new BlackboxResponse(true, 400, null, 25, "Invalid JSON access_token");
+
+        Assert.Equal(BlackboxRunState.PASSED, BlackboxResponseValidator.Validate("S2-P015-EMPTY", empty).State);
+        Assert.Equal(BlackboxRunState.PASSED, BlackboxResponseValidator.Validate("S2-P015-INVALID-JSON", invalidJson).State);
+        Assert.Equal(BlackboxRunState.PASSED, BlackboxResponseValidator.Validate("S2-P015-INVALID-JSON", streamed).State);
+        Assert.Equal(BlackboxRunState.PASSED, BlackboxResponseValidator.Validate("S2-P015-INVALID-JSON", errorTerminalStream).State);
+        Assert.Equal(BlackboxRunState.FAILED, BlackboxResponseValidator.Validate("S2-P015-INVALID-JSON", unterminatedStream).State);
+        Assert.Equal(BlackboxRunState.FAILED, BlackboxResponseValidator.Validate("S2-P015-INVALID-JSON", leaked).State);
+    }
+
     private static BlackboxResponse RegistryResponse(
         int commandCount,
         int declaredTotal,

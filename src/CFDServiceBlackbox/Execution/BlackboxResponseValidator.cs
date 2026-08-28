@@ -117,8 +117,8 @@ public static class BlackboxResponseValidator
             "E3-P011-REGISTRY" => WithCaseCode(caseId, ValidateCapabilitiesList(response, requireV206Baseline: true)),
             "C3-P012-EXECUTE" => WithCaseCode(caseId, ValidateReadonlyCommandExecution(response, requireV206Shape: true, expectedCommandOutputFields)),
             "S2-P014-OPTIONS" => WithCaseCode(caseId, ValidateSseOptions(response)),
-            "S2-P015-EMPTY" => WithCaseCode(caseId, ValidateSseEmptyRequest(response)),
-            "S2-P015-INVALID-JSON" => WithCaseCode(caseId, ValidateSseInvalidJson(response)),
+            "S2-P015-EMPTY" => WithCaseCode(caseId, ValidateSseV2EmptyRequest(response)),
+            "S2-P015-INVALID-JSON" => WithCaseCode(caseId, ValidateSseV2InvalidJson(response)),
             "F2-01" => ValidateHtmlPage(response, "F2-01", "正式入口页"),
             "F2-02" => ValidateHtmlPage(response, "F2-02", "Floating 页面"),
             "F2-03" => ValidateDownloadPage(response),
@@ -780,6 +780,51 @@ public static class BlackboxResponseValidator
                 A("error_sanitized", sanitized)
             ]);
     }
+
+    private static BlackboxValidationResult ValidateSseV2EmptyRequest(BlackboxResponse response)
+    {
+        var lower = response.Body.ToLowerInvariant();
+        var contentTypeSse = response.ContentType?.StartsWith("text/event-stream", StringComparison.OrdinalIgnoreCase) == true;
+        var error = lower.Contains("error", StringComparison.Ordinal);
+        var terminal = HasSseTerminal(response.Body);
+        var sanitized = IsSanitizedErrorBody(response.Body);
+        var controlledHttp400 = response.StatusCode == 400 && !contentTypeSse && sanitized;
+        var controlledSse400 = response.StatusCode == 400 && contentTypeSse && error && terminal && sanitized;
+        return Contract(
+            controlledHttp400 || controlledSse400,
+            "S2-P015-EMPTY",
+            "SSE 空请求返回受控 400 并结束；如已进入 SSE 模式则必须包含明确 error 和 terminal。",
+            [
+                A("controlled_http_400", controlledHttp400),
+                A("controlled_sse_400", controlledSse400),
+                A("error_sanitized", sanitized)
+            ]);
+    }
+
+    private static BlackboxValidationResult ValidateSseV2InvalidJson(BlackboxResponse response)
+    {
+        var lower = response.Body.ToLowerInvariant();
+        var contentTypeSse = response.ContentType?.StartsWith("text/event-stream", StringComparison.OrdinalIgnoreCase) == true;
+        var error = lower.Contains("error", StringComparison.Ordinal);
+        var terminal = HasSseTerminal(response.Body);
+        var sanitized = IsSanitizedErrorBody(response.Body);
+        var controlledHttp400 = response.StatusCode == 400 && !contentTypeSse &&
+            !string.IsNullOrWhiteSpace(response.Body) && sanitized;
+        var controlledSseError = response.StatusCode is 200 or 400 && contentTypeSse && error && terminal && sanitized;
+        return Contract(
+            controlledHttp400 || controlledSseError,
+            "S2-P015-INVALID-JSON",
+            "SSE 非法 JSON 返回受控 400；如已进入 SSE 模式则必须包含明确 error 和 terminal。",
+            [
+                A("controlled_http_400", controlledHttp400),
+                A("controlled_sse_error", controlledSseError),
+                A("error_sanitized", sanitized)
+            ]);
+    }
+
+    private static bool HasSseTerminal(string body) =>
+        Regex.IsMatch(body, @"(?im)^\s*event\s*:\s*(done|end|error|terminal|terminated)\s*$") ||
+        body.Contains("[DONE]", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsOnlineRevitCommand(JsonElement item) =>
         item.ValueKind == JsonValueKind.Object &&
