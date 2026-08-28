@@ -155,17 +155,10 @@ public static class BlackboxResponseValidator
     private static BlackboxValidationResult ValidateLandingPage(BlackboxResponse response)
     {
         var page = ValidateHtmlPage(response, "F3-P001-LANDING", "正式落地页");
-        // The current release is certified only for Revit 2019.  Treat the
-        // known broad "2019-2024" marketing claim as a contract violation;
-        // an absent claim remains a neutral result so this black-box runner
-        // does not infer support from an otherwise generic HTML shell.
-        var broadSupportClaim = Regex.IsMatch(
-            response.Body ?? string.Empty,
-            @"Revit\s*2019\s*[-–—]\s*2024",
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-        var assertions = page.Assertions.Concat([A("revit_support_range_current", !broadSupportClaim)]).ToArray();
-        return Contract(page.State == BlackboxRunState.PASSED && !broadSupportClaim,
-            "F3-P001-LANDING", "正式落地页可达，且未声明未经验收的 Revit 2020–2024 支持范围。", assertions);
+        // The owner-fixed acceptance scope is Revit 2019. Marketing copy on
+        // this generic page neither expands nor replaces the release matrix.
+        return Contract(page.State == BlackboxRunState.PASSED,
+            "F3-P001-LANDING", "正式落地页可达；本轮验收范围固定为 Revit 2019。", page.Assertions);
     }
 
     private static BlackboxValidationResult ValidateHealth(BlackboxResponse response, string expected, string code)

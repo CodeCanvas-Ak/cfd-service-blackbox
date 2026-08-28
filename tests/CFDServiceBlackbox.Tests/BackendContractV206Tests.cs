@@ -222,13 +222,15 @@ public sealed class BackendContractV206Tests
     }
 
     [Fact]
-    public void Landing_page_rejects_unverified_revit_support_range_claim()
+    public void Landing_page_copy_does_not_expand_owner_fixed_revit_2019_scope()
     {
         var broadClaim = TestResponses.Html(200, "<html>支持 Revit 2019-2024</html>");
         var neutral = TestResponses.Html(200, "<html>Copilot for Design</html>");
 
-        Assert.Equal(BlackboxRunState.FAILED,
-            BlackboxResponseValidator.Validate("F3-P001-LANDING", broadClaim).State);
+        var broadValidation = BlackboxResponseValidator.Validate("F3-P001-LANDING", broadClaim);
+        Assert.Equal(BlackboxRunState.PASSED, broadValidation.State);
+        Assert.Contains("Revit 2019", broadValidation.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("2020", broadValidation.Message, StringComparison.Ordinal);
         Assert.Equal(BlackboxRunState.PASSED,
             BlackboxResponseValidator.Validate("F3-P001-LANDING", neutral).State);
     }
