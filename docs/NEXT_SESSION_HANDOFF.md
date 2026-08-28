@@ -1,6 +1,13 @@
 # 下一会话交接
 
-更新时间：2026-08-27（Asia/Shanghai）。
+更新时间：2026-08-28（Asia/Shanghai）。
+
+## 0. 2026-08-28 现场推进结论
+
+- 所有者明确授权继续现场流程，并确认下载页及 Revit 内 Copilot 可访问。本机配置已迁移到正式 FQDN/default HTTP 80，Foundation、Executor、Command 和 SSE 安全负例门禁已开启；四项批准 release metadata 仍为空，因此 Release 和主线 suite 继续 fail-closed。
+- 已创建 schema v2 验收批次 `ab_080c427ba37342748cd98fe5be27bcd9`，授权时间窗覆盖本轮现场操作。只提交了一次 `service.blackbox.foundation.v3`：run_id `73471a26-f01d-4962-ace3-b0ceda3d7f27`，最终状态 `FAILED`，`evidence_integrity=VERIFIED`，`final_commit_id=5926d48a4164445e83f20391b7c0520b`。
+- 9 个 Foundation 步骤中仅 `F3-P001-LANDING` 失败：HTTP 200、HTML、非空正文和错误页启发式均通过，但 `revit_support_range_current=false`，正式落地页仍声明未验收的 Revit 2019–2024 范围。该 run 已关联批次的 `foundation` 轨道，批次状态为 `BLOCKED`。
+- 已按停止规则停止，没有执行 Release、Executor/Registry、只读 Command 或 SSE。下一步必须先由产品/发布负责人把落地页支持范围收敛到 Revit 2019，或补齐 2020–2024 的正式发布与真实 Revit 验收矩阵；修复并重新授权后只能创建新的 run_id，不能覆盖或重试本次失败证据。
 
 ## 1. 当前目标与事实边界
 
@@ -18,9 +25,10 @@
 - 迁移在 `main` 上的主提交为 `aba2d15`，卫生扫描夹具修正为 `d2cf065`；PR 来源分支按所有者边界保留在远端，未擅自删除。
 - 批准的唯一远端仍为私有 `https://github.com/CodeCanvas-Ak/cfd-service-blackbox.git`。
 - 永久 Git 代理仍指向未监听的 `127.0.0.1:7890`；只能对本次 fetch/push 使用命令级空代理覆盖，不修改永久配置。
-- `127.0.0.1:43120` 在本轮开始时无监听。本机验证前发现 PID 29416 是父进程已退出、无 TCP 连接但锁定 Debug apphost 的本项目孤儿进程；核对路径后已停止。迁移实现后的首次只读检查使用 PID 28380；最终收尾检查再次从根目录脚本启动并核对 PID 26064 的可执行路径和命令行属于本项目。两次临时进程均已停止；交接时 43120 已恢复无监听，其他旧 PID、旧分支和旧服务快照均已失效。
+- 当前 `127.0.0.1:43120` 由 PID 36676 监听，命令行为 `dotnet.exe ...\src\CFDServiceBlackbox\bin\Release\net8.0\CFDServiceBlackbox.dll`，工作目录为项目根；`/api/status` 为 `READY`、目标门禁开启、`release_metadata_configured=false`。启动诊断期间的 Debug apphost 崩溃留下 PID 7268/34928/33368 的无监听终止态条目并锁定 Debug apphost；未清理 `bin/obj`，也未影响 Release DLL 监听。后续重启前必须重新核对 PID/路径/命令行。
 - 开发方新文档保留在工作区并随本分支纳入迁移；现有 `runtime/`、历史证据、`bin/`、`obj/` 和测试输出未清理、未重写。
-- 未跟踪 `blackbox.config.local.json` 未被修改或回显。它当前不满足 2.0.6 新 allowlist/release metadata，因而会安全 fail-closed；本轮没有据此创建新 `run_id`。
+- 未跟踪 `blackbox.config.local.json` 已在所有者授权下改为正式 FQDN/default 80，并开启 Executor/Command/SSE 安全负例门禁；设备身份未回显。Release 大小和 SHA-256 仍为空，因而 Release 场景安全阻断。本地配置继续不入 Git。
+- 当前 `main` 比 `origin/main` 超前 8 个提交；用户自己的 `docs/reference/revit-executor-test-plan.md` 修改和 `docs/reference/ORIGINAL_REQUIREMENTS_V0.1.md` 删除仍未提交并已保留。
 
 ## 3. 本轮已落地
 
@@ -67,25 +75,27 @@
 - Vite production build：通过；
 - Playwright desktop flows：10/10 通过。
 
-已完成的后端和仓库门禁：
+已完成的后端和仓库门禁（2026-08-28 最新增量）：
 
 - .NET restore：通过；
 - Release build：0 warning / 0 error；
-- xUnit：191/191 通过；
-- 仓库卫生、Markdown 本地链接和明显秘密扫描：通过（tracked 181，Markdown 31）；
+- xUnit：204/204 通过；
+- 仓库卫生当前因用户未提交删除 `docs/reference/ORIGINAL_REQUIREMENTS_V0.1.md` 导致四个本地链接缺失而失败；未擅自恢复或提交该用户改动。此前基线卫生扫描通过；
 - `git diff --check`：通过。
+
+现场前修复了两项本机实现缺陷并提交为 `9d1243d`：E3-P010 成功证据消息不再硬编码旧 Executor 2.0.3；nullable release metadata 不再使配置加载崩溃，回归测试覆盖示例配置中的 `null`。
 
 GitHub 必需检查：PR #29 的两条 `quality` 均通过；首次 CI 曾因新测试夹具中的 secret-like 假值被卫生扫描正确阻断，改为明确 `redacted` 占位后，卫生扫描和对应敏感字段拒绝测试同时通过，未放宽任何扫描或验证规则。
 
-本机只读端点检查已通过：`/health/live` 为 HTTP 200 / `status=live`，`/health/ready` 为 HTTP 200 / `status=ready`，`/api/status` 为本机 `READY`、Revit 2019 / Executor 2.0.6、`active_run_id=null`。`/api/scenarios` 返回 6 个新契约场景，均因未跟踪旧目标不在新 allowlist 而 `TARGET_URL_NOT_ALLOWED`；`release_metadata_configured=false`。该检查只证明本机服务与 fail-closed 门禁，未访问正式目标、未创建 `run_id`，也不是正式服务器 PASS。
+本机只读端点检查已通过：`/api/status` 为本机 `READY`、Revit 2019 / Executor 2.0.6、默认 HTTP 80 目标门禁开启、`release_metadata_configured=false`。`/api/scenarios` 返回 6 个当前契约场景；Foundation、Executor、Command 和 SSE 安全负例可执行，Release 与主线 suite 因 metadata 缺失阻断。随后已发生的唯一正式访问和 run 结果以第 0 节为准；本机 `READY` 本身不是正式服务器 PASS。
 
 ## 5. 本轮明确未做
 
-- 未访问 `XZA000766616` 的正式 HTTP、SSE 或 WebSocket 入口；
-- 未下载或安装 Executor，未启动或操作 Revit；
-- 未执行 Command、正常 AI、WebSocket 认证、代理绕过/恢复、多设备或 update E2E；
+- 本轮仅通过固定 Foundation v3 请求访问正式 HTTP 入口；未访问正式 SSE 或 WebSocket 入口；
+- Codex 未下载或安装 Executor，未启动或操作 Revit；下载页和 Revit 内 Copilot 可访问是所有者提供的现场事实，不等于本仓库独立验收 PASS；
+- 未执行 Release、Executor/Registry、Command、SSE 安全负例、正常 AI、WebSocket 认证、代理绕过/恢复、多设备或 update E2E；
 - 未修改代理、正式服务器、XZA、VMware、Skill/Plugin、Provider 或测试身份；
-- 未修改未跟踪本地配置，未创建正式 `run_id`、验收批次、人工结论或调度 ledger；
+- 已修改未跟踪本地门禁配置并创建一个验收批次和一个 Foundation run；未创建人工 PASS、未启用调度、未写调度 ledger；
 - 未独立核验开发方提供的 Executor 源码提交、release 提交或正式制品摘要。
 
 ## 5.1 正式方案 P0 前三阶段状态
@@ -120,4 +130,4 @@ GitHub 必需检查：PR #29 的两条 `quality` 均通过；首次 CI 曾因新
 
 ## 8. 下一步
 
-2.0.6 契约迁移的代码、ProofBoard、证据模型、文档、离线门禁、本机只读健康检查和 PR 合并均已完成。下一步不是继续扩大本机 Runner，而是在取得每条轨道的独立明确授权、批准目标、专用测试身份和受控证据位置后，按第 6 节分轨开展现场验收；不得把本轮 `quality`、本机 `READY` 或 fail-closed 结果写成正式服务器切流 PASS，也不得重新启用 `Dependency governance`。
+当前第一优先级是关闭 run `73471a26-f01d-4962-ace3-b0ceda3d7f27` 暴露的落地页 Revit 支持范围缺陷。关闭前不得继续依赖 Foundation 的后续轨道。之后还需配置经批准的 Setup/Update 大小与 SHA-256，重启已确认的本项目监听，并以新的唯一 run_id 从 Foundation 重新开始。不得把下载页/Revit 可访问、本机 `READY`、单个 HTTP 200 或历史局部通过写成正式服务器切流 PASS，也不得重新启用 `Dependency governance`。
