@@ -301,6 +301,18 @@ public sealed class BackendContractV206Tests
         Assert.Equal("CONTRACT_ASSERTION_FAILED", invalid.Code);
     }
 
+    [Fact]
+    public void Executor_status_accepts_versions_nested_in_current_online_revit_executor()
+    {
+        var response = TestResponses.Json(200,
+            """{"ok":true,"software":["Revit"],"executors":[{"software":"Revit","software_version":"2019","executor_version":"2.0.6","online":true,"last_seen_at":"2026-08-28T07:30:00Z"}],"commands_version":1787901047}""");
+
+        var validation = BlackboxResponseValidator.Validate("E3-P010-STATUS", response);
+
+        Assert.Equal(BlackboxRunState.PASSED, validation.State);
+        Assert.All(validation.Assertions, assertion => Assert.True(assertion.Passed, assertion.Name));
+    }
+
     private static BlackboxResponse RegistryResponse(
         int commandCount,
         int declaredTotal,

@@ -459,12 +459,22 @@ public static class BlackboxResponseValidator
 
         var softwareContainsRevit = PropertyContainsString(root, "software", "Revit");
         var executors = FindArray(root, "executors");
-        var softwareVersion = GetString(root, "software_version");
-        var executorVersion = GetString(root, "executor_version");
-        var lastSeen = GetString(root, "last_seen_at");
+        var onlineRevitExecutor = executors is { } items
+            ? items.EnumerateArray().FirstOrDefault(item =>
+                item.ValueKind == JsonValueKind.Object &&
+                GetBool(item, "online") == true &&
+                (string.Equals(GetString(item, "software"), "Revit", StringComparison.OrdinalIgnoreCase) ||
+                 GetString(item, "software") is null && softwareContainsRevit))
+            : default;
+        var hasOnlineRevitExecutor = onlineRevitExecutor.ValueKind == JsonValueKind.Object;
+        var softwareVersion = GetString(root, "software_version") ??
+                              (hasOnlineRevitExecutor ? GetString(onlineRevitExecutor, "software_version") : null);
+        var executorVersion = GetString(root, "executor_version") ??
+                              (hasOnlineRevitExecutor ? GetString(onlineRevitExecutor, "executor_version") : null);
+        var lastSeen = GetString(root, "last_seen_at") ??
+                       (hasOnlineRevitExecutor ? GetString(onlineRevitExecutor, "last_seen_at") : null);
         var lastSeenValid = DateTimeOffset.TryParse(lastSeen, out _);
-        var executorOnline = executors is { } items && items.EnumerateArray().Any(item =>
-            item.ValueKind == JsonValueKind.Object && GetBool(item, "online") == true);
+        var executorOnline = hasOnlineRevitExecutor;
         var assertions = new[]
         {
             A("http_200", response.StatusCode == 200),
