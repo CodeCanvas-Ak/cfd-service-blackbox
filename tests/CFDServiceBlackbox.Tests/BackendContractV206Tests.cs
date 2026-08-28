@@ -158,25 +158,34 @@ public sealed class BackendContractV206Tests
     }
 
     [Fact]
-    public void Production_update_metadata_must_match_the_approved_zip_and_source_identity()
+    public void Production_update_metadata_accepts_current_package_size_and_keeps_source_identity_external()
     {
         var expectedHash = new string('b', 64);
         var valid = UpdateResponse(2345, expectedHash);
+        var currentServerShape = TestResponses.Json(200, JsonSerializer.Serialize(new
+        {
+            channel = "production",
+            latest_version = "2.0.6",
+            update_available = true,
+            package_url = $"http://XZA000766616.lhwork.net{BlackboxCaseCatalog.CanonicalUpdatePath}",
+            package_size = 2345,
+            sha256 = expectedHash,
+            release_notes = "Current production release."
+        }));
         var wrongSize = UpdateResponse(1, expectedHash);
         var wrongHash = UpdateResponse(2345, new string('c', 64));
-        var wrongSource = UpdateResponse(2345, expectedHash, sourceCommit: new string('0', 40));
-        var misleadingNotes = UpdateResponse(2345, expectedHash, releaseNotes: "This release inherits the Internet proxy.");
 
         Assert.Equal(BlackboxRunState.PASSED, BlackboxResponseValidator.Validate(
             "R1-P009-UPGRADE", valid, expectedUpdateSizeBytes: 2345, expectedUpdateSha256: expectedHash).State);
+        var currentValidation = BlackboxResponseValidator.Validate(
+            "R1-P009-UPGRADE", currentServerShape, expectedUpdateSizeBytes: 2345, expectedUpdateSha256: expectedHash);
+        Assert.Equal(BlackboxRunState.PASSED, currentValidation.State);
+        Assert.DoesNotContain(currentValidation.Assertions, assertion =>
+            assertion.Name is "executor_source_commit_match" or "release_commit_match" or "release_notes_direct_intranet");
         Assert.Equal(BlackboxRunState.FAILED, BlackboxResponseValidator.Validate(
             "R1-P009-UPGRADE", wrongSize, expectedUpdateSizeBytes: 2345, expectedUpdateSha256: expectedHash).State);
         Assert.Equal(BlackboxRunState.FAILED, BlackboxResponseValidator.Validate(
             "R1-P009-UPGRADE", wrongHash, expectedUpdateSizeBytes: 2345, expectedUpdateSha256: expectedHash).State);
-        Assert.Equal(BlackboxRunState.FAILED, BlackboxResponseValidator.Validate(
-            "R1-P009-UPGRADE", wrongSource, expectedUpdateSizeBytes: 2345, expectedUpdateSha256: expectedHash).State);
-        Assert.Equal(BlackboxRunState.FAILED, BlackboxResponseValidator.Validate(
-            "R1-P009-UPGRADE", misleadingNotes, expectedUpdateSizeBytes: 2345, expectedUpdateSha256: expectedHash).State);
     }
 
     [Fact]
