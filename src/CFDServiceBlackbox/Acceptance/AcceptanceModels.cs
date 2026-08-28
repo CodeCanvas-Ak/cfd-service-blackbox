@@ -170,7 +170,7 @@ public static class AcceptanceTrackCatalog
         Automated(AcceptanceTrackIds.Executor, "Executor 与 Registry", "验证 Executor 2.0.6 状态以及固定 Registry 约束。", BlackboxScenarioIds.ExecutorReadOnly, "P0-10", "P0-11"),
         Automated(AcceptanceTrackIds.Command, "只读 Command", "关联固定 GetCurrentDocumentInfoCommand 自动化证据。", BlackboxScenarioIds.CommandReadOnly, "P0-12"),
         Automated(AcceptanceTrackIds.Sse, "SSE 安全负例", "仅关联 OPTIONS、空对象和非法 JSON 安全负例。", BlackboxScenarioIds.SseNegative, "P0-14", "P0-15"),
-        Manual(AcceptanceTrackIds.ReleaseDeployment, "发布与部署复核", "复核 2.0.6 源码、发布提交、metadata 与部署证据。", "P0-06", "P0-07", "P0-08", "P0-09"),
+        Manual(AcceptanceTrackIds.ReleaseDeployment, "发布与部署复核", "复核黑盒测试机可验证的 2.0.6 最终制品、release metadata、安装结果与外部部署行为；executor_source_commit 与 release_commit 仅作为提供方声明的 provenance 保留，测试机未独立验证。", "P0-06", "P0-07", "P0-08", "P0-09"),
         Manual(AcceptanceTrackIds.CleanInstallEnrollment, "干净安装与首次连接", "复核 Revit 2019 上的 2.0.6 干净安装、enrollment 与首次连接。"),
         Manual(AcceptanceTrackIds.LegacyBootstrap, "旧版本 Bootstrap", "复核受代理影响的旧版本通过 canonical 2.0.6 Setup 完成 bootstrap；可经受控复核标记不适用。"),
         Manual(AcceptanceTrackIds.ProxyBypassRestore, "代理绕过与恢复", "复核隔离环境中的 direct-intranet 行为以及代理现场恢复。"),
