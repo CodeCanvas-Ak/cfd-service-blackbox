@@ -323,7 +323,7 @@ public sealed class BlackboxOptions
         value.TryGetInt32(out var parsed) ? parsed : fallback;
 
     private static long? ReadLong(JsonElement value, long? fallback) =>
-        value.TryGetInt64(out var parsed) ? parsed : fallback;
+        value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var parsed) ? parsed : fallback;
 
     private static bool IsSha256(string? value) =>
         value is { Length: 64 } && value.All(Uri.IsHexDigit);

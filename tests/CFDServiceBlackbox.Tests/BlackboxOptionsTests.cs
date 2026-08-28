@@ -28,6 +28,39 @@ public sealed class BlackboxOptionsTests
         Assert.Null(options.ScheduleAuthorizationReference);
     }
 
+    [Fact]
+    public void Null_release_metadata_values_load_as_unconfigured_without_crashing()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "cfd-blackbox-options", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            File.WriteAllText(
+                Path.Combine(root, "blackbox.config.local.json"),
+                """
+                {
+                  "expected_setup_size_bytes": null,
+                  "expected_setup_sha256": null,
+                  "expected_update_size_bytes": null,
+                  "expected_update_sha256": null
+                }
+                """);
+
+            var options = BlackboxOptions.Load(root);
+
+            Assert.Null(options.ExpectedSetupSizeBytes);
+            Assert.Null(options.ExpectedSetupSha256);
+            Assert.Null(options.ExpectedUpdateSizeBytes);
+            Assert.Null(options.ExpectedUpdateSha256);
+            Assert.False(options.HasReleaseMetadata);
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); }
+            catch { }
+        }
+    }
+
     [Theory]
     [InlineData("http://127.0.0.1:43119")]
     [InlineData("http://127.0.0.1:43120/other")]
