@@ -2,7 +2,7 @@
 param(
     # When supplied, validate an existing offline fixture. Without it the
     # script creates a synthetic fixture under %TEMP%, exercises the happy
-    # path and three P0 fail-closed cases, then removes that fixture.
+    # path and five P0 fail-closed cases, then removes that fixture.
     [string] $FixtureRoot
 )
 
@@ -134,11 +134,14 @@ if ([string]::IsNullOrWhiteSpace($testRoot)) {
 try {
     $verified = Test-CleanInstallFixture $testRoot
     if ($createdRoot) {
-        # P0 fail-closed checks: no historical endpoint, no running Revit, and
-        # no machine-wide manifest may pass the clean-install gate.
+        # P0 fail-closed checks: required Revit/WebView2 prerequisites, the
+        # canonical endpoint, a stopped Revit process, and a single per-user
+        # manifest must all be proven before installation can proceed.
         $fixturePath = Join-Path $testRoot 'install-fixture.json'
         $original = Get-Content -LiteralPath $fixturePath -Raw
         foreach ($mutation in @(
+            @{ name = 'missing Revit 2019'; apply = { param($f) $f.prerequisites.revit_2019 = $false } },
+            @{ name = 'missing WebView2'; apply = { param($f) $f.prerequisites.webview2 = $false } },
             @{ name = 'historical endpoint'; apply = { param($f) $f.config.target_service_base_url = 'http://XZA000766616:18000' } },
             @{ name = 'running Revit'; apply = { param($f) $f.prerequisites.revit_process_count = 1 } },
             @{ name = 'dual manifest'; apply = { param($f) $f.prerequisites.machine_wide_stable_manifest = $true } }
@@ -151,7 +154,7 @@ try {
             Assert-Condition $rejected "Fixture mutation '$($mutation.name)' was not rejected."
         }
         Write-Utf8NoBom $fixturePath $original
-        Write-Output "Clean-install fixture tests passed: payload=$($verified.payload_files); fail-closed mutations=3; field_acceptance=NOT_EXECUTED"
+        Write-Output "Clean-install fixture tests passed: payload=$($verified.payload_files); fail-closed mutations=5; field_acceptance=NOT_EXECUTED"
     } else {
         $verified
     }

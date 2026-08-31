@@ -63,8 +63,21 @@
 .acceptance-review-summary div { min-width: 0; }
 .acceptance-review-summary dt { color: var(--subtle); font-size: 8px; }
 .acceptance-review-summary dd { margin: 4px 0 0; color: var(--ink); font-size: 9px; overflow-wrap: anywhere; }
+.acceptance-ai-summary { margin: 11px 0; padding: 11px; border: 1px solid #dbe6ec; border-radius: 7px; background: #f8fafc; }
+.acceptance-ai-summary-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.acceptance-ai-summary-heading strong { color: var(--ink); font-size: 10px; }
+.acceptance-ai-summary-heading span { color: var(--subtle); font-size: 8px; text-align: right; }
+.acceptance-ai-summary dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; margin: 10px 0 0; }
+.acceptance-ai-summary dt { color: var(--subtle); font-size: 8px; }
+.acceptance-ai-summary dd { margin: 4px 0 0; color: var(--ink); font-size: 9px; overflow-wrap: anywhere; }
 .acceptance-manual-form { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-top: 12px; }
 .acceptance-manual-form .acceptance-form-error, .acceptance-manual-form .acceptance-form-actions { grid-column: 1 / -1; }
+.acceptance-ai-form { grid-column: 1 / -1; padding: 11px; border: 1px solid #dbe6ec; border-radius: 7px; background: #f8fafc; }
+.acceptance-ai-form h4 { margin: 0; color: var(--ink); font-size: 11px; }
+.acceptance-ai-form p { margin: 4px 0 0; color: var(--subtle); font-size: 8px; line-height: 1.45; }
+.acceptance-ai-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin-top: 10px; }
+.acceptance-ai-checkbox { display: flex !important; grid-column: 1 / -1; align-items: center; gap: 8px !important; min-height: 32px; }
+.acceptance-ai-checkbox input { width: auto !important; min-height: 0 !important; margin: 0; }
 .acceptance-final-note { display: flex; align-items: flex-start; gap: 7px; margin: 12px 0 0; color: var(--subtle); font-size: 10px; line-height: 1.45; }
 .acceptance-final-note svg { flex: none; }
 .module-page > .acceptance-page { margin-top: 0; }
@@ -74,4 +87,5 @@
   .acceptance-progress-counts { width: 100%; }
   .acceptance-progress-counts div { text-align: left; }
   .acceptance-milestones { grid-template-columns: 1fr; }
+  .acceptance-ai-summary dl, .acceptance-ai-form-grid { grid-template-columns: 1fr; }
 }

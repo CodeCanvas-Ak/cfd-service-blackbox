@@ -1,6 +1,7 @@
 import { requestJson } from "./client";
 import type {
   AcceptanceBatch,
+  AcceptanceAiSessionSummary,
   AcceptanceBatchCreateRequest,
   AcceptanceBatchesResult,
   AcceptanceTrackUpdateRequest,
@@ -154,6 +155,13 @@ function isAcceptanceTrack(value: unknown) {
     && (value.kind === "AUTOMATED"
       ? knownAutomatedStatuses.has(value.status)
       : value.status === "NOT_REVIEWED" || (knownManualStatuses.has(value.status) && allowedStatuses.includes(value.status)));
+  const aiSummary = value.ai_session_summary;
+  const aiSummaryScopeIsValid = aiSummary == null || (
+    value.kind === "MANUAL"
+    && value.track_id === "ai_session"
+    && isAcceptanceAiSessionSummary(aiSummary)
+    && (value.status !== "PASSED" || isPassingAiSessionSummary(aiSummary))
+  );
   return statusesAreValid
     && statusScopeIsValid
     && riskScopeIsValid
@@ -163,8 +171,49 @@ function isAcceptanceTrack(value: unknown) {
     && typeof value.description === "string"
     && Array.isArray(value.requirement_ids)
     && value.requirement_ids.every((item) => typeof item === "string")
+    && aiSummaryScopeIsValid
     && currentStatusIsValid
     && (value.kind !== "AUTOMATED" || typeof value.scenario_id === "string")
     && (value.kind !== "AUTOMATED" || allowedStatuses.length === 0)
     && (value.kind !== "MANUAL" || allowedStatuses.length > 0);
+}
+
+function isBoundedInteger(value: unknown, maximum: number): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= maximum;
+}
+
+function isAcceptanceAiSessionSummary(value: unknown): value is AcceptanceAiSessionSummary {
+  if (!isRecord(value)) return false;
+  const contentType = typeof value.content_type === "string" ? value.content_type.trim() : "";
+  const textEventCount = value.text_event_count;
+  const firstBusinessEventMs = value.first_business_event_ms;
+  const terminalEventMs = value.terminal_event_ms;
+  return Number.isInteger(value.http_status)
+    && Number(value.http_status) >= 100
+    && Number(value.http_status) <= 599
+    && contentType.length > 0
+    && contentType.length <= 80
+    && !/\p{Cc}/u.test(contentType)
+    && (value.terminal_event === "done" || value.terminal_event === "error")
+    && isBoundedInteger(textEventCount, 100_000)
+    && isBoundedInteger(value.tool_event_count, 100_000)
+    && isBoundedInteger(value.retry_event_count, 100_000)
+    && isBoundedInteger(firstBusinessEventMs, 86_400_000)
+    && isBoundedInteger(terminalEventMs, 86_400_000)
+    && (textEventCount > 0 || firstBusinessEventMs === 0)
+    && (textEventCount === 0 || terminalEventMs >= firstBusinessEventMs)
+    && typeof value.conversation_persisted === "boolean";
+}
+
+function isPassingAiSessionSummary(summary: AcceptanceAiSessionSummary) {
+  return summary.http_status === 200
+    && summary.content_type.trim().toLowerCase() === "text/event-stream"
+    && summary.text_event_count >= 1
+    && summary.first_business_event_ms <= 30_000
+    && summary.terminal_event === "done"
+    && summary.terminal_event_ms >= summary.first_business_event_ms
+    && summary.terminal_event_ms <= 120_000
+    && summary.tool_event_count === 0
+    && summary.retry_event_count === 0
+    && summary.conversation_persisted;
 }

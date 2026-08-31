@@ -168,6 +168,7 @@ public sealed partial class AcceptanceBatchService : IAcceptanceBatchService
             request.EvidenceReference is not null ||
             request.ObservedAtUtc is not null ||
             request.RiskAuthorizationReference is not null ||
+            request.AiSessionSummary is not null ||
             !TryNormalizeAttribution(request, out var attributionCategory, out var defectReference))
             return Failure("ACCEPTANCE_AUTOMATED_TRACK_INPUT_INVALID", "自动轨道只接受受控 run_id 关联。");
 
@@ -296,6 +297,16 @@ public sealed partial class AcceptanceBatchService : IAcceptanceBatchService
         if (!track.AllowedStatuses.Contains(request.Status, StringComparer.Ordinal))
             return Failure("ACCEPTANCE_MANUAL_STATUS_NOT_ALLOWED", "人工轨道不允许该结论状态。");
 
+        var isAiSession = string.Equals(track.TrackId, AcceptanceTrackIds.AiSession, StringComparison.Ordinal);
+        if (!isAiSession && request.AiSessionSummary is not null)
+            return Failure("ACCEPTANCE_AI_SESSION_SUMMARY_NOT_ALLOWED", "AI 会话脱敏摘要仅允许用于 ai_session 人工轨道。");
+        if (request.AiSessionSummary is not null && !IsValidAiSessionSummary(request.AiSessionSummary))
+            return Failure("ACCEPTANCE_AI_SESSION_SUMMARY_INVALID", "AI 会话脱敏摘要字段无效。");
+        if (isAiSession &&
+            string.Equals(request.Status, AcceptanceManualTrackStatuses.Passed, StringComparison.Ordinal) &&
+            !IsPassingAiSessionSummary(request.AiSessionSummary))
+            return Failure("ACCEPTANCE_AI_SESSION_SUMMARY_NOT_PASSING", "ai_session 标记 PASSED 时，脱敏摘要必须满足固定 SSE 与会话门禁。");
+
         track.Status = request.Status;
         track.RunId = null;
         track.ReviewerAlias = request.ReviewerAlias!.Trim();
@@ -306,8 +317,56 @@ public sealed partial class AcceptanceBatchService : IAcceptanceBatchService
         track.RiskAuthorizationReferenceFingerprint = isRiskAccepted
             ? Fingerprint(request.RiskAuthorizationReference!.Trim())
             : null;
+        track.AiSessionSummary = request.AiSessionSummary is null
+            ? null
+            : NormalizeAiSessionSummary(request.AiSessionSummary);
         return null;
     }
+
+    internal static bool IsValidAiSessionSummary(AcceptanceAiSessionSummary summary)
+    {
+        var contentType = summary.ContentType?.Trim();
+        var terminalEvent = summary.TerminalEvent?.Trim();
+        return summary.HttpStatus is >= 100 and <= 599 &&
+               !string.IsNullOrEmpty(contentType) &&
+               contentType.Length <= 80 &&
+               !contentType.Any(char.IsControl) &&
+               terminalEvent is "done" or "error" &&
+               summary.TextEventCount is >= 0 and <= 100_000 &&
+               summary.ToolEventCount is >= 0 and <= 100_000 &&
+               summary.RetryEventCount is >= 0 and <= 100_000 &&
+               summary.FirstBusinessEventMs is >= 0 and <= 86_400_000 &&
+               summary.TerminalEventMs is >= 0 and <= 86_400_000 &&
+               (summary.TextEventCount > 0 || summary.FirstBusinessEventMs == 0) &&
+               (summary.TextEventCount == 0 || summary.TerminalEventMs >= summary.FirstBusinessEventMs);
+    }
+
+    internal static bool IsPassingAiSessionSummary(AcceptanceAiSessionSummary? summary) =>
+        summary is not null &&
+        IsValidAiSessionSummary(summary) &&
+        summary.HttpStatus == 200 &&
+        string.Equals(summary.ContentType.Trim(), "text/event-stream", StringComparison.OrdinalIgnoreCase) &&
+        summary.TextEventCount >= 1 &&
+        summary.FirstBusinessEventMs <= 30_000 &&
+        string.Equals(summary.TerminalEvent.Trim(), "done", StringComparison.Ordinal) &&
+        summary.TerminalEventMs >= summary.FirstBusinessEventMs &&
+        summary.TerminalEventMs <= 120_000 &&
+        summary.ToolEventCount == 0 &&
+        summary.RetryEventCount == 0 &&
+        summary.ConversationPersisted;
+
+    private static AcceptanceAiSessionSummary NormalizeAiSessionSummary(AcceptanceAiSessionSummary summary) => new()
+    {
+        HttpStatus = summary.HttpStatus,
+        ContentType = summary.ContentType.Trim(),
+        TextEventCount = summary.TextEventCount,
+        FirstBusinessEventMs = summary.FirstBusinessEventMs,
+        TerminalEvent = summary.TerminalEvent.Trim(),
+        TerminalEventMs = summary.TerminalEventMs,
+        ToolEventCount = summary.ToolEventCount,
+        RetryEventCount = summary.RetryEventCount,
+        ConversationPersisted = summary.ConversationPersisted
+    };
 
     private static bool TryNormalizeCreateRequest(
         AcceptanceBatchCreateRequest request,

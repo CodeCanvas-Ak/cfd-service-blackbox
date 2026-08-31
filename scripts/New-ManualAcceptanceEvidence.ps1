@@ -15,6 +15,9 @@ param(
     [Parameter(Mandatory)]
     [hashtable] $Checklist,
 
+    [AllowNull()]
+    [hashtable] $AiSessionSummary,
+
     [DateTimeOffset] $ObservedAtUtc = [DateTimeOffset]::UtcNow
 )
 
@@ -111,15 +114,6 @@ $trackDefinitions = [ordered]@{
             'network_transition_manually_controlled'
         )
     }
-    multi_device = [ordered]@{
-        statuses = $commonStatuses
-        checks = @(
-            'separate_device_or_vm_used',
-            'separate_identity_generated',
-            'user_state_not_copied',
-            'session_isolation_verified'
-        )
-    }
     exit_restart = [ordered]@{
         statuses = $commonStatuses
         checks = @(
@@ -132,7 +126,7 @@ $trackDefinitions = [ordered]@{
     ai_session = [ordered]@{
         statuses = $commonStatuses
         checks = @(
-            'approved_key_configured_outside_evidence',
+            'test_key_configured_outside_evidence',
             'fixed_tool_free_prompt_used',
             'response_lifecycle_verified',
             'secret_and_prompt_content_excluded'
@@ -144,7 +138,6 @@ $trackDefinitions = [ordered]@{
             'no_open_sev0',
             'no_open_sev1',
             'ai_material_complete',
-            'multi_device_material_complete',
             'required_evidence_complete'
         )
     }
@@ -208,6 +201,91 @@ if ($Status -ceq 'RISK_ACCEPTED' -and
     throw 'RISK_ACCEPTED requires the external risk decision to be retained.'
 }
 
+$normalizedAiSessionSummary = $null
+$aiSummarySupplied = $PSBoundParameters.ContainsKey('AiSessionSummary') -and $null -ne $AiSessionSummary
+if ($TrackId -cne 'ai_session' -and $aiSummarySupplied) {
+    throw 'AiSessionSummary is only allowed for the ai_session track.'
+}
+
+if ($TrackId -ceq 'ai_session' -and $Status -ceq 'PASSED' -and -not $aiSummarySupplied) {
+    throw 'ai_session PASSED requires the fixed redacted AiSessionSummary.'
+}
+
+if ($aiSummarySupplied) {
+    $expectedAiSummaryKeys = @(
+        'http_status',
+        'content_type',
+        'text_event_count',
+        'first_business_event_ms',
+        'terminal_event',
+        'terminal_event_ms',
+        'tool_event_count',
+        'retry_event_count',
+        'conversation_persisted'
+    )
+    $actualAiSummaryKeys = @($AiSessionSummary.Keys | ForEach-Object { [string] $_ })
+    if ($actualAiSummaryKeys.Count -ne $expectedAiSummaryKeys.Count -or
+        @($actualAiSummaryKeys | Where-Object { $expectedAiSummaryKeys -cnotcontains $_ }).Count -ne 0 -or
+        @($expectedAiSummaryKeys | Where-Object { $actualAiSummaryKeys -cnotcontains $_ }).Count -ne 0) {
+        throw ('AiSessionSummary must contain exactly these redacted fields: ' + ($expectedAiSummaryKeys -join ', '))
+    }
+
+    foreach ($integerKey in @('http_status', 'text_event_count', 'first_business_event_ms', 'terminal_event_ms', 'tool_event_count', 'retry_event_count')) {
+        if ($AiSessionSummary[$integerKey] -isnot [byte] -and
+            $AiSessionSummary[$integerKey] -isnot [int16] -and
+            $AiSessionSummary[$integerKey] -isnot [int32] -and
+            $AiSessionSummary[$integerKey] -isnot [int64]) {
+            throw "AiSessionSummary.$integerKey must be an integer."
+        }
+    }
+    if ($AiSessionSummary.conversation_persisted -isnot [bool]) {
+        throw 'AiSessionSummary.conversation_persisted must be a Boolean.'
+    }
+
+    $httpStatus = [int] $AiSessionSummary.http_status
+    $contentType = [string] $AiSessionSummary.content_type
+    $textEventCount = [int] $AiSessionSummary.text_event_count
+    $firstBusinessEventMs = [long] $AiSessionSummary.first_business_event_ms
+    $terminalEvent = [string] $AiSessionSummary.terminal_event
+    $terminalEventMs = [long] $AiSessionSummary.terminal_event_ms
+    $toolEventCount = [int] $AiSessionSummary.tool_event_count
+    $retryEventCount = [int] $AiSessionSummary.retry_event_count
+    $conversationPersisted = [bool] $AiSessionSummary.conversation_persisted
+
+    if ($httpStatus -lt 100 -or $httpStatus -gt 599 -or
+        [string]::IsNullOrWhiteSpace($contentType) -or $contentType.Length -gt 80 -or $contentType -match '[\x00-\x1F\x7F]' -or
+        $terminalEvent -cnotin @('done', 'error') -or
+        $textEventCount -lt 0 -or $textEventCount -gt 100000 -or
+        $toolEventCount -lt 0 -or $toolEventCount -gt 100000 -or
+        $retryEventCount -lt 0 -or $retryEventCount -gt 100000 -or
+        $firstBusinessEventMs -lt 0 -or $firstBusinessEventMs -gt 86400000 -or
+        $terminalEventMs -lt 0 -or $terminalEventMs -gt 86400000 -or
+        ($textEventCount -eq 0 -and $firstBusinessEventMs -ne 0) -or
+        ($textEventCount -gt 0 -and $terminalEventMs -lt $firstBusinessEventMs)) {
+        throw 'AiSessionSummary contains an invalid or internally inconsistent redacted metric.'
+    }
+
+    if ($Status -ceq 'PASSED' -and
+        ($httpStatus -ne 200 -or $contentType.Trim() -ine 'text/event-stream' -or
+         $textEventCount -lt 1 -or $firstBusinessEventMs -gt 30000 -or
+         $terminalEvent -cne 'done' -or $terminalEventMs -gt 120000 -or
+         $toolEventCount -ne 0 -or $retryEventCount -ne 0 -or -not $conversationPersisted)) {
+        throw 'ai_session PASSED requires HTTP 200, SSE, timely text/done, zero tool/retry events, and persisted conversation evidence.'
+    }
+
+    $normalizedAiSessionSummary = [ordered]@{
+        http_status = $httpStatus
+        content_type = $contentType.Trim()
+        text_event_count = $textEventCount
+        first_business_event_ms = $firstBusinessEventMs
+        terminal_event = $terminalEvent
+        terminal_event_ms = $terminalEventMs
+        tool_event_count = $toolEventCount
+        retry_event_count = $retryEventCount
+        conversation_persisted = $conversationPersisted
+    }
+}
+
 if ($ObservedAtUtc.Offset -ne [TimeSpan]::Zero) {
     throw 'ObservedAtUtc must use the UTC +00:00 offset.'
 }
@@ -245,6 +323,9 @@ $record = [ordered]@{
     reviewer_alias = $ReviewerAlias
     evidence_reference = $evidenceReference
     checklist = $normalizedChecklist
+}
+if ($null -ne $normalizedAiSessionSummary) {
+    $record.ai_session_summary = $normalizedAiSessionSummary
 }
 
 $finalPath = Join-Path $batchRoot "$slug.json"

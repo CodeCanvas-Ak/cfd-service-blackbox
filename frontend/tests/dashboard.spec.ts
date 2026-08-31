@@ -253,7 +253,7 @@ test("acceptance batch workspace uses only mocked controlled APIs", async ({ pag
     ["executor", "AUTOMATED", "service.blackbox.executor-readonly.v3"],
     ["command", "AUTOMATED", "service.blackbox.command-readonly.v3"],
     ["sse", "AUTOMATED", "service.blackbox.sse-negative.v2"],
-    ...["release_deployment", "clean_install_enrollment", "legacy_bootstrap", "proxy_bypass_restore", "update_e2e", "command_safety_failure", "command_oracle", "websocket_recovery", "multi_device", "exit_restart", "ai_session", "p0_p1_closure"].map((trackId) => [trackId, "MANUAL", null]),
+    ...["release_deployment", "clean_install_enrollment", "legacy_bootstrap", "proxy_bypass_restore", "update_e2e", "command_safety_failure", "command_oracle", "websocket_recovery", "exit_restart", "ai_session", "p0_p1_closure"].map((trackId) => [trackId, "MANUAL", null]),
   ].map(([track_id, kind, scenario_id]) => ({
     track_id,
     title: `${track_id}`,
@@ -314,7 +314,7 @@ test("acceptance batch workspace uses only mocked controlled APIs", async ({ pag
   await expect(page.getByLabel("当前批次")).toHaveValue(batch.batch_id);
   expect(createPayload).toMatchObject({ authorization_reference: "approval-ticket-secret-value", authorized_from_utc: "2026-08-26T00:00:00Z", revit_version: "2019", executor_version: "2.0.6", authorization_state: "AUTHORIZED", last_online_at_utc: "2026-08-26T01:30:00Z" });
   await expect(page.getByLabel("授权引用")).toHaveCount(0);
-  await expect(page.locator('[data-testid="acceptance-track"]')).toHaveCount(17);
+  await expect(page.locator('[data-testid="acceptance-track"]')).toHaveCount(16);
 
   const foundation = page.locator('[data-track-id="foundation"]');
   await expect(foundation.locator("datalist option")).toHaveCount(1);

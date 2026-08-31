@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { AlertTriangle, CheckCircle2, ClipboardCheck, LockKeyhole } from "lucide-react";
-import type { AcceptanceAttributionCategory, AcceptanceBatch, AcceptanceBatchCreateRequest, AcceptanceManualStatus, AcceptanceTrack, AcceptanceTrackUpdateRequest, BlackboxRun } from "../../api/types";
+import type { AcceptanceAiSessionSummary, AcceptanceAttributionCategory, AcceptanceBatch, AcceptanceBatchCreateRequest, AcceptanceManualStatus, AcceptanceTrack, AcceptanceTrackUpdateRequest, BlackboxRun } from "../../api/types";
 import { EmptyState } from "../../components/EmptyState";
 import { ErrorState } from "../../components/ErrorState";
 import { LoadingState } from "../../components/LoadingState";
@@ -59,6 +59,15 @@ const attributionOptions: ReadonlyArray<{ value: AcceptanceAttributionCategory; 
 ];
 
 const emptyCreate = { label: "", device_alias: "", test_model_alias: "", authorization_reference: "", authorized_from_utc: "", authorized_until_utc: "", revit_version: "", executor_version: "", authorization_state: "NOT_VERIFIED" as const, last_online_at_utc: "" };
+type AiSessionSummaryDraft = Omit<AcceptanceAiSessionSummary, "http_status" | "text_event_count" | "first_business_event_ms" | "terminal_event_ms" | "tool_event_count" | "retry_event_count"> & {
+  http_status: string;
+  text_event_count: string;
+  first_business_event_ms: string;
+  terminal_event_ms: string;
+  tool_event_count: string;
+  retry_event_count: string;
+};
+const emptyAiSummary: AiSessionSummaryDraft = { http_status: "", content_type: "", text_event_count: "", first_business_event_ms: "", terminal_event: "done", terminal_event_ms: "", tool_event_count: "", retry_event_count: "", conversation_persisted: false };
 
 function utcIso(value: string) {
   return `${value.length === 16 ? `${value}:00` : value}Z`;
@@ -84,6 +93,41 @@ function message(error: unknown, fallback: string) {
 function StatusTag({ status, batch = false }: { status: string; batch?: boolean }) {
   const label = batch ? batchLabels[status] || status : trackLabels[status] || status;
   return <span className={`acceptance-status status-${status.toLowerCase()}`}>{label}</span>;
+}
+
+function formatMetricDuration(milliseconds: number) {
+  if (milliseconds < 1_000) return `${milliseconds} ms`;
+  const seconds = milliseconds / 1_000;
+  return `${Number.isInteger(seconds) ? seconds : seconds.toFixed(1)} s`;
+}
+
+function AiSessionSummary({ summary }: { summary: AcceptanceAiSessionSummary }) {
+  return <section className="acceptance-ai-summary" aria-label="AI 会话脱敏指标">
+    <div className="acceptance-ai-summary-heading"><strong>AI 请求指标</strong><span>仅保存协议、计数、耗时和持久化布尔值</span></div>
+    <dl>
+      <div><dt>HTTP / SSE</dt><dd>{summary.http_status} · {summary.content_type}</dd></div>
+      <div><dt>Text 事件</dt><dd>{summary.text_event_count}</dd></div>
+      <div><dt>首业务事件</dt><dd>{formatMetricDuration(summary.first_business_event_ms)}</dd></div>
+      <div><dt>Terminal</dt><dd>{summary.terminal_event} · {formatMetricDuration(summary.terminal_event_ms)}</dd></div>
+      <div><dt>Tool / Retry</dt><dd>{summary.tool_event_count} / {summary.retry_event_count}</dd></div>
+      <div><dt>会话与消息</dt><dd>{summary.conversation_persisted ? "已确认持久化" : "未确认持久化"}</dd></div>
+    </dl>
+  </section>;
+}
+
+function aiSummaryDraft(summary: AcceptanceAiSessionSummary | null | undefined): AiSessionSummaryDraft {
+  if (!summary) return { ...emptyAiSummary };
+  return {
+    http_status: String(summary.http_status),
+    content_type: summary.content_type,
+    text_event_count: String(summary.text_event_count),
+    first_business_event_ms: String(summary.first_business_event_ms),
+    terminal_event: summary.terminal_event,
+    terminal_event_ms: String(summary.terminal_event_ms),
+    tool_event_count: String(summary.tool_event_count),
+    retry_event_count: String(summary.retry_event_count),
+    conversation_persisted: summary.conversation_persisted,
+  };
 }
 
 function AcceptanceProgress({ batch }: { batch: AcceptanceBatch }) {
@@ -198,21 +242,22 @@ function ManualTrackCard({ batch, track, onUpdate }: { batch: AcceptanceBatch; t
   const [attribution, setAttribution] = useState<AcceptanceAttributionCategory | "">("");
   const [defect, setDefect] = useState("");
   const [riskAuthorization, setRiskAuthorization] = useState("");
+  const [aiSummary, setAiSummary] = useState(emptyAiSummary);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const allowedStatuses = track.allowed_statuses;
-  const begin = () => { const currentStatus = track.status as AcceptanceManualStatus; setStatus(allowedStatuses.includes(currentStatus) ? currentStatus : allowedStatuses[0]); setReviewer(track.reviewer_alias || ""); setEvidence(track.evidence_reference || ""); setObserved(track.observed_at_utc?.slice(0, 19) || ""); setAttribution(track.attribution_category || ""); setDefect(track.internal_defect_reference || ""); setRiskAuthorization(""); setError(null); setEditing(true); };
+  const begin = () => { const currentStatus = track.status as AcceptanceManualStatus; setStatus(allowedStatuses.includes(currentStatus) ? currentStatus : allowedStatuses[0]); setReviewer(track.reviewer_alias || ""); setEvidence(track.evidence_reference || ""); setObserved(track.observed_at_utc?.slice(0, 19) || ""); setAttribution(track.attribution_category || ""); setDefect(track.internal_defect_reference || ""); setRiskAuthorization(""); setAiSummary(aiSummaryDraft(track.ai_session_summary)); setError(null); setEditing(true); };
   const submit = async (event: React.FormEvent) => {
     event.preventDefault(); if (batch.read_only) return;
     setError(null); setSubmitting(true);
-    try { await onUpdate(batch.batch_id, track.track_id, { status, reviewer_alias: reviewer, evidence_reference: evidence, observed_at_utc: utcIso(observed), ...(status === "RISK_ACCEPTED" ? { risk_authorization_reference: riskAuthorization } : {}), ...(attribution ? { attribution_category: attribution } : {}), ...(defect ? { internal_defect_reference: defect } : {}) }); setRiskAuthorization(""); setEditing(false); }
+    try { await onUpdate(batch.batch_id, track.track_id, { status, reviewer_alias: reviewer, evidence_reference: evidence, observed_at_utc: utcIso(observed), ...(status === "RISK_ACCEPTED" ? { risk_authorization_reference: riskAuthorization } : {}), ...(track.track_id === "ai_session" && status === "PASSED" ? { ai_session_summary: { http_status: Number(aiSummary.http_status), content_type: aiSummary.content_type, text_event_count: Number(aiSummary.text_event_count), first_business_event_ms: Number(aiSummary.first_business_event_ms), terminal_event: aiSummary.terminal_event, terminal_event_ms: Number(aiSummary.terminal_event_ms), tool_event_count: Number(aiSummary.tool_event_count), retry_event_count: Number(aiSummary.retry_event_count), conversation_persisted: aiSummary.conversation_persisted } } : {}), ...(attribution ? { attribution_category: attribution } : {}), ...(defect ? { internal_defect_reference: defect } : {}) }); setRiskAuthorization(""); setEditing(false); }
     catch (cause) { setError(message(cause, "人工复核保存失败。")); }
     finally { setSubmitting(false); }
   };
   return <article className="acceptance-track-card" data-testid="acceptance-track" data-track-kind="MANUAL" data-track-id={track.track_id}>
     <div className="acceptance-track-heading"><div><span className="acceptance-track-kind">人工轨道</span><h3>{track.title || track.track_id}</h3></div><StatusTag status={track.status} /></div>
     <TrackScope track={track} />
-    {!editing ? <><dl className="acceptance-review-summary"><div><dt>复核人</dt><dd>{track.reviewer_alias || "—"}</dd></div><div><dt>受控证据</dt><dd>{track.evidence_reference || "—"}</dd></div><div><dt>观察时间（UTC）</dt><dd>{formatUtc(track.observed_at_utc)}</dd></div><div><dt>问题归因</dt><dd>{attributionOptions.find((option) => option.value === track.attribution_category)?.label || "—"}</dd></div><div><dt>内部缺陷</dt><dd>{track.internal_defect_reference || "—"}</dd></div>{track.risk_authorization_reference_fingerprint ? <div><dt>风险授权</dt><dd>{maskedFingerprint(track.risk_authorization_reference_fingerprint)}</dd></div> : null}</dl>{!batch.read_only && allowedStatuses.length ? <button type="button" className="button-quiet" onClick={begin}>填写人工复核</button> : null}{!batch.read_only && !allowedStatuses.length ? <p className="acceptance-field-note">服务未提供本轨道的允许结论，当前保持只读。</p> : null}</> : <form className="acceptance-manual-form" aria-busy={submitting} onSubmit={submit}>
+    {!editing ? <><dl className="acceptance-review-summary"><div><dt>复核人</dt><dd>{track.reviewer_alias || "—"}</dd></div><div><dt>受控证据</dt><dd>{track.evidence_reference || "—"}</dd></div><div><dt>观察时间（UTC）</dt><dd>{formatUtc(track.observed_at_utc)}</dd></div><div><dt>问题归因</dt><dd>{attributionOptions.find((option) => option.value === track.attribution_category)?.label || "—"}</dd></div><div><dt>内部缺陷</dt><dd>{track.internal_defect_reference || "—"}</dd></div>{track.risk_authorization_reference_fingerprint ? <div><dt>风险授权</dt><dd>{maskedFingerprint(track.risk_authorization_reference_fingerprint)}</dd></div> : null}</dl>{track.track_id === "ai_session" && track.ai_session_summary ? <AiSessionSummary summary={track.ai_session_summary} /> : track.track_id === "ai_session" && track.status === "PASSED" ? <p className="acceptance-field-note">该历史 AI 结论未保存脱敏请求指标；重新复核时需补齐。</p> : null}{!batch.read_only && allowedStatuses.length ? <button type="button" className="button-quiet" onClick={begin}>填写人工复核</button> : null}{!batch.read_only && !allowedStatuses.length ? <p className="acceptance-field-note">服务未提供本轨道的允许结论，当前保持只读。</p> : null}</> : <form className="acceptance-manual-form" aria-busy={submitting} onSubmit={submit}>
       <label>人工结论<select disabled={submitting} value={status} onChange={(event) => { setStatus(event.target.value as AcceptanceManualStatus); if (event.target.value !== "RISK_ACCEPTED") setRiskAuthorization(""); }}>{allowedStatuses.map((value) => <option key={value} value={value}>{trackLabels[value] || value}</option>)}</select></label>
       <label>复核人别名<input required disabled={submitting} pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}" value={reviewer} onChange={(event) => setReviewer(event.target.value)} /></label>
       <label>受控证据引用<input required disabled={submitting} pattern="controlled-evidence:[A-Za-z0-9][A-Za-z0-9._-]{0,95}" placeholder="controlled-evidence:oracle-001" value={evidence} onChange={(event) => setEvidence(event.target.value)} /></label>
@@ -220,6 +265,17 @@ function ManualTrackCard({ batch, track, onUpdate }: { batch: AcceptanceBatch; t
       {status === "RISK_ACCEPTED" ? <label>风险授权引用<input required disabled={submitting} type="password" autoComplete="off" maxLength={256} value={riskAuthorization} onChange={(event) => setRiskAuthorization(event.target.value)} /></label> : null}
       <label>问题归因（可选）<select disabled={submitting} value={attribution} onChange={(event) => { setAttribution(event.target.value as AcceptanceAttributionCategory | ""); if (!event.target.value) setDefect(""); }}><option value="">未归因</option>{attributionOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
       <label>内部缺陷引用（可选）<input disabled={!attribution || submitting} pattern="internal-defect:[A-Za-z0-9][A-Za-z0-9._-]{0,63}" placeholder="internal-defect:CFD-123" value={defect} onChange={(event) => setDefect(event.target.value)} /></label>
+      {track.track_id === "ai_session" && status === "PASSED" ? <section className="acceptance-ai-form" aria-labelledby={`ai-summary-form-${track.track_id}`}><div><h4 id={`ai-summary-form-${track.track_id}`}>AI 请求脱敏指标</h4><p>只提交协议、计数、毫秒耗时和会话持久化结论，不填写 Key、Prompt 或回复正文。</p></div><div className="acceptance-ai-form-grid">
+        <label>AI HTTP 状态<input required disabled={submitting} type="number" min="100" max="599" step="1" value={aiSummary.http_status} onChange={(event) => setAiSummary((current) => ({ ...current, http_status: event.target.value }))} /></label>
+        <label>SSE Content-Type<input required disabled={submitting} maxLength={80} placeholder="text/event-stream" value={aiSummary.content_type} onChange={(event) => setAiSummary((current) => ({ ...current, content_type: event.target.value }))} /></label>
+        <label>Text 事件数<input required disabled={submitting} type="number" min="1" max="100000" step="1" value={aiSummary.text_event_count} onChange={(event) => setAiSummary((current) => ({ ...current, text_event_count: event.target.value }))} /></label>
+        <label>首业务事件耗时（ms）<input required disabled={submitting} type="number" min="0" max="30000" step="1" value={aiSummary.first_business_event_ms} onChange={(event) => setAiSummary((current) => ({ ...current, first_business_event_ms: event.target.value }))} /></label>
+        <label>Terminal 事件<select required disabled={submitting} value={aiSummary.terminal_event} onChange={(event) => setAiSummary((current) => ({ ...current, terminal_event: event.target.value as "done" | "error" }))}><option value="done">done</option><option value="error">error</option></select></label>
+        <label>Terminal 耗时（ms）<input required disabled={submitting} type="number" min="0" max="120000" step="1" value={aiSummary.terminal_event_ms} onChange={(event) => setAiSummary((current) => ({ ...current, terminal_event_ms: event.target.value }))} /></label>
+        <label>Tool 事件数<input required disabled={submitting} type="number" min="0" max="100000" step="1" value={aiSummary.tool_event_count} onChange={(event) => setAiSummary((current) => ({ ...current, tool_event_count: event.target.value }))} /></label>
+        <label>Retry 事件数<input required disabled={submitting} type="number" min="0" max="100000" step="1" value={aiSummary.retry_event_count} onChange={(event) => setAiSummary((current) => ({ ...current, retry_event_count: event.target.value }))} /></label>
+        <label className="acceptance-ai-checkbox"><input required disabled={submitting} type="checkbox" checked={aiSummary.conversation_persisted} onChange={(event) => setAiSummary((current) => ({ ...current, conversation_persisted: event.target.checked }))} /><span>会话列表和消息均已确认持久化</span></label>
+      </div></section> : null}
       {error ? <p className="acceptance-form-error" role="alert">{error}</p> : null}
       <div className="acceptance-form-actions"><button type="button" className="button-quiet" disabled={submitting} onClick={() => setEditing(false)}>取消</button><button type="submit" className="acceptance-primary" disabled={submitting}>{submitting ? "保存中…" : "保存人工复核"}</button></div>
     </form>}

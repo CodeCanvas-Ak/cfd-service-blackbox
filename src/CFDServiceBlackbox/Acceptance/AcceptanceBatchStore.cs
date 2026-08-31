@@ -38,6 +38,7 @@ internal sealed class AcceptanceBatchStore
             var loaded = document.RootElement.Deserialize<AcceptanceBatchPersistentState>(JsonOptions);
             if (loaded is null || !IsValidState(loaded))
                 throw new InvalidDataException("Acceptance batch state is invalid.");
+            RetireCurrentMultiDeviceTracks(loaded);
             loaded.SchemaVersion = PersistenceSchema.CurrentVersion;
             _state = loaded;
         }
@@ -140,8 +141,18 @@ internal sealed class AcceptanceBatchStore
             var automatedScenarioIds = isLegacy
                 ? AcceptanceTrackIds.LegacyAutomatedScenarioIds
                 : AcceptanceTrackIds.AutomatedScenarioIds;
-            var manualTrackIds = isLegacy ? AcceptanceTrackIds.LegacyManual : AcceptanceTrackIds.Manual;
-            var allTrackIds = isLegacy ? AcceptanceTrackIds.LegacyAll : AcceptanceTrackIds.All;
+            var hasRetiredCurrentMultiDevice = !isLegacy && batch.Tracks.Any(track =>
+                string.Equals(track.TrackId, AcceptanceTrackIds.MultiDevice, StringComparison.Ordinal));
+            var manualTrackIds = isLegacy
+                ? AcceptanceTrackIds.LegacyManual
+                : hasRetiredCurrentMultiDevice
+                    ? [.. AcceptanceTrackIds.Manual, AcceptanceTrackIds.MultiDevice]
+                    : AcceptanceTrackIds.Manual;
+            var allTrackIds = isLegacy
+                ? AcceptanceTrackIds.LegacyAll
+                : hasRetiredCurrentMultiDevice
+                    ? [.. AcceptanceTrackIds.All, AcceptanceTrackIds.MultiDevice]
+                    : AcceptanceTrackIds.All;
             if (!AcceptanceBatchService.IsSafeBatchId(batch.BatchId) ||
                 batch.SchemaVersion is not (AcceptanceContract.LegacySchemaVersion or AcceptanceContract.CurrentSchemaVersion) ||
                 !string.Equals(
@@ -180,7 +191,11 @@ internal sealed class AcceptanceBatchStore
 
             foreach (var track in batch.Tracks)
             {
-                var definition = isLegacy ? null : AcceptanceTrackCatalog.Find(track.TrackId);
+                var definition = isLegacy
+                    ? null
+                    : string.Equals(track.TrackId, AcceptanceTrackIds.MultiDevice, StringComparison.Ordinal)
+                        ? AcceptanceTrackCatalog.RetiredCurrentMultiDevice
+                        : AcceptanceTrackCatalog.Find(track.TrackId);
                 if (!isLegacy && (definition is null || !MatchesPersistedDefinition(track, definition)))
                     return false;
                 if ((track.AttributionCategory is null) != (track.InternalDefectReference is null) &&
@@ -206,18 +221,22 @@ internal sealed class AcceptanceBatchStore
                          track.ReviewerAlias is not null ||
                          track.EvidenceReference is not null ||
                          track.ObservedAtUtc is not null ||
-                         track.RiskAuthorizationReferenceFingerprint is not null)
+                         track.RiskAuthorizationReferenceFingerprint is not null ||
+                         track.AiSessionSummary is not null)
                         return false;
                 }
                 else if (manualTrackIds.Contains(track.TrackId, StringComparer.Ordinal))
                 {
                     var manualDefinition = isLegacy
                         ? AcceptanceTrackCatalog.FindLegacy(track.TrackId)
-                        : AcceptanceTrackCatalog.Find(track.TrackId);
+                        : string.Equals(track.TrackId, AcceptanceTrackIds.MultiDevice, StringComparison.Ordinal)
+                            ? AcceptanceTrackCatalog.RetiredCurrentMultiDevice
+                            : AcceptanceTrackCatalog.Find(track.TrackId);
                     var notReviewed = track.Status == AcceptanceTrackStatuses.NotReviewed &&
                                       track.ReviewerAlias is null &&
                                       track.EvidenceReference is null &&
-                                      track.ObservedAtUtc is null;
+                                      track.ObservedAtUtc is null &&
+                                      track.AiSessionSummary is null;
                     var reviewed = AcceptanceManualTrackStatuses.All.Contains(track.Status) &&
                                    manualDefinition is not null &&
                                    manualDefinition.AllowedStatuses.Contains(track.Status, StringComparer.Ordinal) &&
@@ -240,10 +259,11 @@ internal sealed class AcceptanceBatchStore
                             AcceptanceManualTrackStatuses.NotApplicable,
                             StringComparison.Ordinal) ||
                         string.Equals(track.TrackId, AcceptanceTrackIds.LegacyBootstrap, StringComparison.Ordinal);
+                    var aiSummaryValid = IsValidPersistedAiSessionSummary(batch, track);
                     if (track.Kind != AcceptanceTrackKinds.Manual ||
                         track.ScenarioId is not null ||
                         track.RunId is not null ||
-                        (!notReviewed && (!reviewed || !riskFingerprintValid || !notApplicableValid)))
+                        (!notReviewed && (!reviewed || !riskFingerprintValid || !notApplicableValid || !aiSummaryValid)))
                         return false;
                 }
                 else
@@ -254,6 +274,29 @@ internal sealed class AcceptanceBatchStore
         }
 
         return true;
+    }
+
+    private static bool IsValidPersistedAiSessionSummary(AcceptanceBatch batch, AcceptanceTrack track)
+    {
+        if (batch.SchemaVersion != AcceptanceContract.CurrentSchemaVersion ||
+            !string.Equals(track.TrackId, AcceptanceTrackIds.AiSession, StringComparison.Ordinal))
+            return track.AiSessionSummary is null;
+
+        // Existing schema-v2 batches predate this summary and remain readable.
+        if (track.AiSessionSummary is null) return true;
+        return AcceptanceBatchService.IsValidAiSessionSummary(track.AiSessionSummary) &&
+               (!string.Equals(track.Status, AcceptanceManualTrackStatuses.Passed, StringComparison.Ordinal) ||
+                AcceptanceBatchService.IsPassingAiSessionSummary(track.AiSessionSummary));
+    }
+
+    private static void RetireCurrentMultiDeviceTracks(AcceptanceBatchPersistentState state)
+    {
+        foreach (var batch in state.Batches.Where(batch =>
+                     batch.SchemaVersion == AcceptanceContract.CurrentSchemaVersion))
+        {
+            batch.Tracks.RemoveAll(track =>
+                string.Equals(track.TrackId, AcceptanceTrackIds.MultiDevice, StringComparison.Ordinal));
+        }
     }
 
     private static bool IsShortFingerprint(string value) =>

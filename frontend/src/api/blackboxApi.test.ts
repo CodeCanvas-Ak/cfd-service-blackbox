@@ -161,7 +161,7 @@ describe("blackboxApi acceptance batches", () => {
       { track_id: "executor", title: "Executor", description: "在线状态", requirement_ids: ["P0-10"], allowed_statuses: [], kind: "AUTOMATED", scenario_id: "service.blackbox.executor-readonly.v3", status: "NOT_LINKED" },
       { track_id: "command", title: "Command", description: "固定只读命令", requirement_ids: ["P0-12"], allowed_statuses: [], kind: "AUTOMATED", scenario_id: "service.blackbox.command-readonly.v3", status: "NOT_LINKED" },
       { track_id: "sse", title: "SSE", description: "安全负例", requirement_ids: ["P0-14"], allowed_statuses: [], kind: "AUTOMATED", scenario_id: "service.blackbox.sse-negative.v2", status: "NOT_LINKED" },
-      ...["release_deployment", "clean_install_enrollment", "legacy_bootstrap", "proxy_bypass_restore", "update_e2e", "command_safety_failure", "command_oracle", "websocket_recovery", "multi_device", "exit_restart", "ai_session", "p0_p1_closure"].map((track_id) => ({
+      ...["release_deployment", "clean_install_enrollment", "legacy_bootstrap", "proxy_bypass_restore", "update_e2e", "command_safety_failure", "command_oracle", "websocket_recovery", "exit_restart", "ai_session", "p0_p1_closure"].map((track_id) => ({
         track_id,
         title: track_id,
         description: "人工轨道",
@@ -212,6 +212,56 @@ describe("blackboxApi acceptance batches", () => {
     };
     requestJsonMock.mockResolvedValueOnce({ batches: [malformed] });
 
+    await expect(blackboxApi.getAcceptanceBatches()).rejects.toThrow("服务返回的验收批次列表不完整。");
+  });
+
+  it("strictly validates the AI session summary and keeps it scoped to ai_session", async () => {
+    const summary = {
+      http_status: 200,
+      content_type: "text/event-stream",
+      text_event_count: 9,
+      first_business_event_ms: 9_900,
+      terminal_event: "done",
+      terminal_event_ms: 18_000,
+      tool_event_count: 0,
+      retry_event_count: 0,
+      conversation_persisted: true,
+    };
+    const withSummary = {
+      ...batch,
+      tracks: batch.tracks.map((track) => track.track_id === "ai_session"
+        ? { ...track, status: "PASSED", ai_session_summary: summary }
+        : track),
+    };
+    requestJsonMock.mockResolvedValueOnce({ batches: [withSummary] });
+    await expect(blackboxApi.getAcceptanceBatches()).resolves.toEqual({ batches: [withSummary] });
+
+    for (const malformedSummary of [
+      { ...summary, text_event_count: -1 },
+      { ...summary, terminal_event: "closed" },
+      { ...summary, conversation_persisted: "yes" },
+      { ...summary, first_business_event_ms: 30_001 },
+      { ...summary, retry_event_count: 1 },
+    ]) {
+      requestJsonMock.mockResolvedValueOnce({
+        batches: [{
+          ...batch,
+          tracks: batch.tracks.map((track) => track.track_id === "ai_session"
+            ? { ...track, status: "PASSED", ai_session_summary: malformedSummary }
+            : track),
+        }],
+      });
+      await expect(blackboxApi.getAcceptanceBatches()).rejects.toThrow("服务返回的验收批次列表不完整。");
+    }
+
+    requestJsonMock.mockResolvedValueOnce({
+      batches: [{
+        ...batch,
+        tracks: batch.tracks.map((track) => track.track_id === "command_oracle"
+          ? { ...track, ai_session_summary: summary }
+          : track),
+      }],
+    });
     await expect(blackboxApi.getAcceptanceBatches()).rejects.toThrow("服务返回的验收批次列表不完整。");
   });
 

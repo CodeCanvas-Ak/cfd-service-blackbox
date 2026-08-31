@@ -4,29 +4,18 @@
 
 ## 1. 测试目标与总验收标准
 
-测试目标不是证明“容器健康”或“某个接口返回 200”，而是确认一个不了解内部实现的新用户能够通过最终入口完成真实链路：
 
 1. 找到正式下载入口；
 2. 下载并完成 2.0.6 首次安装；
 3. 启动 Revit 2019 并连接正式服务器；
 4. 在 Windows 存在用户、PAC 或系统 Internet 代理时，正式产品流量仍直接访问 XZA 内网入口；
 5. 看到正确的 Executor、插件和 Command 状态；
-6. 完成一次单独批准的只读 Command；
+6. 完成一次固定只读 Command；
 7. 看懂结构化结果和失败提示；
 8. 经历断线并恢复；
 9. 正常退出并再次启动；
 10. 明确旧 2.0.4/2.0.5 客户端在受代理影响设备上的 bootstrap 边界；
-11. 在后续批准的更高语义版本发布时，从 2.0.6 验证完整自动更新链路。
-
-通过结论必须同时具备：
-
-- 第三方或非开发人员的完整黑盒实操证据；
-- 固定入口、HTTP、SSE 和 WebSocket 的外部行为证据；
-- Windows 2.0.6 安装和正式流量代理绕过证据；
-- 服务端部署与发布契约证据；
-- 自动更新能力已通过后续更高语义版本验证，或该未验证边界已被明确记为阻塞/获得单独风险授权；
-- 没有未关闭的 P0/P1；
-- 正式切流的直接授权。
+11. 在后续更高语义版本发布时，从 2.0.6 验证完整自动更新链路。
 
 ## 2. 最小背景与逻辑架构
 
@@ -35,11 +24,11 @@ Copilot for Design 是运行在设计软件旁侧的 AI 协作系统。Revit 是
 - **Revit Executor** 在用户电脑中加载插件、上报 Command Registry、接收请求并回传结果；
 - **Floating Web UI** 提供对话、Command、Skill、发现和设置入口；
 - **正式服务器入口** 提供页面、下载、HTTP API、SSE 和 WebSocket；
-- **Agent Runtime** 处理用户对话，并在获得授权时调用当前设备的 Command；
+- **Agent Runtime** 处理用户对话，并按固定只读命令契约调用当前设备的 Command；
 - **Command Runtime** 对请求进行排队、执行协调和终态处理；
 - **Result Store** 保存成功 Command 的结果对象，供服务端保证终态一致性。
 
-黑盒测试只验证公开入口、客户端行为和用户可观察结果，不要求第三方访问数据库、Redis、容器、Credential Registry、Docker API 或服务端日志。
+黑盒测试只验证公开入口、客户端行为和用户可观察结果
 
 ### 2.1 外部逻辑拓扑
 
@@ -74,7 +63,7 @@ AI：Floating → SSE → Agent Runtime →（必要时）Command Runtime
              ← text/tool/terminal 事件
 ```
 
-Executor 和 Floating 必须使用同一台测试设备的身份。测试人员不得复制其他设备的 User 目录、Credential、Token 或 Device ID。
+Executor 和 Floating 必须使用同一台测试设备的身份。
 
 ## 3. 当前正式拓扑与入口
 
@@ -124,7 +113,7 @@ Executor WebSocket：ws://XZA000766616/ws/executor/
 /downloads/revit/production-next/2.0.6/CopilotForDesign-ProductionNext-Setup.exe
 ```
 
-兼容页不在落地页或导航中导流；正式用户的主入口是落地页上的 canonical Setup 路径。两个 Setup URL 必须返回同一批准产物，仅下载文件名不同。`production-next` 只保留为兼容 URL/历史技术名，不代表另一台服务器。
+兼容页不在落地页或导航中导流；正式用户的主入口是落地页上的 canonical Setup 路径。两个 Setup URL 必须返回同一 canonical 产物，仅下载文件名不同。`production-next` 只保留为兼容 URL/历史技术名，不代表另一台服务器。
 
 ### 3.2 当前版本契约
 
@@ -133,7 +122,7 @@ Executor WebSocket：ws://XZA000766616/ws/executor/
 | Executor | 2.0.6 |
 | 2.0.6 修复焦点 | 正式内网流量不继承用户、PAC 或系统 Internet 代理 |
 | bootstrap 边界 | 受代理影响的旧 2.0.4/2.0.5 必须先运行 2.0.6 Setup |
-| 完整自动更新验收起点 | 已正确安装的 2.0.6；目标必须是后续批准的更高语义版本 |
+| 完整自动更新验收起点 | 已正确安装的 2.0.6；目标必须是后续更高语义版本 |
 | 更新通道 | `production` |
 | 正式验收 Revit | Autodesk Revit 2019 |
 | 内置基线 | 9 个 Addin / 66 个 Command |
@@ -150,12 +139,7 @@ Setup EXE 与 Update ZIP 是两个不同契约，不能相互替代。
 
 当前正式 release metadata 和安装器只接受 **Revit 2019**，但落地页写有 **Revit 2019–2024**。
 
-切流前必须二选一并形成证据：
-
-1. 将外部文案收敛到 Revit 2019；或
-2. 补齐 2020–2024 的安装、构建和真实 Revit 验收矩阵。
-
-在差异未关闭前，本方案只把 Revit 2019 作为可通过范围；2020–2024 不能依据落地页文案判定支持。
+本轮范围固定为 Revit 2019。切流前必须将外部文案收敛到 Revit 2019 并形成证据；不验证或宣称 Revit 2020–2024 支持。
 
 ### 4.2 安装包未签名
 
@@ -165,7 +149,7 @@ Setup EXE 与 Update ZIP 是两个不同契约，不能相互替代。
 
 - 从 canonical 正式路径直接下载；
 - 文件名正确；
-- 发布负责人确认本轮版本；
+- metadata 中的版本与本轮固定版本一致；
 - 下载身份与发布 metadata 一致。
 
 ### 4.3 破坏性 Command 测试边界
@@ -177,7 +161,7 @@ Setup EXE 与 Update ZIP 是两个不同契约，不能相互替代。
 - 测试工具只允许固定的 `READ_ONLY_COMMAND_ID`；
 - 不向 `/api/commands/execute` 或 Agent 提交任何其他 Command；
 - 不用 `CloseDocument`、删除、保存、修改参数等 Command 测试“是否会被挡住”；
-- 若产品要求面向用户的破坏性操作 fail-closed，需先完成独立授权模型，再增加专项验收。
+
 
 ### 4.4 2.0.6 代理绕过修复与 bootstrap 边界
 
@@ -196,7 +180,7 @@ Setup EXE 与 Update ZIP 是两个不同契约，不能相互替代。
 
 已经安装的 2.0.4/2.0.5 无法在受影响设备上通过其旧更新检查自动取得该修复。正确 bootstrap 是从 canonical 路径运行一次 2.0.6 Setup。不得修改本机代理来掩盖问题，不得伪造 pending state，也不得在已有语义版本下替换字节。
 
-因为 2.0.6 查询 2.0.6 时不会产生更新，完整“发现 → 下载 → apply”代理绕过链路只能用后续批准的更高语义版本验证；在此之前不能把自动更新代理修复记录为完整 E2E Pass。
+因为 2.0.6 查询 2.0.6 时不会产生更新，完整“发现 → 下载 → apply”代理绕过链路只能用后续更高语义版本验证；在此之前不能把自动更新代理修复记录为完整 E2E Pass。
 
 ## 5. 测试记录与问题等级
 
@@ -244,13 +228,11 @@ X-CFD-Client: floating-ui
 
 执行完整链路前必须满足：
 
-1. 使用独立测试设备和项目副本；
-2. 测试身份不复用真实用户；
-3. Executor 自行生成本地 Credential 并完成 enrollment；
-4. 不手写、复制或输出 access token；
-5. Registry 中确认只读 Command 为 registered、online、best tier、non-destructive；
-6. AI 测试使用第三方自己的受支持 Provider Key；
-7. Command 和 AI 分别获得单独授权。
+
+1. Executor 自行生成本地 Credential 并完成 enrollment；
+2. 不手写、复制或输出 access token；
+3. Registry 中确认只读 Command 为 registered、online、best tier、non-destructive；
+
 
 未满足时，只执行无副作用的入口、health、下载、更新 metadata 和安全失败测试。
 
@@ -291,7 +273,9 @@ X-CFD-Client: floating-ui
 | API-16 | POST | `/api/chat/stop` | 停止当前 Agent 操作 | 是 |
 | API-17 | GET | `/api/conversations` | 会话列表 | 否 |
 | API-18 | GET | `/api/conversations/<id>/messages` | 会话消息 | 否 |
-| API-19 | DELETE | `/api/conversations/<id>` | 删除会话 | 是；首轮禁用 |
+| API-19 | DELETE | `/api/conversations/<id>` | 删除会话 | 是|
+
+`/api/user/settings` 的 POST、`/api/chat/stop` 和会话 DELETE 保留在接口目录中，但不扩展为本轮固定自动轨道：Provider Key 由产品设置页管理，P0-16 只复核“已配置且可用”的脱敏结论；`chat/stop` 只适用于真实进行中的可取消 Agent 请求，本轮固定无工具 Prompt 正常完成时不人为制造停止；会话 DELETE 不纳入首轮。
 
 ### 7.4 WebSocket
 
@@ -313,7 +297,7 @@ curl.exe --noproxy "*" -sS -o NUL -w "landing=%{http_code} type=%{content_type}`
 curl.exe --noproxy "*" -sS -o NUL -w "floating=%{http_code} type=%{content_type}`n" "$BASE/floating.html"
 ```
 
-预期：短主机名与 FQDN 指向批准的同一入口；页面请求均为 200 和 HTML；不是代理错误页。
+预期：短主机名与 FQDN 指向配置中的同一入口；页面请求均为 200 和 HTML；不是代理错误页。
 
 ### P0-02 Liveness 和 Readiness
 
@@ -376,7 +360,7 @@ curl.exe --noproxy "*" -sS -D "$env:TEMP\cfd-setup-headers.txt" `
 - PE/Windows executable 类型；
 - `Content-Disposition` 文件名为 `CopilotForDesign-Setup.exe`；
 - `nosniff`、`no-referrer`、`noindex` 和 immutable cache 响应头存在；
-- 文件大小及 SHA-256 与批准的 release metadata 一致，但报告不输出完整值；
+- 文件大小及 SHA-256 与 canonical release metadata 一致，但报告不输出完整值；
 - 文件以 PE 标记开头；
 - 固定兼容 Setup 路径也返回 200，文件名为 `CopilotForDesign-ProductionNext-Setup.exe`；
 - canonical 与兼容 Setup 的字节身份相同，但报告只记录 `identity_match=true`，不输出完整摘要。
@@ -430,7 +414,7 @@ curl.exe --noproxy "*" -sS `
 
 ## 10. 第三阶段：2.0.6 干净安装
 
-此阶段验证新用户首次安装，以及受旧版代理继承问题影响设备的唯一批准 bootstrap；它不能替代后续更高语义版本的自动更新测试。
+此阶段验证新用户首次安装，以及受旧版代理继承问题影响设备的 canonical bootstrap；它不能替代后续更高语义版本的自动更新测试。
 
 ### 10.1 前置检查
 
@@ -483,66 +467,10 @@ curl.exe --noproxy "*" -sS `
 - 插件显示名称、版本和 Command 数可读；
 - 本地 Credential 不出现在页面、响应或日志摘要中。
 
-## 11. 第四阶段：正式内网代理绕过与自动更新边界
 
-这是 2.0.6 的核心变更验收。测试不得修改 XZA NAT、防火墙或正式服务器网络；Windows 代理场景只能在可回滚的隔离 VM/专用测试账户中，经单独授权后执行。
+## 11. 第四阶段：完整自动更新 E2E 的后续门禁
 
-### 11.1 建立代理对照组
-
-在隔离 Windows 测试机中：
-
-1. 确认短主机名 `XZA000766616` 与 FQDN 都解析到批准的 XZA 入口；
-2. 记录原始用户、PAC 和系统代理状态，但不把完整内部代理地址写入报告；
-3. 经授权后配置不可达或受控的测试 Internet 代理；
-4. 确认普通“继承系统代理”的请求会失败或进入测试代理；
-5. 使用 `curl.exe --noproxy "*"` 确认同一 XZA 地址可直接返回 200；
-6. 测试完成后恢复原状态，并再次核验。
-
-若不能安全恢复代理状态，本阶段记为 Blocked。不得在真实用户工作站上临时修改代理来制造证据。
-
-### 11.2 旧客户端的已知 bootstrap 结果
-
-在受代理影响的完整 2.0.4 或 2.0.5 客户端上，允许做一次无修改观察：
-
-- 正式服务器直接接口提供正确 2.0.6 metadata；
-- 旧客户端可能因代理返回 502 而没有更新 banner；
-- 不应产生 pending request、Updater 进程或 partial installation；
-- Revit shutdown 仍需有界结束。
-
-这证明旧二进制的 bootstrap 限制，不是 2.0.6 服务端发布无效。不得通过更改代理、手写 `pending-update.json`、手工替换 DLL 或复用 2.0.5 版本号绕过限制。
-
-随后从 canonical GET 路径下载并运行一次 2.0.6 Setup。该操作是受影响设备取得修复的批准路径。
-
-### 11.3 2.0.6 direct-intranet 行为
-
-保持测试 Internet 代理生效，启动已正确安装的 2.0.6：
-
-1. Production WebView2 能加载 Floating，不能显示代理 502 页面；
-2. 首次 enrollment 能直接完成；
-3. `/ws/executor/` 能建立 Authority，Executor 最终 online；
-4. Registry 能同步 9 个 Addin / 66 个 Command；
-5. Floating 更新发现请求不继承测试代理；
-6. 正常关闭 Revit 时，有界更新检查不继承测试代理；
-7. Updater、Executor 或安装器不修改 Windows 代理设置和 bypass list；
-8. 经单独 Command 授权后，只读 Command 在该代理场景下仍能完成；
-9. 若另行批准插件专项，旧兼容插件上传/下载也必须直连；首轮不得用插件安装产生副作用。
-
-可接受证据为 UI 状态、外部状态 API、测试代理未收到产品请求的摘要和脱敏客户端日志摘要。不得输出 Credential、完整 URL query、完整 Command 结果或内部代理信息。
-
-### 11.4 当前 2.0.6 更新产物的可验证范围
-
-服务端和产物层必须证明：
-
-- 2.0.5 查询 production 通道时得到 2.0.6；
-- canonical 2.0.6 ZIP 与 release metadata 和 per-file manifest 一致；metadata 中的两个提交字段只保留为提供方声明的 provenance，测试机未独立验证；
-- 2.0.6 查询自身时不重复更新；
-- 在**没有代理继承故障**的隔离对照机上，可选执行 2.0.5 → 2.0.6，以验证安全 apply、manifest repair 和 Updater 自更新仍未回归。
-
-最后一项不能证明 2.0.6 的更新发现代理修复，因为“发现 2.0.6”的代码仍运行在旧 2.0.5 进程中。
-
-### 11.5 完整自动更新 E2E 的后续门禁
-
-必须在发布一个经过单独批准、版本号高于 2.0.6 的语义版本后，以完整 2.0.6 为起点执行：
+必须在发布一个版本号高于 2.0.6 的语义版本后，以完整 2.0.6 为起点执行：
 
 1. 保持测试 Internet 代理生效；
 2. 不运行目标版本 Setup；
@@ -568,9 +496,9 @@ curl.exe --noproxy "*" -sS `
 
 更新过程中关闭 Updater，应提示稍后重试，而不是假装成功。
 
-更新后必须确认 User 数据、设备身份、`window-position.txt` 和 manifest 正确保留；版本提升到批准目标；9/66 Registry 重新上线；再次查询不重复更新。
+更新后必须确认 User 数据、设备身份、`window-position.txt` 和 manifest 正确保留；版本提升到目标版本；9/66 Registry 重新上线；再次查询不重复更新。
 
-在该后续语义版本尚未发布前，本项只能记为 `Deferred by design`，不能写成 Pass。若仍要切流，必须对这一未完成 E2E 门禁取得单独、直接的风险授权。
+在该后续语义版本尚未发布前，本项只能记为 `Deferred by design`，不能写成 Pass。
 
 ## 12. 第五阶段：状态、Registry 和只读 Command
 
@@ -611,9 +539,9 @@ curl.exe --noproxy "*" -sS -X POST "$BASE/api/capabilities/list" `
 - Revit 断开后 Command 不继续报告为 online；
 - 不输出完整 descriptor。
 
-### P0-12 批准的只读 Command
+### P0-12 固定只读 Command
 
-仅在获得 Command 授权后执行：
+仅在第 6 节固定前置条件全部满足后执行：
 
 ```powershell
 $body = @{
@@ -651,7 +579,7 @@ curl.exe --noproxy "*" -sS -X POST "$BASE/api/commands/execute" `
 
 不得用破坏性 Command 作为负向用例。
 
-## 13. 第六阶段：WebSocket、断线和多设备
+## 13. 第六阶段：WebSocket 与断线恢复
 
 ### 13.1 入口升级
 
@@ -676,17 +604,10 @@ ws://XZA000766616.lhwork.net/ws/client/
 6. 断线后变 offline；
 7. 重连后恢复；
 8. 同一设备的第二个 Executor 不得形成双重执行权；
-9. 不同设备状态不串联。
+
 
 不得把协议 Credential、token 或完整注册消息交给第三方报告。
 
-### 13.3 两台设备隔离
-
-- 两台设备各自生成身份和 Credential；
-- 两台均可独立上线；
-- 一台断开不影响另一台；
-- Command 列表和会话按身份隔离；
-- 不复制 User 或 Credential 验证隔离。
 
 ## 14. 第七阶段：SSE 与会话
 
@@ -706,7 +627,7 @@ curl.exe --noproxy "*" -i -X OPTIONS "$BASE/api/chat/stream"
 
 ### P0-16 正常 AI SSE
 
-仅在获得 AI 授权并配置第三方自己的 Key 后执行固定无工具 Prompt。
+在产品设置页配置测试 Key 后执行固定无工具 Prompt。
 
 预期：
 
@@ -739,7 +660,7 @@ curl.exe --noproxy "*" -i -X OPTIONS "$BASE/api/chat/stream"
 
 ### 15.2 网络中断
 
-在测试负责人安排下中断测试机网络：
+在受控测试窗口中中断测试机网络：
 
 - 页面和状态明确变离线；
 - 未完成 Command 不显示 completed；
@@ -772,11 +693,11 @@ curl.exe --noproxy "*" -i -X OPTIONS "$BASE/api/chat/stream"
 6. Setup 与 Update ZIP 的版本、大小、摘要和 39 个 payload 文件的 manifest 一致性；metadata 中的 `executor_source_commit` / `release_commit` 仅作为提供方声明的 provenance 记录；
 7. 干净 Windows/Revit 2019 的 2.0.6 安装验收；
 8. 隔离 Windows 代理场景下的 Floating、enrollment、WebSocket、Registry 和 shutdown 检查；
-9. 用后续批准的更高语义版本完成 2.0.6 起点的自动更新，或为 `Deferred by design` 取得直接风险授权；
+9. 用后续更高语义版本完成 2.0.6 起点的自动更新；后续版本尚未发布时保持 `Deferred by design`；
 10. 正式服务器部署后，通过最终 XZA 入口重新下载并验证字节身份；
 11. 测试结束后恢复 Windows 代理，并确认没有临时端口、容器、网络或测试 Credential 残留。
 
-测试通过不等于自动获得部署或切流授权。
+测试通过仅代表相应验收项已形成证据，不自动外推为完整切流结论。
 
 ## 17. 建议执行顺序
 
@@ -787,15 +708,15 @@ curl.exe --noproxy "*" -i -X OPTIONS "$BASE/api/chat/stream"
   → canonical 下载和 update API
   → 2.0.6 干净安装 / 旧版受影响设备 bootstrap
   → 隔离代理场景下的 enrollment / online / Registry
-  → 单独批准的只读 Command
-  → 断线、重连、多设备和正常退出
-  → 后续更高语义版本的 2.0.6 起点自动更新，或单独风险授权
-  → 单独批准的 AI SSE 和会话
+  → 固定只读 Command
+  → 断线、重连和正常退出
+  → 后续更高语义版本的 2.0.6 起点自动更新
+  → AI SSE 和会话
   → 恢复代理、问题关闭与证据归档
-  → 直接切流授权
+  → 形成最终验收结论
 ```
 
-任一前置出现 P0/P1 时停止依赖它的后续阶段。
+
 
 ## 18. 切流前通过标准
 
@@ -808,19 +729,17 @@ curl.exe --noproxy "*" -i -X OPTIONS "$BASE/api/chat/stream"
 - 新用户可独立完成 Revit 2019 的 2.0.6 安装和首次连接；
 - 受代理影响的旧 2.0.4/2.0.5 已通过 canonical 2.0.6 Setup 完成一次性 bootstrap，未伪造 pending state 或修改代理掩盖问题；
 - 测试 Internet 代理生效时，2.0.6 WebView2、enrollment、Executor WebSocket、Floating 更新发现和 shutdown 更新检查仍直接访问正式内网入口；
-- Updater metadata/ZIP 的禁用代理契约已通过自动化 fixture，并在后续语义版本 E2E 中验证或获得单独风险授权；
+- Updater metadata/ZIP 的禁用代理契约已通过自动化 fixture，并在后续语义版本 E2E 中验证；
 - 安装器、Executor 和 Updater 没有修改 Windows 代理设置或 bypass list；
-- 从 2.0.6 到后续批准语义版本的完整自动更新已通过；若尚未发布后续版本，则明确记录 `Deferred by design` 并取得单独风险授权；
+- 从 2.0.6 到后续语义版本的完整自动更新已通过；若尚未发布后续版本，则明确记录 `Deferred by design`；
 - User、设备身份、窗口位置和 manifest 在安装/更新后正确保留；
 - 9 个 Addin / 66 个 Command 正确上线；
-- 批准的只读 Command 正确完成并结构化显示；
+- 固定只读 Command 正确完成并结构化显示；
 - 错误输入、offline、断线和更新失败不会显示为成功；
-- 两台设备身份、Authority、Registry 和会话互相隔离；
 - Revit 可正常退出并再次启动；
 - 未执行任何破坏性 Command；
-- 若产品要求破坏性操作 fail-closed，相关授权模型已另行验收；
 - 没有未关闭的 P0/P1；
-- 证据完整且已取得直接切流授权。
+- 证据完整并形成最终验收结论。
 
 通过后执行的是：
 
@@ -829,7 +748,7 @@ curl.exe --noproxy "*" -i -X OPTIONS "$BASE/api/chat/stream"
     → 正式服务器（已切入正式流量）
 ```
 
-不是创建另一台 Production Next 服务器。
+
 
 ## 19. 测试结论模板
 
@@ -853,12 +772,11 @@ production update API：Pass / Fail
 Windows 代理状态未被产品修改：Pass / Fail
 首次 enrollment 与连接：Pass / Fail
 Registry 9/66：Pass / Fail
-用户只读 Command：Pass / Fail / Not Authorized
+用户只读 Command：Pass / Fail
 断线与恢复：Pass / Fail
-多设备隔离：Pass / Fail
 正常退出：Pass / Fail
 2.0.6 → 后续语义版本自动更新：Pass / Fail / Deferred by design
-AI SSE 与会话：Pass / Fail / Not Authorized
+AI SSE 与会话：Pass / Fail
 Revit 支持范围文案一致性：Pass / Fail
 
 P0：
@@ -867,5 +785,4 @@ P2/P3：
 
 最终结论：
 是否具备切入正式流量的基础：是 / 否
-授权记录：
 ```

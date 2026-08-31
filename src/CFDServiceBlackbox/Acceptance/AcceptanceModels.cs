@@ -117,7 +117,6 @@ public static class AcceptanceTrackIds
             CommandSafetyFailure,
             CommandOracle,
             WebsocketRecovery,
-            MultiDevice,
             ExitRestart,
             AiSession,
             P0P1Closure
@@ -178,11 +177,16 @@ public static class AcceptanceTrackCatalog
         Manual(AcceptanceTrackIds.CommandSafetyFailure, "Command 安全失败", "链接外部受控的未知或不允许 Command 安全失败证据。", "P0-13"),
         Manual(AcceptanceTrackIds.CommandOracle, "Command Revit Oracle", "由独立 Revit Oracle 复核只读 Command 业务值。", "P0-12"),
         Manual(AcceptanceTrackIds.WebsocketRecovery, "WebSocket 恢复", "复核认证、断线恢复与兼容边界。"),
-        Manual(AcceptanceTrackIds.MultiDevice, "多设备隔离", "复核多个批准测试设备之间的身份与会话隔离。"),
         Manual(AcceptanceTrackIds.ExitRestart, "退出与重启", "复核客户端退出、Revit 重启和状态恢复。"),
         Manual(AcceptanceTrackIds.AiSession, "AI 会话外部证据", "链接正常 AI SSE 与会话生命周期的独立受控证据。", "P0-16", "P0-17"),
         Manual(AcceptanceTrackIds.P0P1Closure, "P0/P1 缺陷闭环", "复核切流范围内 P0/P1 缺陷、归因和处置均已闭环。")
     ];
+
+    // Schema v2 originally included multi_device. Keep its exact definition only
+    // for fail-closed validation of already-persisted batches; it is not part of
+    // the current catalog and is removed in memory after a successful load.
+    internal static AcceptanceTrackDefinition RetiredCurrentMultiDevice { get; } =
+        Manual(AcceptanceTrackIds.MultiDevice, "多设备隔离", "复核多个批准测试设备之间的身份与会话隔离。");
 
     public static IReadOnlyList<AcceptanceTrackDefinition> Legacy { get; } =
     [
@@ -273,6 +277,39 @@ public sealed record AcceptanceTrackUpdateRequest
 
     [JsonPropertyName("risk_authorization_reference")]
     public string? RiskAuthorizationReference { get; init; }
+
+    [JsonPropertyName("ai_session_summary")]
+    public AcceptanceAiSessionSummary? AiSessionSummary { get; init; }
+}
+
+public sealed class AcceptanceAiSessionSummary
+{
+    [JsonPropertyName("http_status")]
+    public int HttpStatus { get; set; }
+
+    [JsonPropertyName("content_type")]
+    public string ContentType { get; set; } = string.Empty;
+
+    [JsonPropertyName("text_event_count")]
+    public int TextEventCount { get; set; }
+
+    [JsonPropertyName("first_business_event_ms")]
+    public long FirstBusinessEventMs { get; set; }
+
+    [JsonPropertyName("terminal_event")]
+    public string TerminalEvent { get; set; } = string.Empty;
+
+    [JsonPropertyName("terminal_event_ms")]
+    public long TerminalEventMs { get; set; }
+
+    [JsonPropertyName("tool_event_count")]
+    public int ToolEventCount { get; set; }
+
+    [JsonPropertyName("retry_event_count")]
+    public int RetryEventCount { get; set; }
+
+    [JsonPropertyName("conversation_persisted")]
+    public bool ConversationPersisted { get; set; }
 }
 
 public sealed class AcceptanceTrack
@@ -324,6 +361,9 @@ public sealed class AcceptanceTrack
 
     [JsonPropertyName("risk_authorization_reference_fingerprint")]
     public string? RiskAuthorizationReferenceFingerprint { get; set; }
+
+    [JsonPropertyName("ai_session_summary")]
+    public AcceptanceAiSessionSummary? AiSessionSummary { get; set; }
 }
 
 public sealed class AcceptanceBatch

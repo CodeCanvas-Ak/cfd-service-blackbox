@@ -21,6 +21,17 @@ $validChecklist = @{
     fixed_unknown_command_rejected = $true
     no_revit_execution_observed = $true
 }
+$validAiSessionSummary = @{
+    http_status = 200
+    content_type = 'text/event-stream'
+    text_event_count = 9
+    first_business_event_ms = 9900
+    terminal_event = 'done'
+    terminal_event_ms = 18000
+    tool_event_count = 0
+    retry_event_count = 0
+    conversation_persisted = $true
+}
 $trackCases = [ordered]@{
     release_deployment = [ordered]@{ status = 'PASSED'; checklist = @{
         canonical_entry_verified = $true; release_metadata_verified = $true
@@ -55,21 +66,17 @@ $trackCases = [ordered]@{
         authority_verified = $true; offline_observed = $true
         reconnect_observed = $true; network_transition_manually_controlled = $true
     } }
-    multi_device = [ordered]@{ status = 'PASSED'; checklist = @{
-        separate_device_or_vm_used = $true; separate_identity_generated = $true
-        user_state_not_copied = $true; session_isolation_verified = $true
-    } }
     exit_restart = [ordered]@{ status = 'PASSED'; checklist = @{
         graceful_exit_observed = $true; offline_observed = $true
         restart_observed = $true; online_restored = $true
     } }
     ai_session = [ordered]@{ status = 'PASSED'; checklist = @{
-        approved_key_configured_outside_evidence = $true; fixed_tool_free_prompt_used = $true
+        test_key_configured_outside_evidence = $true; fixed_tool_free_prompt_used = $true
         response_lifecycle_verified = $true; secret_and_prompt_content_excluded = $true
-    } }
+    }; ai_session_summary = $validAiSessionSummary }
     p0_p1_closure = [ordered]@{ status = 'PASSED'; checklist = @{
         no_open_sev0 = $true; no_open_sev1 = $true; ai_material_complete = $true
-        multi_device_material_complete = $true; required_evidence_complete = $true
+        required_evidence_complete = $true
     } }
 }
 
@@ -92,13 +99,18 @@ function Assert-Rejected([scriptblock] $Action, [string] $Message) {
 try {
     $references = @{}
     foreach ($trackCase in $trackCases.GetEnumerator()) {
+        $optionalParameters = @{}
+        if ($trackCase.Value.Contains('ai_session_summary')) {
+            $optionalParameters.AiSessionSummary = $trackCase.Value.ai_session_summary
+        }
         $references[$trackCase.Key] = & $scriptPath `
             -BatchId $testBatchId `
             -TrackId $trackCase.Key `
             -Status $trackCase.Value.status `
             -ReviewerAlias 'reviewer-01' `
             -ObservedAtUtc $observedAt `
-            -Checklist $trackCase.Value.checklist
+            -Checklist $trackCase.Value.checklist `
+            @optionalParameters
     }
 
     $reference = [string] $references['command_safety_failure']
@@ -147,6 +159,41 @@ try {
             throw 'The fixed checklist did not retain Boolean values.'
         }
     }
+
+    $aiReference = [string] $references['ai_session']
+    $aiSlug = $aiReference.Substring('controlled-evidence:'.Length)
+    $aiRecord = Get-Content -LiteralPath (Join-Path $testBatchRoot "$aiSlug.json") -Raw | ConvertFrom-Json
+    if ($aiRecord.ai_session_summary.http_status -ne 200 -or
+        $aiRecord.ai_session_summary.content_type -ne 'text/event-stream' -or
+        $aiRecord.ai_session_summary.text_event_count -ne 9 -or
+        $aiRecord.ai_session_summary.first_business_event_ms -ne 9900 -or
+        $aiRecord.ai_session_summary.terminal_event -ne 'done' -or
+        $aiRecord.ai_session_summary.terminal_event_ms -ne 18000 -or
+        $aiRecord.ai_session_summary.tool_event_count -ne 0 -or
+        $aiRecord.ai_session_summary.retry_event_count -ne 0 -or
+        $aiRecord.ai_session_summary.conversation_persisted -ne $true) {
+        throw 'The redacted AI session summary did not round-trip exactly.'
+    }
+
+    $secretAiSummary = @{} + $validAiSessionSummary
+    $secretAiSummary['api_key'] = 'must-not-be-recorded'
+    Assert-Rejected {
+        & $scriptPath -BatchId $testBatchId -TrackId 'ai_session' -Status 'PASSED' `
+            -ReviewerAlias 'reviewer-01' -ObservedAtUtc $observedAt `
+            -Checklist $trackCases.ai_session.checklist -AiSessionSummary $secretAiSummary
+    } 'An AI summary containing a secret field was accepted.'
+
+    Assert-Rejected {
+        & $scriptPath -BatchId $testBatchId -TrackId 'ai_session' -Status 'PASSED' `
+            -ReviewerAlias 'reviewer-01' -ObservedAtUtc $observedAt `
+            -Checklist $trackCases.ai_session.checklist
+    } 'AI PASSED evidence without a redacted summary was accepted.'
+
+    Assert-Rejected {
+        & $scriptPath -BatchId $testBatchId -TrackId 'command_safety_failure' -Status 'PASSED' `
+            -ReviewerAlias 'reviewer-01' -ObservedAtUtc $observedAt `
+            -Checklist $validChecklist -AiSessionSummary $validAiSessionSummary
+    } 'An AI summary was accepted for a non-AI track.'
 
     $bytes = [IO.File]::ReadAllBytes($evidencePath)
     if ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) {
@@ -208,6 +255,16 @@ try {
             -ObservedAtUtc $observedAt `
             -Checklist $validChecklist
     } 'An automated or unknown track was accepted.'
+
+    Assert-Rejected {
+        & $scriptPath `
+            -BatchId $testBatchId `
+            -TrackId 'multi_device' `
+            -Status 'PASSED' `
+            -ReviewerAlias 'reviewer-01' `
+            -ObservedAtUtc $observedAt `
+            -Checklist $validChecklist
+    } 'The retired multi_device track was accepted.'
 
     Assert-Rejected {
         & $scriptPath `

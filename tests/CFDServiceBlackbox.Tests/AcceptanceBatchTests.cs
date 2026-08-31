@@ -128,6 +128,46 @@ public sealed class AcceptanceBatchTests
     }
 
     [Fact]
+    public async Task Current_v2_batch_with_retired_multi_device_loads_without_rewrite_and_migrates_on_next_write()
+    {
+        await WithServiceAsync(async (service, store, runs, clock) =>
+        {
+            var created = (await service.CreateAsync(ValidCreateRequest())).Batch!;
+            var statePath = Path.Combine(store.RootDirectory, "acceptance-batches", "state.json");
+            var root = JsonNode.Parse(await File.ReadAllTextAsync(statePath))!.AsObject();
+            var tracks = root["batches"]![0]!["tracks"]!.AsArray();
+            var exitRestart = tracks.Single(track =>
+                track!["track_id"]!.GetValue<string>() == AcceptanceTrackIds.ExitRestart)!;
+            var retired = JsonNode.Parse(exitRestart.ToJsonString())!.AsObject();
+            retired["track_id"] = AcceptanceTrackIds.MultiDevice;
+            retired["title"] = AcceptanceTrackCatalog.RetiredCurrentMultiDevice.Title;
+            retired["description"] = AcceptanceTrackCatalog.RetiredCurrentMultiDevice.Description;
+            retired["requirement_ids"] = new JsonArray();
+            tracks.Insert(tracks.IndexOf(exitRestart), retired);
+            var previousState = root.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+            await File.WriteAllTextAsync(statePath, previousState);
+
+            var restarted = new AcceptanceBatchService(store, runs, clock);
+            await restarted.InitializeAsync();
+            var migratedInMemory = await restarted.GetAsync(created.BatchId);
+
+            Assert.DoesNotContain(migratedInMemory!.Tracks, track =>
+                track.TrackId == AcceptanceTrackIds.MultiDevice);
+            Assert.Equal(AcceptanceTrackIds.All, migratedInMemory.Tracks.Select(track => track.TrackId));
+            Assert.Equal(previousState, await File.ReadAllTextAsync(statePath));
+
+            var updated = await restarted.UpdateTrackAsync(
+                created.BatchId,
+                AcceptanceTrackIds.CommandOracle,
+                ValidManualUpdate(AcceptanceManualTrackStatuses.Passed));
+
+            Assert.True(updated.Succeeded);
+            var persisted = await File.ReadAllTextAsync(statePath);
+            Assert.DoesNotContain("\"track_id\": \"multi_device\"", persisted, StringComparison.Ordinal);
+        });
+    }
+
+    [Fact]
     public async Task Future_acceptance_state_schema_fails_closed_without_overwriting_source()
     {
         await WithServiceAsync(async (_, store, runs, clock) =>
@@ -392,6 +432,162 @@ public sealed class AcceptanceBatchTests
     }
 
     [Fact]
+    public async Task Ai_session_pass_requires_fixed_redacted_summary_and_round_trips()
+    {
+        await WithServiceAsync(async (service, store, runs, clock) =>
+        {
+            var batch = (await service.CreateAsync(ValidCreateRequest())).Batch!;
+            var missing = await service.UpdateTrackAsync(
+                batch.BatchId,
+                AcceptanceTrackIds.AiSession,
+                ValidManualUpdate(AcceptanceManualTrackStatuses.Passed));
+
+            Assert.False(missing.Succeeded);
+            Assert.Equal("ACCEPTANCE_AI_SESSION_SUMMARY_NOT_PASSING", missing.ErrorCode);
+
+            var accepted = await service.UpdateTrackAsync(
+                batch.BatchId,
+                AcceptanceTrackIds.AiSession,
+                ValidPassedAiSessionUpdate());
+
+            Assert.True(accepted.Succeeded);
+            var summary = accepted.Batch!.Tracks.Single(track =>
+                track.TrackId == AcceptanceTrackIds.AiSession).AiSessionSummary;
+            Assert.NotNull(summary);
+            Assert.Equal(200, summary.HttpStatus);
+            Assert.Equal("text/event-stream", summary.ContentType);
+            Assert.Equal(2, summary.TextEventCount);
+            Assert.Equal(1_250, summary.FirstBusinessEventMs);
+            Assert.Equal("done", summary.TerminalEvent);
+            Assert.Equal(4_800, summary.TerminalEventMs);
+            Assert.Equal(0, summary.ToolEventCount);
+            Assert.Equal(0, summary.RetryEventCount);
+            Assert.True(summary.ConversationPersisted);
+
+            var restarted = new AcceptanceBatchService(store, runs, clock);
+            await restarted.InitializeAsync();
+            var reloaded = await restarted.GetAsync(batch.BatchId);
+            Assert.NotNull(reloaded!.Tracks.Single(track =>
+                track.TrackId == AcceptanceTrackIds.AiSession).AiSessionSummary);
+        });
+    }
+
+    [Fact]
+    public async Task Ai_session_pass_rejects_every_failed_sse_or_conversation_gate()
+    {
+        await WithServiceAsync(async (service, _, _, _) =>
+        {
+            var batch = (await service.CreateAsync(ValidCreateRequest())).Batch!;
+            var invalid = new[]
+            {
+                (PassingAiSessionSummary(httpStatus: 201), "ACCEPTANCE_AI_SESSION_SUMMARY_NOT_PASSING"),
+                (PassingAiSessionSummary(contentType: "application/json"), "ACCEPTANCE_AI_SESSION_SUMMARY_NOT_PASSING"),
+                (PassingAiSessionSummary(textEventCount: 0), "ACCEPTANCE_AI_SESSION_SUMMARY_INVALID"),
+                (PassingAiSessionSummary(firstBusinessEventMs: 30_001, terminalEventMs: 35_000), "ACCEPTANCE_AI_SESSION_SUMMARY_NOT_PASSING"),
+                (PassingAiSessionSummary(terminalEvent: "error"), "ACCEPTANCE_AI_SESSION_SUMMARY_NOT_PASSING"),
+                (PassingAiSessionSummary(terminalEventMs: 120_001), "ACCEPTANCE_AI_SESSION_SUMMARY_NOT_PASSING"),
+                (PassingAiSessionSummary(firstBusinessEventMs: 5_000, terminalEventMs: 4_999), "ACCEPTANCE_AI_SESSION_SUMMARY_INVALID"),
+                (PassingAiSessionSummary(toolEventCount: 1), "ACCEPTANCE_AI_SESSION_SUMMARY_NOT_PASSING"),
+                (PassingAiSessionSummary(retryEventCount: 1), "ACCEPTANCE_AI_SESSION_SUMMARY_NOT_PASSING"),
+                (PassingAiSessionSummary(conversationPersisted: false), "ACCEPTANCE_AI_SESSION_SUMMARY_NOT_PASSING")
+            };
+
+            foreach (var (summary, expectedError) in invalid)
+            {
+                var rejected = await service.UpdateTrackAsync(
+                    batch.BatchId,
+                    AcceptanceTrackIds.AiSession,
+                    ValidManualUpdate(AcceptanceManualTrackStatuses.Passed) with
+                    {
+                        AiSessionSummary = summary
+                    });
+                Assert.False(rejected.Succeeded);
+                Assert.Equal(expectedError, rejected.ErrorCode);
+            }
+        });
+    }
+
+    [Fact]
+    public async Task Ai_session_summary_is_rejected_by_other_manual_and_automated_tracks()
+    {
+        await WithServiceAsync(async (service, _, _, _) =>
+        {
+            var batch = (await service.CreateAsync(ValidCreateRequest())).Batch!;
+            var manual = await service.UpdateTrackAsync(
+                batch.BatchId,
+                AcceptanceTrackIds.CommandOracle,
+                ValidManualUpdate(AcceptanceManualTrackStatuses.Passed) with
+                {
+                    AiSessionSummary = PassingAiSessionSummary()
+                });
+            var automated = await service.UpdateTrackAsync(
+                batch.BatchId,
+                AcceptanceTrackIds.Foundation,
+                new AcceptanceTrackUpdateRequest
+                {
+                    RunId = "foundation-run",
+                    AiSessionSummary = PassingAiSessionSummary()
+                });
+
+            Assert.Equal("ACCEPTANCE_AI_SESSION_SUMMARY_NOT_ALLOWED", manual.ErrorCode);
+            Assert.Equal("ACCEPTANCE_AUTOMATED_TRACK_INPUT_INVALID", automated.ErrorCode);
+        });
+    }
+
+    [Fact]
+    public async Task Invalid_persisted_ai_session_summary_fails_closed_without_rewrite()
+    {
+        await WithServiceAsync(async (service, store, runs, clock) =>
+        {
+            var batch = (await service.CreateAsync(ValidCreateRequest())).Batch!;
+            Assert.True((await service.UpdateTrackAsync(
+                batch.BatchId,
+                AcceptanceTrackIds.AiSession,
+                ValidPassedAiSessionUpdate())).Succeeded);
+            var statePath = Path.Combine(store.RootDirectory, "acceptance-batches", "state.json");
+            var root = JsonNode.Parse(await File.ReadAllTextAsync(statePath))!.AsObject();
+            var aiTrack = root["batches"]![0]!["tracks"]!.AsArray().Single(track =>
+                track!["track_id"]!.GetValue<string>() == AcceptanceTrackIds.AiSession)!;
+            aiTrack["ai_session_summary"]!["terminal_event"] = "error";
+            var tampered = root.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+            await File.WriteAllTextAsync(statePath, tampered);
+
+            var restarted = new AcceptanceBatchService(store, runs, clock);
+            await Assert.ThrowsAsync<InvalidDataException>(() => restarted.InitializeAsync());
+            Assert.Equal(tampered, await File.ReadAllTextAsync(statePath));
+        });
+    }
+
+    [Fact]
+    public async Task Existing_v2_ai_session_pass_without_summary_remains_readable()
+    {
+        await WithServiceAsync(async (service, store, runs, clock) =>
+        {
+            var batch = (await service.CreateAsync(ValidCreateRequest())).Batch!;
+            Assert.True((await service.UpdateTrackAsync(
+                batch.BatchId,
+                AcceptanceTrackIds.AiSession,
+                ValidManualUpdate(AcceptanceManualTrackStatuses.Inconclusive))).Succeeded);
+            var statePath = Path.Combine(store.RootDirectory, "acceptance-batches", "state.json");
+            var root = JsonNode.Parse(await File.ReadAllTextAsync(statePath))!.AsObject();
+            var aiTrack = root["batches"]![0]!["tracks"]!.AsArray().Single(track =>
+                track!["track_id"]!.GetValue<string>() == AcceptanceTrackIds.AiSession)!;
+            aiTrack["status"] = AcceptanceManualTrackStatuses.Passed;
+            aiTrack.AsObject().Remove("ai_session_summary");
+            await File.WriteAllTextAsync(
+                statePath,
+                root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+
+            var restarted = new AcceptanceBatchService(store, runs, clock);
+            await restarted.InitializeAsync();
+            var reloaded = await restarted.GetAsync(batch.BatchId);
+            var track = reloaded!.Tracks.Single(item => item.TrackId == AcceptanceTrackIds.AiSession);
+            Assert.Equal(AcceptanceManualTrackStatuses.Passed, track.Status);
+            Assert.Null(track.AiSessionSummary);
+        });
+    }
+
+    [Fact]
     public async Task Track_attribution_uses_fixed_categories_and_controlled_internal_defect_references()
     {
         await WithServiceAsync(async (service, _, _, _) =>
@@ -467,7 +663,9 @@ public sealed class AcceptanceBatchTests
                 Assert.True((await service.UpdateTrackAsync(
                     batch.BatchId,
                     trackId,
-                    ValidManualUpdate(AcceptanceManualTrackStatuses.Passed))).Succeeded);
+                    trackId == AcceptanceTrackIds.AiSession
+                        ? ValidPassedAiSessionUpdate()
+                        : ValidManualUpdate(AcceptanceManualTrackStatuses.Passed))).Succeeded);
             }
 
             var completed = await service.GetAsync(batch.BatchId);
@@ -543,6 +741,7 @@ public sealed class AcceptanceBatchTests
                     {
                         RiskAuthorizationReference = "direct-risk-approval-secret"
                     },
+                    AcceptanceTrackIds.AiSession => ValidPassedAiSessionUpdate(),
                     _ => ValidManualUpdate(AcceptanceManualTrackStatuses.Passed)
                 };
                 Assert.True((await service.UpdateTrackAsync(batch.BatchId, trackId, update)).Succeeded);
@@ -589,6 +788,13 @@ public sealed class AcceptanceBatchTests
             tracks.Insert(4, new JsonObject
             {
                 ["track_id"] = AcceptanceTrackIds.LegacyClientRevit,
+                ["kind"] = AcceptanceTrackKinds.Manual,
+                ["status"] = AcceptanceTrackStatuses.NotReviewed,
+                ["requirement_ids"] = new JsonArray()
+            });
+            tracks.Insert(tracks.Count - 1, new JsonObject
+            {
+                ["track_id"] = AcceptanceTrackIds.MultiDevice,
                 ["kind"] = AcceptanceTrackKinds.Manual,
                 ["status"] = AcceptanceTrackStatuses.NotReviewed,
                 ["requirement_ids"] = new JsonArray()
@@ -681,6 +887,34 @@ public sealed class AcceptanceBatchTests
         ReviewerAlias = "reviewer-01",
         EvidenceReference = "controlled-evidence:oracle-001",
         ObservedAtUtc = Utc("2026-08-26T16:00:00Z")
+    };
+
+    private static AcceptanceTrackUpdateRequest ValidPassedAiSessionUpdate() =>
+        ValidManualUpdate(AcceptanceManualTrackStatuses.Passed) with
+        {
+            AiSessionSummary = PassingAiSessionSummary()
+        };
+
+    private static AcceptanceAiSessionSummary PassingAiSessionSummary(
+        int httpStatus = 200,
+        string contentType = "text/event-stream",
+        int textEventCount = 2,
+        long firstBusinessEventMs = 1_250,
+        string terminalEvent = "done",
+        long terminalEventMs = 4_800,
+        int toolEventCount = 0,
+        int retryEventCount = 0,
+        bool conversationPersisted = true) => new()
+    {
+        HttpStatus = httpStatus,
+        ContentType = contentType,
+        TextEventCount = textEventCount,
+        FirstBusinessEventMs = firstBusinessEventMs,
+        TerminalEvent = terminalEvent,
+        TerminalEventMs = terminalEventMs,
+        ToolEventCount = toolEventCount,
+        RetryEventCount = retryEventCount,
+        ConversationPersisted = conversationPersisted
     };
 
     private static Task<AcceptanceBatchOperationResult> LinkFoundationAsync(
