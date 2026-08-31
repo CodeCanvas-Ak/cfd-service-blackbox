@@ -20,8 +20,10 @@
   - `legacy_bootstrap=NOT_APPLICABLE`；
   - `update_e2e=DEFERRED_BY_DESIGN`，没有接受风险或伪造 PASS；
   - `command_safety_failure=PASSED`；
+  - `command_oracle=PASSED`；
+  - `exit_restart=PASSED`；
   - `ai_session=PASSED`。
-- 批次仍为 `INCOMPLETE`。Command Oracle、代理恢复、WebSocket 恢复、多设备、退出重启和最终 P0/P1 closure 尚未闭环，因此不是完整业务 PASS，也不是切流授权。
+- 12 条人工轨道当前完成 8 条、剩余 4 条；批次仍为 `INCOMPLETE`。代理恢复、WebSocket 恢复、多设备和最终 P0/P1 closure 尚未闭环，因此不是完整业务 PASS，也不是切流授权。
 
 ## 1. 本轮实际现场事实
 
@@ -30,37 +32,36 @@
 - Setup/Update 仍按已配置 release metadata 做流式大小、文件标记和 SHA-256 匹配；完整摘要和正文未写入交接。
 - `command_safety_failure` 只执行三条不会进入 Revit 的固定负例：缺少 `command_id` 返回 400、`args` 非 object 返回 400、固定未知 Command 返回 404；没有破坏性 Command、没有重试。
 - 正常 AI 测试使用产品“设置 → 模型设置”中已配置的 Key；直接调用正式 `/api/chat/stream`，HTTP 200 / SSE，9 个 text 事件，约 9.9 秒出现首业务事件、18 秒收到 `done`，没有 tool 或 retry 事件。随后会话列表和消息查询均确认 user/assistant 持久化；Key、Prompt 和回复正文未写入证据。
+- Command Oracle 在 `test_副本` 的 `楼层平面: 标高 1` 上复核固定只读 Command：文档、活动视图和 Revit 2019 均匹配，执行后几何画面不变、Undo 仍禁用且无可见未保存修改迹象；四项布尔检查全部为 true。
+- 退出/重启轨道已正常关闭 Revit，未出现保存提示；正式状态接口直连观察到 Revit Executor offline。随后重启 Revit 2019、从最近项目重新打开 `test_副本`，正式状态恢复为一个在线的 Revit 2019 / Executor 2.0.6 实例。
 
 ## 2. 当前实现与本地工程状态
 
-- `codex/complete-revit-manual-acceptance` 上的本地检查点 `05c56bb` 已包含 AcceptanceTrackCatalog、受控人工证据脚本、后端兼容与文档修正。
+- `codex/complete-revit-manual-acceptance` 上的本地检查点 `05c56bb` 已包含 AcceptanceTrackCatalog、受控人工证据脚本、后端兼容与文档修正；`1ef348f` 已包含最终现场证据与本地身份同步能力。
 - `scripts/Set-LocalTestDeviceIdentity.ps1` 只接受固定 per-user 身份路径和仓库根本地配置路径，校验身份格式后原子替换 `test_device_id`，stdout 只返回状态常量。
+- ProofBoard 验收批次页直接从后端 `tracks` 计算人工轨道完成/剩余数量，显示 AI 会话、Command Oracle、退出重启里程碑及下一条待处理轨道；没有新增第二套前端状态源。
 - 用户决定暂不处理远程 push/PR/merge，以本地功能实现和验收闭环优先；不得据此直推受保护 `main`。
 - 用户另有 `docs/reference/revit-executor-test-plan.md` 未提交修改；本轮不覆盖、不回退，也不纳入本地功能提交。
 
 ## 3. 验证状态
 
 - 人工证据脚本自测：12 条固定人工轨道及 fail-closed 输入通过；
-- 前端：typecheck、lint、93/93 Vitest、production build 通过；
+- 前端：typecheck、lint、94/94 Vitest、production build 通过；
 - .NET：restore、Release build 0 warning / 0 error、208/208 tests 通过；
 - 仓库卫生与 `git diff --check` 通过。
 
 ## 4. 仍未完成的轨道
 
 - `proxy_bypass_restore`：仍缺受控测试代理下的完整 direct-intranet 与 shutdown、恢复证据；
-- `command_oracle`：仍缺独立 Revit Oracle 对文档、活动视图、Revit 版本和模型未修改的前后对照；
 - `websocket_recovery`：仍缺 Authority、offline、人工网络断开/恢复和自动重连证据；
 - `multi_device`：仍缺第二台独立设备或隔离 VM 及独立身份；
-- `exit_restart`：仍缺正常退出、offline、再次启动和 online 恢复证据；
 - `p0_p1_closure`：只能在上述材料及缺陷处置真正闭环后通过。
 
 ## 5. 下一阶段建议顺序
 
-1. 先做独立 Command Oracle，整个过程只保存四个匹配布尔值。
-2. 正常退出 Revit，观察 Executor offline；重新启动后确认 online，完成 `exit_restart`。
-3. 在用户现场配合下做一次网络断开/恢复，完成 `websocket_recovery`；若受控测试代理方案仍有效，再完成 `proxy_bypass_restore`。
-4. 在第二台设备或隔离 VM 上生成独立身份，完成 `multi_device`，禁止复制 User/Credential。
-5. 汇总剩余材料和真实缺陷状态后再处理 `p0_p1_closure`。
+1. 在用户现场配合下做一次网络断开/恢复，完成 `websocket_recovery`；若受控测试代理方案仍有效，再完成 `proxy_bypass_restore`。
+2. 在第二台设备或隔离 VM 上生成独立身份，完成 `multi_device`，禁止复制 User/Credential。
+3. 汇总剩余材料和真实缺陷状态后再处理 `p0_p1_closure`。
 
 ## 6. 不变边界
 

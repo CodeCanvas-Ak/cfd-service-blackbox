@@ -41,6 +41,14 @@ const trackLabels: Record<string, string> = {
   RISK_ACCEPTED: "风险例外已授权",
 };
 
+const completedManualStatuses = new Set(["PASSED", "NOT_APPLICABLE", "DEFERRED_BY_DESIGN", "RISK_ACCEPTED"]);
+
+const milestoneTracks = [
+  { trackId: "ai_session", label: "AI 会话" },
+  { trackId: "command_oracle", label: "Command Oracle" },
+  { trackId: "exit_restart", label: "退出与重启" },
+] as const;
+
 const attributionOptions: ReadonlyArray<{ value: AcceptanceAttributionCategory; label: string }> = [
   { value: "TARGET_SERVICE", label: "目标服务" },
   { value: "ENVIRONMENT", label: "环境" },
@@ -76,6 +84,28 @@ function message(error: unknown, fallback: string) {
 function StatusTag({ status, batch = false }: { status: string; batch?: boolean }) {
   const label = batch ? batchLabels[status] || status : trackLabels[status] || status;
   return <span className={`acceptance-status status-${status.toLowerCase()}`}>{label}</span>;
+}
+
+function AcceptanceProgress({ batch }: { batch: AcceptanceBatch }) {
+  const manualTracks = batch.tracks.filter((track) => track.kind === "MANUAL");
+  const completedTracks = manualTracks.filter((track) => completedManualStatuses.has(track.status));
+  const remainingTracks = manualTracks.filter((track) => !completedManualStatuses.has(track.status));
+  const nextTrack = remainingTracks.find((track) => track.allowed_statuses.length > 0);
+  const milestones = milestoneTracks.flatMap((milestone) => {
+    const track = manualTracks.find((item) => item.track_id === milestone.trackId);
+    return track ? [{ ...milestone, track }] : [];
+  });
+  const completionPercentage = manualTracks.length ? Math.round((completedTracks.length / manualTracks.length) * 100) : 0;
+
+  return <section className="acceptance-progress" aria-labelledby="acceptance-progress-title">
+    <div className="acceptance-progress-heading">
+      <div><span className="acceptance-track-kind">人工验收进度</span><h3 id="acceptance-progress-title">已完成 {completedTracks.length} / {manualTracks.length}</h3><p>通过、不适用、按设计延期或已授权风险例外均计为已形成结论；其他状态仍计入剩余。</p></div>
+      <dl className="acceptance-progress-counts"><div><dt>已完成</dt><dd>{completedTracks.length}</dd></div><div><dt>剩余</dt><dd>{remainingTracks.length}</dd></div></dl>
+    </div>
+    <div className="acceptance-progress-bar" role="progressbar" aria-label="人工验收轨道完成度" aria-valuemin={0} aria-valuemax={manualTracks.length} aria-valuenow={completedTracks.length}><span style={{ width: `${completionPercentage}%` }} /></div>
+    {milestones.length ? <div className="acceptance-milestones" aria-label="当前验收里程碑">{milestones.map(({ trackId, label, track }) => <div key={trackId}><span>{label}</span><StatusTag status={track.status} /></div>)}</div> : null}
+    <div className="acceptance-next-track" data-testid="acceptance-next-track"><span>下一条待处理</span>{nextTrack ? <div><strong>{nextTrack.title || nextTrack.track_id}</strong><StatusTag status={nextTrack.status} /></div> : <strong>{remainingTracks.length ? "剩余轨道当前没有可登记的人工结论" : "人工轨道已全部完成"}</strong>}<p>{batch.read_only ? "该批次只读，仅展示服务端已保存的进度。" : nextTrack ? "顺序来自服务端返回的轨道目录；保存复核后将随批次数据更新。" : "当前没有可继续填写的人工轨道。"}</p></div>
+  </section>;
 }
 
 function CreateBatchForm({ onCreate, onCreated, onCancel }: { onCreate: AcceptanceBatchesPageProps["onCreate"]; onCreated: (batch: AcceptanceBatch) => void; onCancel: () => void }) {
@@ -209,6 +239,7 @@ export function AcceptanceBatchesPage({ batches = [], runs, loading = false, ref
       {selected.read_only ? <div className="query-stale-warning" role="status">这是 {selected.contract_id} 的历史批次，只读保留用于追溯，不能关联新运行或修改人工结论。</div> : null}
       {selected.has_exceptions ? <div className="query-stale-warning" role="status">本批次包含已登记的风险例外；材料齐备仍不代表完整 PASS，最终结论必须由所有者复核。</div> : null}
       <div className={`acceptance-boundary status-${selected.status.toLowerCase()}`}>{selected.status === "READY_FOR_OWNER_REVIEW" ? <CheckCircle2 size={18} /> : selected.status === "BLOCKED" ? <AlertTriangle size={18} /> : <ClipboardCheck size={18} />}<div><strong>{batchLabels[selected.status] || selected.status}</strong><p>{selected.status === "READY_FOR_OWNER_REVIEW" ? `${selected.tracks.length} 条服务端登记轨道已形成复核材料，但仍不是整体 PASS，也不构成切流授权。` : "批次状态只汇总证据准备度；整体 PASS 与切流授权仍由所有者独立决定。"}</p></div></div>
+      <AcceptanceProgress batch={selected} />
       <div className="acceptance-meta"><div><span>正式契约</span><strong className="monospace">{selected.contract_id}</strong></div><div><span>设备别名</span><strong>{selected.device_alias}</strong></div><div><span>测试模型</span><strong>{selected.test_model_alias}</strong></div><div><span>授权指纹</span><strong className="monospace">{maskedFingerprint(selected.authorization_reference_fingerprint)}</strong></div><div><span>授权窗口（UTC）</span><strong>{formatUtc(selected.authorized_from_utc)} → {formatUtc(selected.authorized_until_utc)}</strong></div></div>
       {selected.environment_profile ? <div className="acceptance-environment-profile"><div><span>Revit / Executor</span><strong>{selected.environment_profile.revit_version} / {selected.environment_profile.executor_version}</strong></div><div><span>授权状态</span><strong>{selected.environment_profile.authorization_state}</strong></div><div><span>最后在线（UTC）</span><strong>{formatUtc(selected.environment_profile.last_online_at_utc)}</strong></div></div> : <p className="acceptance-field-note">该批次由旧版客户端创建，未登记脱敏环境档案。</p>}
       <div className="acceptance-track-grid">{selected.tracks.map((track) => track.kind === "AUTOMATED" ? <AutomatedTrackCard key={track.track_id} batch={selected} track={track} runs={runs} onUpdate={onUpdateTrack} /> : <ManualTrackCard key={track.track_id} batch={selected} track={track} onUpdate={onUpdateTrack} />)}</div>

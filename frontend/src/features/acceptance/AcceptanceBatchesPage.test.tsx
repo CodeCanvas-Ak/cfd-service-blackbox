@@ -141,6 +141,33 @@ describe("AcceptanceBatchesPage", () => {
     expect([...options].map((option) => option.value)).not.toContain("run-wrong-scenario");
   });
 
+  it("summarizes manual completion, milestones, and the next actionable server track", () => {
+    const completedStatuses: Record<string, string> = {
+      release_deployment: "PASSED",
+      clean_install_enrollment: "PASSED",
+      legacy_bootstrap: "NOT_APPLICABLE",
+      update_e2e: "DEFERRED_BY_DESIGN",
+      command_safety_failure: "PASSED",
+      ai_session: "PASSED",
+    };
+    const progressedBatch: AcceptanceBatch = {
+      ...batch,
+      tracks: batch.tracks.map((track) => ({ ...track, status: completedStatuses[track.track_id] || track.status })),
+    };
+
+    render(<AcceptanceBatchesPage batches={[progressedBatch]} runs={[]} onCreate={vi.fn()} onUpdateTrack={vi.fn()} />);
+
+    expect(screen.getByRole("progressbar", { name: "人工验收轨道完成度" })).toHaveAttribute("aria-valuenow", "6");
+    expect(screen.getByText("已完成 6 / 12")).toBeInTheDocument();
+    const milestones = screen.getByLabelText("当前验收里程碑");
+    expect(within(milestones).getByText("AI 会话")).toBeInTheDocument();
+    expect(within(milestones).getByText("Command Oracle")).toBeInTheDocument();
+    expect(within(milestones).getByText("退出与重启")).toBeInTheDocument();
+    const nextTrack = screen.getByTestId("acceptance-next-track");
+    expect(within(nextTrack).getByText("proxy_bypass_restore 人工验收")).toBeInTheDocument();
+    expect(within(nextTrack).getByText("未复核")).toBeInTheDocument();
+  });
+
   it("allows an older run id outside the loaded history page while leaving eligibility checks to the server", async () => {
     const user = userEvent.setup();
     const onUpdateTrack = vi.fn().mockResolvedValue(batch);
