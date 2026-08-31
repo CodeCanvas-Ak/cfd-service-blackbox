@@ -1,0 +1,46 @@
+import { describe, expect, it } from "vitest";
+import { getScenarioPresentation } from "./scenarioPresentation";
+
+const expectedKnownScenarios = {
+  "service.blackbox.acceptance-suite.v2": "完整自动检查",
+  "service.blackbox.foundation.v3": "基础连接检查",
+  "service.blackbox.release-contract.v1": "安装与更新检查",
+  "service.blackbox.executor-readonly.v3": "Revit 客户端连接检查",
+  "service.blackbox.command-readonly.v3": "Revit 信息读取检查",
+  "service.blackbox.sse-negative.v2": "异常请求处理检查",
+} as const;
+
+describe("scenario presentation", () => {
+  it("uses user-facing copy for every current registered scenario", () => {
+    for (const [id, expectedTitle] of Object.entries(expectedKnownScenarios)) {
+      const presentation = getScenarioPresentation({
+        id,
+        title: "服务端技术标题",
+        short: "服务端技术短说明",
+        description: "服务端技术详情",
+      });
+
+      expect(presentation.title).toBe(expectedTitle);
+      expect(presentation.description).not.toContain("技术");
+    }
+  });
+
+  it("falls back to server-owned copy for an unknown scenario", () => {
+    expect(getScenarioPresentation({
+      id: "service.blackbox.future.v1",
+      title: "未来检查",
+      short: "面向用户的短说明",
+      description: "更长的技术说明",
+    })).toEqual({
+      title: "未来检查",
+      description: "面向用户的短说明",
+    });
+  });
+
+  it("provides stable fallback copy when an unknown scenario has no usable text", () => {
+    expect(getScenarioPresentation({ id: "service.blackbox.unknown", title: "  ", short: "" })).toEqual({
+      title: "未命名检查",
+      description: "暂无检查说明。",
+    });
+  });
+});

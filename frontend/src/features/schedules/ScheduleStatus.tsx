@@ -4,6 +4,7 @@ import type { BlackboxScenario, BlackboxSchedule, BlackboxScheduleTrigger, Black
 import { EmptyState } from "../../components/EmptyState";
 import { ErrorState } from "../../components/ErrorState";
 import { LoadingState } from "../../components/LoadingState";
+import { getScenarioPresentation } from "../scenarios/scenarioPresentation";
 import "./ScheduleStatus.css";
 
 interface ScheduleStatusProps {
@@ -244,7 +245,7 @@ function ScheduleCard({ schedule, scenarioTitles, saving, onSave }: { schedule: 
 }
 
 export function ScheduleStatus({ schedules, scenarios = [], loading, error, onRetry, savingScheduleId, onSave }: ScheduleStatusProps) {
-  const scenarioTitles = new Map(scenarios.map((scenario) => [scenario.id, scenario.title || scenario.short || scenario.id]));
+  const scenarioTitles = new Map(scenarios.map((scenario) => [scenario.id, getScenarioPresentation(scenario).title]));
   return <section id="schedules" className="schedule-section" aria-label="定时计划状态">
     <div className="section-heading section-heading-spaced">
       <div><span className="eyebrow">CONTROLLED SCHEDULE</span><h2>定时计划</h2></div>
@@ -252,6 +253,5 @@ export function ScheduleStatus({ schedules, scenarios = [], loading, error, onRe
     </div>
     {error && schedules ? <div className="query-stale-warning" role="status">调度状态刷新失败，仍显示上次读取结果。<button type="button" className="button-quiet" onClick={onRetry}>重新读取</button></div> : null}
     {loading && !schedules ? <LoadingState message="正在读取定时计划…" /> : error && !schedules ? <ErrorState message="定时计划读取失败。" onRetry={onRetry} /> : schedules?.length ? <div className="schedule-list">{schedules.map((schedule) => <ScheduleCard key={schedule.schedule_id} schedule={schedule} scenarioTitles={scenarioTitles} saving={savingScheduleId === schedule.schedule_id} onSave={(request) => onSave(schedule.schedule_id, request)} />)}</div> : <EmptyState message="本机服务尚未返回固定定时计划。" />}
-    <p className="schedule-boundary-note">调度状态不属于黑盒运行状态；定时运行中的局部通过，不等于系统或完整切流通过。</p>
   </section>;
 }

@@ -1,6 +1,7 @@
 import type { BlackboxRun, BlackboxRunStep, BlackboxScenario } from "../../api/types";
 import { StateBadge } from "../../components/StateBadge";
 import { formatDateTime, getBlockedReasonLabel, getStateLabel, isTerminalState, normalizeState } from "../../constants/states";
+import { getScenarioPresentation } from "./scenarioPresentation";
 import "./AcceptanceSuitePanel.css";
 
 interface AcceptanceSuitePanelProps {
@@ -15,6 +16,7 @@ interface AcceptanceSuitePanelProps {
 }
 
 export function AcceptanceSuitePanel({ scenario, scenarios, latest, activeRun, activeRunId, pendingScenarioId, onRun, onViewRun }: AcceptanceSuitePanelProps) {
+  const presentation = getScenarioPresentation(scenario);
   const enabled = scenario.enabled === true;
   const pending = pendingScenarioId === scenario.id;
   const current = activeRun?.scenario_id === scenario.id ? activeRun : null;
@@ -31,18 +33,18 @@ export function AcceptanceSuitePanel({ scenario, scenarios, latest, activeRun, a
     return { scenario: includedScenario, caseIds };
   });
   const buttonLabel = pending
-    ? "正在创建主线批次…"
+    ? "正在创建完整检查…"
     : currentIsActive
-      ? "主线批次检查中"
+      ? "完整检查进行中"
       : busy
         ? "等待当前运行完成"
         : enabled
-          ? total > 0 ? `顺序运行 ${total} 项主线检查` : "运行主线批次"
-          : "主线批次当前不可运行";
+          ? total > 0 ? `运行全部 ${total} 项检查` : "运行完整检查"
+          : "完整检查当前不可运行";
 
-  return <article className="acceptance-suite-panel" aria-label="主线验收批次">
+  return <article className="acceptance-suite-panel" aria-label="完整自动检查">
     <div className="suite-header">
-      <div><span className="eyebrow">MAINLINE SUITE</span><h3>{scenario.title || "正式服务器主线验收批次"}</h3><p>{scenario.description}</p></div>
+      <div><span className="eyebrow">AUTOMATED CHECKS</span><h3>{presentation.title}</h3><p>{presentation.description}</p></div>
       {result ? <StateBadge state={result.state} /> : <span className="suite-scope-count">{total > 0 ? `${total} 项` : "范围由服务端登记"}</span>}
     </div>
     <div className="suite-track-list">
@@ -50,27 +52,27 @@ export function AcceptanceSuitePanel({ scenario, scenarios, latest, activeRun, a
     </div>
     <div className="suite-footer">
       <div className="suite-policy">
-        <strong>{result ? `${getStateLabel(result.state)} · ${formatDateTime(result.started_at_utc)}` : "尚未运行主线批次"}</strong>
-        <span>{scenario.detail || "固定顺序 · 严格串行 · 零重试；具体范围和授权门以服务端契约为准。"}</span>
+        <strong>{result ? `${getStateLabel(result.state)} · ${formatDateTime(result.started_at_utc)}` : "尚未运行完整检查"}</strong>
         {!enabled ? <span className="suite-blocked-reason">{getBlockedReasonLabel(scenario.blocked_reason)}</span> : null}
       </div>
       <div className="suite-actions">
-        {current && onViewRun ? <button type="button" className="button-quiet" onClick={() => onViewRun(current.run_id)}>{currentIsActive ? "查看当前批次" : "查看本批次结果"}</button> : null}
-        {latest && isTerminalState(latest.state) && latest.run_id !== current?.run_id && onViewRun ? <button type="button" className="button-quiet" onClick={() => onViewRun(latest.run_id)}>{current ? "查看上次批次结果" : "查看本批次结果"}</button> : null}
+        {current && onViewRun ? <button type="button" className="button-quiet" onClick={() => onViewRun(current.run_id)}>{currentIsActive ? "查看当前检查" : "查看本次结果"}</button> : null}
+        {latest && isTerminalState(latest.state) && latest.run_id !== current?.run_id && onViewRun ? <button type="button" className="button-quiet" onClick={() => onViewRun(latest.run_id)}>{current ? "查看上次结果" : "查看本次结果"}</button> : null}
         <button type="button" className="scenario-run-button suite-run-button" disabled={!enabled || busy} aria-busy={pending} onClick={() => onRun(scenario.id)}>{buttonLabel}</button>
       </div>
     </div>
-    <details className="suite-technical-details"><summary>技术信息</summary><dl><div><dt>批次场景编号</dt><dd className="monospace">{scenario.id}</dd></div>{scenario.contract_id ? <div><dt>契约编号</dt><dd className="monospace">{scenario.contract_id}</dd></div> : null}{scenario.requirement_ids?.length ? <div><dt>验收要求</dt><dd>{scenario.requirement_ids.join(" / ")}</dd></div> : null}</dl></details>
+    <details className="suite-technical-details"><summary>技术信息</summary><dl><div><dt>场景编号</dt><dd className="monospace">{scenario.id}</dd></div>{scenario.contract_id ? <div><dt>契约编号</dt><dd className="monospace">{scenario.contract_id}</dd></div> : null}{scenario.requirement_ids?.length ? <div><dt>验收要求</dt><dd>{scenario.requirement_ids.join(" / ")}</dd></div> : null}</dl></details>
   </article>;
 }
 
 function SuiteTrack({ scenario, caseIds, steps, runState }: { scenario: BlackboxScenario; caseIds: string[]; steps: BlackboxRunStep[]; runState?: string }) {
+  const presentation = getScenarioPresentation(scenario);
   const caseIdSet = new Set(caseIds);
   const total = caseIdSet.size;
   const trackSteps = steps.filter((step) => step.case_id && caseIdSet.has(step.case_id));
   const passed = trackSteps.filter((step) => normalizeState(step.state) === "PASSED").length;
   const state = getTrackState(trackSteps, total, runState);
-  return <div className="suite-track-item"><div><strong>{scenario.title || "未命名检查"}</strong><span>{total} 项检查</span></div><span className="suite-track-state">{state ? getStateLabel(state) : "等待检查"}</span><strong className="suite-track-count">{passed}/{total}</strong></div>;
+  return <div className="suite-track-item"><div><strong>{presentation.title}</strong><span>{total} 项检查</span></div><span className="suite-track-state">{state ? getStateLabel(state) : "等待检查"}</span><strong className="suite-track-count">{passed}/{total}</strong></div>;
 }
 
 function getTrackState(steps: BlackboxRunStep[], total: number, runState?: string): string | null {

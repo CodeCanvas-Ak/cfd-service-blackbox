@@ -11,11 +11,13 @@ test("dashboard renders only mocked same-origin data", async ({ page }) => {
   await page.route(/\/api\/runs(?:\?.*)?$/, (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ runs: [], warnings: [] }) }));
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "质量总览" })).toBeVisible();
-  await expect(page.getByText("完整切流仍需人工实操与协议验收")).toBeVisible();
+  await expect(page.getByText("完整切流仍需人工实操与协议验收")).toHaveCount(0);
   await expect(page.getByText("本机服务在线，目标访问仍受授权门控制")).toBeVisible();
   await expect(page.locator("#scenarios h2")).toBeHidden();
   await page.getByRole("link", { name: "检查场景" }).click();
   await expect(page).toHaveURL(/#scenarios$/);
+  await expect(page.getByRole("heading", { name: "基础连接检查" })).toBeVisible();
+  await expect(page.getByText("检查服务入口、运行状态和基础通信是否正常。")).toBeVisible();
   await expect(page.getByText("当前不可运行")).toBeDisabled();
 });
 
@@ -94,8 +96,8 @@ test("scenario cards keep the newest run for the same scenario", async ({ page }
 test("regression comparison uses terminal runs from the same scenario", async ({ page }) => {
   const scenario = { id: "scenario.compare", title: "可比较场景", enabled: true };
   const evidence = { result_path: "/result.json", events_path: "/events.jsonl", final_commit_path: "/final.commit" };
-  const latest = { run_id: "compare-latest", scenario_id: scenario.id, state: "FAILED", started_at_utc: "2026-08-26T02:00:00Z", duration_ms: 1500, final_commit_id: "commit-latest", evidence_integrity: "VERIFIED", evidence, steps: [{ case_id: "X-01", state: "FAILED", message: "本轮退化" }] };
-  const baseline = { run_id: "compare-baseline", scenario_id: scenario.id, state: "PASSED", started_at_utc: "2026-08-25T02:00:00Z", duration_ms: 900, final_commit_id: "commit-baseline", evidence_integrity: "VERIFIED", evidence, steps: [{ case_id: "X-01", state: "PASSED" }] };
+  const latest = { run_id: "compare-latest", scenario_id: scenario.id, state: "FAILED", started_at_utc: "2026-08-26T02:00:00Z", duration_ms: 1500, final_commit_id: "commit-latest", evidence_integrity: "VERIFIED", evidence, steps: [{ case_id: "F3-P001-LANDING", state: "FAILED", message: "本轮退化" }] };
+  const baseline = { run_id: "compare-baseline", scenario_id: scenario.id, state: "PASSED", started_at_utc: "2026-08-25T02:00:00Z", duration_ms: 900, final_commit_id: "commit-baseline", evidence_integrity: "VERIFIED", evidence, steps: [{ case_id: "F3-P001-LANDING", state: "PASSED" }] };
   await page.route("**/api/status", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ service: "online", state: "READY", active_run_id: null }) }));
   await page.route("**/api/scenarios", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([scenario]) }));
   await page.route(/\/api\/runs(?:\?.*)?$/, (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ runs: [latest, baseline], warnings: [] }) }));
@@ -104,7 +106,9 @@ test("regression comparison uses terminal runs from the same scenario", async ({
   await page.getByRole("link", { name: "回归对比" }).click();
   await expect(page.getByRole("heading", { name: "回归趋势与基线对比" })).toBeVisible();
   await expect(page.getByLabel("对比基线")).toHaveValue(baseline.run_id);
-  await expect(page.getByRole("row", { name: /X-01/ })).toContainText("新增异常");
+  const comparisonTable = page.getByRole("table", { name: "两次运行的检查项状态差异" });
+  await expect(comparisonTable.getByRole("row", { name: /正式入口访问/ })).toContainText("新增异常");
+  await expect(comparisonTable.getByText("F3-P001-LANDING")).toHaveCount(0);
 });
 
 test("one click starts the fixed mainline suite as a single run", async ({ page }) => {
@@ -134,7 +138,12 @@ test("one click starts the fixed mainline suite as a single run", async ({ page 
   await page.goto("/");
   await page.getByRole("link", { name: "检查场景" }).click();
   await expect(page.locator(".suite-track-count")).toHaveText(["0/9", "0/34", "0/2", "0/1"]);
-  await page.getByRole("button", { name: "顺序运行 46 项主线检查" }).click();
+  const suitePanel = page.getByRole("article", { name: "完整自动检查" });
+  await expect(suitePanel.getByText("基础连接检查")).toBeVisible();
+  await expect(suitePanel.getByText("安装与更新检查")).toBeVisible();
+  await expect(suitePanel.getByText("Revit 客户端连接检查")).toBeVisible();
+  await expect(suitePanel.getByText("Revit 信息读取检查")).toBeVisible();
+  await page.getByRole("button", { name: "运行全部 46 项检查" }).click();
 
   await expect(page.getByRole("dialog")).toBeVisible();
   expect(JSON.parse(submittedBody)).toEqual({ scenario_id: suite.id });
@@ -209,7 +218,7 @@ test("schedule editing saves one allowlisted Foundation configuration without ru
   await page.getByRole("link", { name: "定时计划" }).click();
   await page.getByRole("button", { name: "编辑计划" }).click();
   const scheduleScenarioSelect = page.getByLabel("固定场景");
-  await expect(scheduleScenarioSelect.getByRole("option", { name: /正式服务器 Foundation 黑盒基线/ })).toBeAttached();
+  await expect(scheduleScenarioSelect.getByRole("option", { name: "基础连接检查" })).toBeAttached();
   await expect(scheduleScenarioSelect.getByRole("option", { name: /Executor 不应成为选项/ })).toHaveCount(0);
   await page.getByLabel("触发时间 · 北京时间").fill("14:30");
   await page.getByLabel("周一").uncheck();
@@ -331,7 +340,8 @@ test("acceptance batch workspace uses only mocked controlled APIs", async ({ pag
   await oracle.getByLabel("观察时间（UTC）").fill("2026-08-26T03:00");
   await oracle.getByRole("button", { name: "保存人工复核" }).click();
   expect(updatePayloads[1].body).toEqual({ status: "PASSED", reviewer_alias: "reviewer-01", evidence_reference: "controlled-evidence:oracle-001", observed_at_utc: "2026-08-26T03:00:00Z" });
-  await expect(page.getByText(/整体 PASS 与切流授权仍由所有者独立决定/)).toBeVisible();
+  await expect(oracle.getByText("通过", { exact: true })).toBeVisible();
+  await expect(page.getByText(/整体 PASS 与切流授权仍由所有者独立决定/)).toHaveCount(0);
   await page.reload();
   await expect(page).toHaveURL(/#acceptance$/);
   await expect(page.getByLabel("当前批次")).toHaveValue(batch.batch_id);
