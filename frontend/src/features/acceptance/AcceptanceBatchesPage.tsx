@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AlertTriangle, CheckCircle2, ClipboardCheck, LockKeyhole } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ClipboardCheck } from "lucide-react";
 import type { AcceptanceAiSessionSummary, AcceptanceAttributionCategory, AcceptanceBatch, AcceptanceBatchCreateRequest, AcceptanceManualStatus, AcceptanceTrack, AcceptanceTrackUpdateRequest, BlackboxRun } from "../../api/types";
 import { EmptyState } from "../../components/EmptyState";
 import { ErrorState } from "../../components/ErrorState";
@@ -39,6 +39,21 @@ const trackLabels: Record<string, string> = {
   NOT_APPLICABLE: "不适用",
   DEFERRED_BY_DESIGN: "按设计延期",
   RISK_ACCEPTED: "风险例外已授权",
+};
+
+const authorizationLabels: Record<string, string> = {
+  AUTHORIZED: "已授权",
+  EXPIRED: "已过期",
+  REVOKED: "已撤销",
+  NOT_VERIFIED: "未核验",
+};
+
+const automatedTrackCopy: Record<string, { title: string; description: string }> = {
+  foundation: { title: "基础连接检查", description: "确认服务地址、健康状态和基础通信可以正常使用。" },
+  release: { title: "安装与更新检查", description: "确认安装包、更新包和下载接口符合当前版本要求。" },
+  executor: { title: "客户端连接检查", description: "确认 Revit 客户端版本正确，并已完成只读命令登记。" },
+  command: { title: "Revit 信息读取检查", description: "确认系统只执行已登记的只读信息查询。" },
+  sse: { title: "异常请求安全检查", description: "确认空请求和格式错误请求会被安全拒绝。" },
 };
 
 const completedManualStatuses = new Set(["PASSED", "NOT_APPLICABLE", "DEFERRED_BY_DESIGN", "RISK_ACCEPTED"]);
@@ -82,8 +97,8 @@ function maskedFingerprint(value: string | null | undefined) {
   return value.length <= 6 ? "已登记" : `${value.slice(0, 4)}…${value.slice(-4)}`;
 }
 
-function TrackScope({ track }: { track: AcceptanceTrack }) {
-  return <><p className="acceptance-field-note">{track.description || "服务端未提供轨道说明。"}</p>{track.requirement_ids.length ? <p className="acceptance-field-note">需求：{track.requirement_ids.join(" / ")}</p> : null}</>;
+function TrackDescription({ track }: { track: AcceptanceTrack }) {
+  return <p className="acceptance-track-description">{track.description || "暂无检查说明。"}</p>;
 }
 
 function message(error: unknown, fallback: string) {
@@ -143,12 +158,11 @@ function AcceptanceProgress({ batch }: { batch: AcceptanceBatch }) {
 
   return <section className="acceptance-progress" aria-labelledby="acceptance-progress-title">
     <div className="acceptance-progress-heading">
-      <div><span className="acceptance-track-kind">人工验收进度</span><h3 id="acceptance-progress-title">已完成 {completedTracks.length} / {manualTracks.length}</h3><p>通过、不适用、按设计延期或已授权风险例外均计为已形成结论；其他状态仍计入剩余。</p></div>
-      <dl className="acceptance-progress-counts"><div><dt>已完成</dt><dd>{completedTracks.length}</dd></div><div><dt>剩余</dt><dd>{remainingTracks.length}</dd></div></dl>
+      <div><span className="acceptance-track-kind">人工验收进度</span><h3 id="acceptance-progress-title">已完成 {completedTracks.length} / {manualTracks.length}</h3></div>
     </div>
     <div className="acceptance-progress-bar" role="progressbar" aria-label="人工验收轨道完成度" aria-valuemin={0} aria-valuemax={manualTracks.length} aria-valuenow={completedTracks.length}><span style={{ width: `${completionPercentage}%` }} /></div>
     {milestones.length ? <div className="acceptance-milestones" aria-label="当前验收里程碑">{milestones.map(({ trackId, label, track }) => <div key={trackId}><span>{label}</span><StatusTag status={track.status} /></div>)}</div> : null}
-    <div className="acceptance-next-track" data-testid="acceptance-next-track"><span>下一条待处理</span>{nextTrack ? <div><strong>{nextTrack.title || nextTrack.track_id}</strong><StatusTag status={nextTrack.status} /></div> : <strong>{remainingTracks.length ? "剩余轨道当前没有可登记的人工结论" : "人工轨道已全部完成"}</strong>}<p>{batch.read_only ? "该批次只读，仅展示服务端已保存的进度。" : nextTrack ? "顺序来自服务端返回的轨道目录；保存复核后将随批次数据更新。" : "当前没有可继续填写的人工轨道。"}</p></div>
+    <div className="acceptance-next-track" data-testid="acceptance-next-track"><span>下一项</span>{nextTrack ? <div><strong>{nextTrack.title || nextTrack.track_id}</strong><StatusTag status={nextTrack.status} /></div> : <strong>{remainingTracks.length ? "剩余项目暂时不能填写结论" : "人工复核已全部完成"}</strong>}<p>{batch.read_only ? "该批次仅供查看。" : nextTrack ? "完成这项复核后，可继续处理下一项。" : "当前没有需要继续填写的项目。"}</p></div>
   </section>;
 }
 
@@ -210,6 +224,7 @@ function isEligibleAutomatedRun(run: BlackboxRun, batch: AcceptanceBatch, scenar
 
 function AutomatedTrackCard({ batch, track, runs, onUpdate }: { batch: AcceptanceBatch; track: AcceptanceTrack; runs: BlackboxRun[]; onUpdate: AcceptanceBatchesPageProps["onUpdateTrack"] }) {
   const candidates = runs.filter((run) => isEligibleAutomatedRun(run, batch, track?.scenario_id));
+  const copy = automatedTrackCopy[track.track_id];
   const [runId, setRunId] = useState("");
   const [attribution, setAttribution] = useState<AcceptanceAttributionCategory | "">(track.attribution_category || "");
   const [defect, setDefect] = useState(track.internal_defect_reference || "");
@@ -223,13 +238,16 @@ function AutomatedTrackCard({ batch, track, runs, onUpdate }: { batch: Acceptanc
     finally { setSubmitting(false); }
   };
   return <article className="acceptance-track-card" data-testid="acceptance-track" data-track-kind="AUTOMATED" data-track-id={track.track_id}>
-    <div className="acceptance-track-heading"><div><span className="acceptance-track-kind">自动轨道</span><h3>{track.title || track.track_id}</h3><small className="monospace">{track.scenario_id || "服务端未返回固定场景"}</small></div><StatusTag status={track.status} /></div>
-    <TrackScope track={track} />
-    <p className="acceptance-track-current">{track.run_id ? `已关联 run_id ${track.run_id}` : "尚未关联运行证据"}</p>
-      {!batch.read_only ? <div className="acceptance-link-controls"><label htmlFor={`eligible-run-input-${track.track_id}`}>可关联运行</label><input id={`eligible-run-input-${track.track_id}`} list={`eligible-runs-${track.track_id}`} maxLength={128} placeholder="选择当前候选或输入完整 run_id" value={runId} disabled={submitting} onChange={(event) => setRunId(event.target.value)} /><datalist id={`eligible-runs-${track.track_id}`}>{candidates.map((run) => <option key={run.run_id} value={run.run_id}>{formatDateTime(run.started_at_utc)} · {getStateLabel(run.state)}</option>)}</datalist><button type="button" className="button-quiet" disabled={!runId || submitting} onClick={() => void submit()}>{submitting ? "关联中…" : "关联运行"}</button><p className="acceptance-field-note">可从当前已加载候选中选择，也可输入更早记录的完整 run_id；服务端仍会复核场景、终态、证据完整性、授权窗口和冻结环境。</p></div> : null}
-    {batch.read_only ? <dl className="acceptance-review-summary"><div><dt>问题归因</dt><dd>{attributionOptions.find((option) => option.value === track.attribution_category)?.label || "—"}</dd></div><div><dt>内部缺陷</dt><dd>{track.internal_defect_reference || "—"}</dd></div></dl> : <div className="acceptance-attribution-controls"><label>问题归因（可选）<select value={attribution} disabled={submitting} onChange={(event) => { setAttribution(event.target.value as AcceptanceAttributionCategory | ""); if (!event.target.value) setDefect(""); }}><option value="">未归因</option>{attributionOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label><label>内部缺陷引用（可选）<input disabled={!attribution || submitting} pattern="internal-defect:[A-Za-z0-9][A-Za-z0-9._-]{0,63}" placeholder="internal-defect:CFD-123" value={defect} onChange={(event) => setDefect(event.target.value)} /></label></div>}
-    {!batch.read_only && !candidates.length ? <p className="acceptance-field-note">当前历史中没有可关联的已校验运行。</p> : null}
-    {error ? <p className="acceptance-form-error" role="alert">{error}</p> : null}
+    <div className="acceptance-track-heading"><h3>{copy?.title || track.title || "未命名检查"}</h3><StatusTag status={track.status} /></div>
+    <p className="acceptance-track-description">{copy?.description || track.description || "暂无检查说明。"}</p>
+    <details className="acceptance-disclosure">
+      <summary>技术信息与关联设置</summary>
+      <dl className="acceptance-review-summary acceptance-technical-summary"><div><dt>技术名称</dt><dd>{track.title || "—"}</dd></div><div><dt>检查类型编号</dt><dd className="monospace">{track.scenario_id || "未返回"}</dd></div><div><dt>记录编号</dt><dd className="monospace">{track.run_id || "尚未关联"}</dd></div><div><dt>验收要求</dt><dd>{track.requirement_ids.join(" / ") || "—"}</dd></div></dl>
+      {!batch.read_only ? <div className="acceptance-link-controls"><label htmlFor={`eligible-run-input-${track.track_id}`}>关联检查记录</label><input id={`eligible-run-input-${track.track_id}`} list={`eligible-runs-${track.track_id}`} maxLength={128} placeholder="选择候选记录或输入完整编号" value={runId} disabled={submitting} onChange={(event) => setRunId(event.target.value)} /><datalist id={`eligible-runs-${track.track_id}`}>{candidates.map((run) => <option key={run.run_id} value={run.run_id}>{formatDateTime(run.started_at_utc)} · {getStateLabel(run.state)}</option>)}</datalist><button type="button" className="button-quiet" disabled={!runId || submitting} onClick={() => void submit()}>{submitting ? "关联中…" : "保存关联"}</button><p className="acceptance-field-note">服务端会复核记录类型、最终状态、证据完整性、授权时间和测试环境。</p></div> : null}
+      {batch.read_only ? <dl className="acceptance-review-summary"><div><dt>问题归因</dt><dd>{attributionOptions.find((option) => option.value === track.attribution_category)?.label || "—"}</dd></div><div><dt>内部缺陷</dt><dd>{track.internal_defect_reference || "—"}</dd></div></dl> : <div className="acceptance-attribution-controls"><label>问题归因（可选）<select value={attribution} disabled={submitting} onChange={(event) => { setAttribution(event.target.value as AcceptanceAttributionCategory | ""); if (!event.target.value) setDefect(""); }}><option value="">未归因</option>{attributionOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label><label>内部缺陷引用（可选）<input disabled={!attribution || submitting} pattern="internal-defect:[A-Za-z0-9][A-Za-z0-9._-]{0,63}" placeholder="internal-defect:CFD-123" value={defect} onChange={(event) => setDefect(event.target.value)} /></label></div>}
+      {!batch.read_only && !candidates.length ? <p className="acceptance-field-note">当前没有可选择的已校验记录，也可以输入较早记录的完整编号。</p> : null}
+      {error ? <p className="acceptance-form-error" role="alert">{error}</p> : null}
+    </details>
   </article>;
 }
 
@@ -246,6 +264,7 @@ function ManualTrackCard({ batch, track, onUpdate }: { batch: AcceptanceBatch; t
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const allowedStatuses = track.allowed_statuses;
+  const hasConclusion = completedManualStatuses.has(track.status);
   const begin = () => { const currentStatus = track.status as AcceptanceManualStatus; setStatus(allowedStatuses.includes(currentStatus) ? currentStatus : allowedStatuses[0]); setReviewer(track.reviewer_alias || ""); setEvidence(track.evidence_reference || ""); setObserved(track.observed_at_utc?.slice(0, 19) || ""); setAttribution(track.attribution_category || ""); setDefect(track.internal_defect_reference || ""); setRiskAuthorization(""); setAiSummary(aiSummaryDraft(track.ai_session_summary)); setError(null); setEditing(true); };
   const submit = async (event: React.FormEvent) => {
     event.preventDefault(); if (batch.read_only) return;
@@ -255,9 +274,9 @@ function ManualTrackCard({ batch, track, onUpdate }: { batch: AcceptanceBatch; t
     finally { setSubmitting(false); }
   };
   return <article className="acceptance-track-card" data-testid="acceptance-track" data-track-kind="MANUAL" data-track-id={track.track_id}>
-    <div className="acceptance-track-heading"><div><span className="acceptance-track-kind">人工轨道</span><h3>{track.title || track.track_id}</h3></div><StatusTag status={track.status} /></div>
-    <TrackScope track={track} />
-    {!editing ? <><dl className="acceptance-review-summary"><div><dt>复核人</dt><dd>{track.reviewer_alias || "—"}</dd></div><div><dt>受控证据</dt><dd>{track.evidence_reference || "—"}</dd></div><div><dt>观察时间（UTC）</dt><dd>{formatUtc(track.observed_at_utc)}</dd></div><div><dt>问题归因</dt><dd>{attributionOptions.find((option) => option.value === track.attribution_category)?.label || "—"}</dd></div><div><dt>内部缺陷</dt><dd>{track.internal_defect_reference || "—"}</dd></div>{track.risk_authorization_reference_fingerprint ? <div><dt>风险授权</dt><dd>{maskedFingerprint(track.risk_authorization_reference_fingerprint)}</dd></div> : null}</dl>{track.track_id === "ai_session" && track.ai_session_summary ? <AiSessionSummary summary={track.ai_session_summary} /> : track.track_id === "ai_session" && track.status === "PASSED" ? <p className="acceptance-field-note">该历史 AI 结论未保存脱敏请求指标；重新复核时需补齐。</p> : null}{!batch.read_only && allowedStatuses.length ? <button type="button" className="button-quiet" onClick={begin}>填写人工复核</button> : null}{!batch.read_only && !allowedStatuses.length ? <p className="acceptance-field-note">服务未提供本轨道的允许结论，当前保持只读。</p> : null}</> : <form className="acceptance-manual-form" aria-busy={submitting} onSubmit={submit}>
+    <div className="acceptance-track-heading"><h3>{track.title || track.track_id}</h3><StatusTag status={track.status} /></div>
+    <TrackDescription track={track} />
+    {!editing ? <>{!hasConclusion && !batch.read_only && allowedStatuses.length ? <button type="button" className="button-quiet acceptance-review-action" onClick={begin}>填写复核结论</button> : null}<details className="acceptance-disclosure"><summary>查看复核记录</summary><dl className="acceptance-review-summary"><div><dt>复核人</dt><dd>{track.reviewer_alias || "—"}</dd></div><div><dt>受控证据</dt><dd>{track.evidence_reference || "—"}</dd></div><div><dt>观察时间（UTC）</dt><dd>{formatUtc(track.observed_at_utc)}</dd></div><div><dt>验收要求</dt><dd>{track.requirement_ids.join(" / ") || "—"}</dd></div><div><dt>问题归因</dt><dd>{attributionOptions.find((option) => option.value === track.attribution_category)?.label || "—"}</dd></div><div><dt>内部缺陷</dt><dd>{track.internal_defect_reference || "—"}</dd></div>{track.risk_authorization_reference_fingerprint ? <div><dt>风险授权</dt><dd>{maskedFingerprint(track.risk_authorization_reference_fingerprint)}</dd></div> : null}</dl>{track.track_id === "ai_session" && track.ai_session_summary ? <AiSessionSummary summary={track.ai_session_summary} /> : track.track_id === "ai_session" && track.status === "PASSED" ? <p className="acceptance-field-note">该历史 AI 结论未保存脱敏请求指标；重新复核时需补齐。</p> : null}{!batch.read_only && hasConclusion && allowedStatuses.length ? <button type="button" className="button-quiet" onClick={begin}>更新复核记录</button> : null}{!batch.read_only && !allowedStatuses.length ? <p className="acceptance-field-note">当前项目仅供查看，不能填写结论。</p> : null}</details></> : <form className="acceptance-manual-form" aria-busy={submitting} onSubmit={submit}>
       <label>人工结论<select disabled={submitting} value={status} onChange={(event) => { setStatus(event.target.value as AcceptanceManualStatus); if (event.target.value !== "RISK_ACCEPTED") setRiskAuthorization(""); }}>{allowedStatuses.map((value) => <option key={value} value={value}>{trackLabels[value] || value}</option>)}</select></label>
       <label>复核人别名<input required disabled={submitting} pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}" value={reviewer} onChange={(event) => setReviewer(event.target.value)} /></label>
       <label>受控证据引用<input required disabled={submitting} pattern="controlled-evidence:[A-Za-z0-9][A-Za-z0-9._-]{0,95}" placeholder="controlled-evidence:oracle-001" value={evidence} onChange={(event) => setEvidence(event.target.value)} /></label>
@@ -286,20 +305,22 @@ export function AcceptanceBatchesPage({ batches = [], runs, loading = false, ref
   const [creating, setCreating] = useState(false);
   const [selectedId, setSelectedId] = useState("");
   const selected = batches.find((batch) => batch.batch_id === selectedId) || batches[0];
+  const automatedTracks = selected?.tracks.filter((track) => track.kind === "AUTOMATED") || [];
+  const manualTracks = selected?.tracks.filter((track) => track.kind === "MANUAL") || [];
   return <section id="acceptance" className="acceptance-page">
-    <div className="section-heading section-heading-spaced acceptance-page-heading"><div><span className="eyebrow">ACCEPTANCE BATCH</span><h2>验收批次</h2><p>把自动化证据和独立人工轨道汇总到同一个受控批次中。</p></div><button type="button" className="acceptance-primary" onClick={() => setCreating(true)}>新建验收批次</button></div>
+    <div className="section-heading section-heading-spaced acceptance-page-heading"><div><span className="eyebrow">ACCEPTANCE</span><h2>验收进度</h2><p>查看当前批次完成到了哪里，以及下一项需要处理什么。</p></div><button type="button" className="acceptance-primary" onClick={() => setCreating(true)}>新建验收批次</button></div>
     {creating ? <CreateBatchForm onCreate={onCreate} onCancel={() => setCreating(false)} onCreated={(batch) => { setSelectedId(batch.batch_id); setCreating(false); }} /> : null}
     {loading && !batches.length ? <LoadingState message="正在读取验收批次…" /> : error && !batches.length ? <ErrorState message="验收批次读取失败。" onRetry={onRetry} /> : !batches.length ? <EmptyState message="尚未创建验收批次。新建后才能关联自动化运行与人工复核证据。" /> : <>
       {refreshing ? <div className="query-stale-warning" role="status">验收批次正在刷新，以下仍为上一次已读取结果。</div> : error ? <div className="query-stale-warning" role="status">验收批次刷新失败，以下仍为上一次已读取结果。{onRetry ? <button type="button" className="button-quiet" onClick={onRetry}>重新读取</button> : null}</div> : null}
       <div className="acceptance-selector"><label>当前批次<select value={selected?.batch_id} onChange={(event) => setSelectedId(event.target.value)}>{batches.map((batch) => <option key={batch.batch_id} value={batch.batch_id}>{batch.label} · {batchLabels[batch.status] || batch.status}</option>)}</select></label><StatusTag status={selected.status} batch /></div>
-      {selected.read_only ? <div className="query-stale-warning" role="status">这是 {selected.contract_id} 的历史批次，只读保留用于追溯，不能关联新运行或修改人工结论。</div> : null}
+      {selected.read_only ? <div className="query-stale-warning" role="status">这是历史批次，仅供追溯，不能关联新记录或修改人工结论。</div> : null}
       {selected.has_exceptions ? <div className="query-stale-warning" role="status">本批次包含已登记的风险例外；材料齐备仍不代表完整 PASS，最终结论必须由所有者复核。</div> : null}
       <div className={`acceptance-boundary status-${selected.status.toLowerCase()}`}>{selected.status === "READY_FOR_OWNER_REVIEW" ? <CheckCircle2 size={18} /> : selected.status === "BLOCKED" ? <AlertTriangle size={18} /> : <ClipboardCheck size={18} />}<div><strong>{batchLabels[selected.status] || selected.status}</strong><p>{selected.status === "READY_FOR_OWNER_REVIEW" ? `${selected.tracks.length} 条服务端登记轨道已形成复核材料，但仍不是整体 PASS，也不构成切流授权。` : "批次状态只汇总证据准备度；整体 PASS 与切流授权仍由所有者独立决定。"}</p></div></div>
       <AcceptanceProgress batch={selected} />
-      <div className="acceptance-meta"><div><span>正式契约</span><strong className="monospace">{selected.contract_id}</strong></div><div><span>设备别名</span><strong>{selected.device_alias}</strong></div><div><span>测试模型</span><strong>{selected.test_model_alias}</strong></div><div><span>授权指纹</span><strong className="monospace">{maskedFingerprint(selected.authorization_reference_fingerprint)}</strong></div><div><span>授权窗口（UTC）</span><strong>{formatUtc(selected.authorized_from_utc)} → {formatUtc(selected.authorized_until_utc)}</strong></div></div>
-      {selected.environment_profile ? <div className="acceptance-environment-profile"><div><span>Revit / Executor</span><strong>{selected.environment_profile.revit_version} / {selected.environment_profile.executor_version}</strong></div><div><span>授权状态</span><strong>{selected.environment_profile.authorization_state}</strong></div><div><span>最后在线（UTC）</span><strong>{formatUtc(selected.environment_profile.last_online_at_utc)}</strong></div></div> : <p className="acceptance-field-note">该批次由旧版客户端创建，未登记脱敏环境档案。</p>}
-      <div className="acceptance-track-grid">{selected.tracks.map((track) => track.kind === "AUTOMATED" ? <AutomatedTrackCard key={track.track_id} batch={selected} track={track} runs={runs} onUpdate={onUpdateTrack} /> : <ManualTrackCard key={track.track_id} batch={selected} track={track} onUpdate={onUpdateTrack} />)}</div>
-      <p className="acceptance-final-note"><LockKeyhole size={14} />READY_FOR_OWNER_REVIEW 只表示材料齐备待复核，不是完整业务 PASS，也不是正式服务器切流授权。</p>
+      <div className="acceptance-meta"><div><span>测试设备</span><strong>{selected.device_alias}</strong></div><div><span>测试模型</span><strong>{selected.test_model_alias}</strong></div>{selected.environment_profile ? <><div><span>软件版本</span><strong>Revit {selected.environment_profile.revit_version} · Executor {selected.environment_profile.executor_version}</strong></div><div><span>授权状态</span><strong>{authorizationLabels[selected.environment_profile.authorization_state] || selected.environment_profile.authorization_state}</strong></div></> : null}</div>
+      <details className="acceptance-disclosure acceptance-batch-disclosure"><summary>批次技术信息</summary><dl className="acceptance-review-summary acceptance-technical-summary"><div><dt>正式契约</dt><dd className="monospace">{selected.contract_id}</dd></div><div><dt>授权指纹</dt><dd className="monospace">{maskedFingerprint(selected.authorization_reference_fingerprint)}</dd></div><div><dt>授权窗口（UTC）</dt><dd>{formatUtc(selected.authorized_from_utc)} → {formatUtc(selected.authorized_until_utc)}</dd></div>{selected.environment_profile ? <div><dt>最后在线（UTC）</dt><dd>{formatUtc(selected.environment_profile.last_online_at_utc)}</dd></div> : null}</dl>{!selected.environment_profile ? <p className="acceptance-field-note">该历史批次未登记脱敏环境档案。</p> : null}</details>
+      <section className="acceptance-track-group" aria-labelledby="automated-checks-title"><div className="acceptance-group-heading"><div><h3 id="automated-checks-title">自动检查</h3><p>系统检查结果已汇总；需要排障时再展开技术信息。</p></div><span>{automatedTracks.length} 项</span></div><div className="acceptance-track-grid">{automatedTracks.map((track) => <AutomatedTrackCard key={track.track_id} batch={selected} track={track} runs={runs} onUpdate={onUpdateTrack} />)}</div></section>
+      <section className="acceptance-track-group" aria-labelledby="manual-reviews-title"><div className="acceptance-group-heading"><div><h3 id="manual-reviews-title">人工复核</h3><p>只在需要填写或查看复核材料时打开对应项目。</p></div><span>{manualTracks.length} 项</span></div><div className="acceptance-track-grid">{manualTracks.map((track) => <ManualTrackCard key={track.track_id} batch={selected} track={track} onUpdate={onUpdateTrack} />)}</div></section>
     </>}
   </section>;
 }

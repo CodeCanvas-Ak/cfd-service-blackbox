@@ -186,6 +186,15 @@
   overflow-wrap: anywhere;
 }
 
+.schedule-technical-details { margin-top: 13px; border-top: 1px solid var(--line); }
+.schedule-technical-details > summary { width: max-content; margin-top: 9px; color: #4f7187; font-size: 9px; font-weight: 700; cursor: pointer; }
+.schedule-technical-details > summary:hover { color: #294f68; }
+.schedule-technical-details > summary:active { color: #1f3d51; }
+.schedule-technical-details dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px 14px; margin: 10px 0 0; }
+.schedule-technical-details dl > div { min-width: 0; }
+.schedule-technical-details dt { color: var(--subtle); font-size: 8px; }
+.schedule-technical-details dd { margin: 3px 0 0; color: var(--ink); font-size: 9px; overflow-wrap: anywhere; }
+
 .schedule-boundary-note {
   margin: 10px 0 0;
   color: var(--subtle);

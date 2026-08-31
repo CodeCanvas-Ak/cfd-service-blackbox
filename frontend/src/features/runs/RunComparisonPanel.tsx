@@ -146,7 +146,7 @@ export function RunComparisonPanel({ runs, scenarios, loading = false, refreshin
   const recovered = compared.filter((item) => item.change === "RECOVERED" && !item.assertions.recovered.length).length + assertionRecovered;
   const changed = compared.filter((item) => item.change !== "UNCHANGED").length;
   const delta = latest && baseline ? durationDelta(baseline, latest) : null;
-  const scenarioTitle = (id: string) => scenarios.find((scenario) => scenario.id === id)?.title || id;
+  const scenarioTitle = (id: string) => scenarios.find((scenario) => scenario.id === id)?.title || "历史检查（名称未登记）";
   const trendRuns = scenarioRuns.slice(0, 8).reverse();
   const durations = trendRuns.flatMap((run) => typeof run.duration_ms === "number" ? [run.duration_ms] : []);
   const maxDuration = Math.max(...durations, 1);
@@ -166,8 +166,8 @@ export function RunComparisonPanel({ runs, scenarios, loading = false, refreshin
       {refreshing ? <div className="query-stale-warning" role="status">回归历史正在刷新，以下仍为上一次已校验结果。</div> : error ? <div className="query-stale-warning" role="status">回归历史刷新失败，以下仍为上一次已校验结果。{onRetry ? <button type="button" className="button-quiet" onClick={onRetry}>重新读取</button> : null}</div> : null}
       <div className="comparison-selectors">
         <label>场景<select value={scenarioId} onChange={(event) => { setSelectedScenarioId(event.target.value); setSelectedBaselineRunId(""); }}>{currentComparableIds.length ? <optgroup label="当前登记场景">{currentComparableIds.map((id) => <option key={id} value={id}>{scenarioTitle(id)}</option>)}</optgroup> : null}{historicalComparableIds.length ? <optgroup label="历史契约（只读基线）">{historicalComparableIds.map((id) => <option key={id} value={id}>{scenarioTitle(id)}</option>)}</optgroup> : null}</select></label>
-        <label>对比基线<select value={baseline.run_id} onChange={(event) => setSelectedBaselineRunId(event.target.value)}>{baselines.map((run, index) => <option key={run.run_id} value={run.run_id}>{index === 0 ? "上一次" : formatDateTime(run.started_at_utc)} · {getStateLabel(run.state)} · {run.run_id}</option>)}</select></label>
-        <div className="comparison-latest"><span>当前结果</span><strong>{formatDateTime(latest.started_at_utc)}</strong><small className="monospace">{latest.run_id}</small></div>
+        <label>对比基线<select value={baseline.run_id} onChange={(event) => setSelectedBaselineRunId(event.target.value)}>{baselines.map((run, index) => <option key={run.run_id} value={run.run_id}>{index === 0 ? "上一次" : formatDateTime(run.started_at_utc)} · {getStateLabel(run.state)}</option>)}</select></label>
+        <div className="comparison-latest"><span>当前结果</span><strong>{formatDateTime(latest.started_at_utc)}</strong></div>
       </div>
       <div className="comparison-summary">
         <article><span>结论变化</span><div><StateBadge state={baseline.state} /><GitCompareArrows size={14} /><StateBadge state={latest.state} /></div><small>{normalizeState(baseline.state) === normalizeState(latest.state) ? "结论未变化" : "结论发生变化"}</small></article>
@@ -187,7 +187,7 @@ export function RunComparisonPanel({ runs, scenarios, loading = false, refreshin
         </div>;
       })}</div></div>
       <div className="comparison-step-table"><div className="comparison-table-heading"><div><h3>检查项差异</h3><span>{scenarioTitle(scenarioId)}</span></div><div className="comparison-legend"><span><ArrowUpRight size={13} />新增异常 {regressed}</span><span><ArrowDownRight size={13} />恢复 {recovered}</span><span><Minus size={13} />未变化 {compared.length - changed}</span></div></div><div className="table-wrap"><table><caption className="sr-only">两次运行的检查项状态差异</caption><thead><tr><th>检查项</th><th>基线</th><th>本轮</th><th>变化</th><th>本轮说明与断言差异</th></tr></thead><tbody>{compared.map((item) => <tr key={item.id} className={`comparison-row-${item.change.toLowerCase()}`}><td className="monospace">{item.id}</td><td>{item.baseline ? <StateBadge state={item.baseline.state} /> : "—"}</td><td>{item.latest ? <StateBadge state={item.latest.state} /> : "—"}</td><td><span className={`comparison-change comparison-change-${item.change.toLowerCase()}`}>{changeLabels[item.change]}</span></td><td><span>{item.latest?.message || item.latest?.observed_code || "—"}</span><AssertionDiff changes={item.assertions} /></td></tr>)}</tbody></table></div></div>
-      <p className="comparison-boundary"><ShieldCheck size={14} />只比较同一 `scenario_id` 的服务端已发布终态历史；未提交或完整性校验失败的证据由 API 隔离，不会被当作基线。</p>
+      <p className="comparison-boundary"><ShieldCheck size={14} />只比较同一检查场景的服务端已发布终态历史；未提交或完整性校验失败的证据不会被当作基线。</p>
     </>;
   }
 

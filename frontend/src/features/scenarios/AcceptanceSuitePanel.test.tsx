@@ -43,7 +43,8 @@ describe("AcceptanceSuitePanel", () => {
     expect(screen.getByText("Executor / Registry")).toBeInTheDocument();
     const commandTrack = screen.getByText("固定只读 Command").closest(".suite-track-item");
     expect(commandTrack).not.toBeNull();
-    expect(within(commandTrack as HTMLElement).getByText("P0-10 / P0-11 / P0-12 · 2 项")).toBeInTheDocument();
+    expect(within(commandTrack as HTMLElement).getByText("2 项检查")).toBeInTheDocument();
+    expect(screen.getByText("P0-01 / P0-12")).not.toBeVisible();
     expect(within(commandTrack as HTMLElement).getByText("0/2")).toBeInTheDocument();
     screen.getByRole("button", { name: "顺序运行 8 项主线检查" }).click();
     expect(onRun).toHaveBeenCalledWith(suite.id);
