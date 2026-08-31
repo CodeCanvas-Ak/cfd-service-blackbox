@@ -37,9 +37,10 @@
 
 ## 2. 当前实现与本地工程状态
 
-- 当前分支为 `codex/complete-revit-manual-acceptance`；远程 PR/push 暂缓，本轮继续以本地功能和验收闭环为先。
+- 当前唯一 worktree 分支为 `codex/complete-revit-manual-acceptance`；原 `codex/user-facing-acceptance-ui` 的两个提交已纯快进整合，独立 worktree 与冗余本地分支均已删除。远程 PR/push 暂缓，本轮继续以本地功能和验收闭环为先。
 - `scripts/Set-LocalTestDeviceIdentity.ps1` 只接受固定 per-user 身份路径和仓库根本地配置路径，校验身份格式后原子替换 `test_device_id`，stdout 只返回状态常量。
 - ProofBoard 验收批次页直接从后端 `tracks` 计算人工轨道完成/剩余数量，显示 AI 会话、Command Oracle、退出重启里程碑及下一条待处理轨道；AI 详情展示 HTTP/SSE、text 数、首事件与 terminal 耗时、terminal、tool/retry 数和会话持久化，不保存 Key、Prompt 或回复正文。没有新增第二套前端状态源。
+- 用户界面默认使用业务名称和用户文案；场景编号、run ID、批次契约等技术字段保留在按需展开区域。AI 脱敏指标仍由同一验收轨道数据提供，界面简化没有移除证据字段或放宽写入边界。
 - 用户决定暂不处理远程 push/PR/merge，以本地功能实现和验收闭环优先；不得据此直推受保护 `main`。
 - `docs/reference/revit-executor-test-plan.md` 已整理为单一 Revit 2019 范围，修正阶段编号，并明确 `/api/user/settings`、`/api/chat/stop` 与会话 DELETE 仅为接口目录项，不扩展为本轮固定自动轨道。
 
@@ -48,8 +49,8 @@
 - 人工证据脚本自测：11 条固定人工轨道、AI 固定脱敏摘要及 fail-closed 输入通过；
 - 干净安装 fixture：4 个合成 payload，5 个 fail-closed 变异通过，`field_acceptance=NOT_EXECUTED`；
 - 更新/回滚 fixture：5 个提交失败点、10 个安全变异及 2.0.6→2.0.7 离线门禁通过，`field_acceptance=NOT_EXECUTED`；
-- 前端：typecheck、lint、97/97 Vitest、production build、10/10 Playwright 通过；
-- .NET：restore、Release build 0 warning / 0 error、214/214 tests 通过；
+- 前端：typecheck、lint、100/100 Vitest、production build、10/10 Playwright 通过；
+- .NET：restore、Release build 与 214/214 tests 通过；NuGet 漏洞数据源本轮不可达，产生 1 个 `NU1900` 警告，未将其误报为依赖安全已验证；
 - 仓库卫生与 `git diff --check` 通过。
 
 ## 4. 仍未完成的轨道
