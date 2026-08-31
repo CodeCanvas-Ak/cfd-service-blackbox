@@ -195,13 +195,6 @@
 .schedule-technical-details dt { color: var(--subtle); font-size: 8px; }
 .schedule-technical-details dd { margin: 3px 0 0; color: var(--ink); font-size: 9px; overflow-wrap: anywhere; }
 
-.schedule-boundary-note {
-  margin: 10px 0 0;
-  color: var(--subtle);
-  font-size: 10px;
-  line-height: 1.5;
-}
-
 .schedule-editor {
   margin-top: 16px;
   padding: 15px;

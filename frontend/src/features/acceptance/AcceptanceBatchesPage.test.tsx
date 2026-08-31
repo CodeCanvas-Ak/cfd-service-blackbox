@@ -326,10 +326,11 @@ describe("AcceptanceBatchesPage", () => {
     expect(screen.getByText("Revit 2019 · Executor 2.0.6")).toBeInTheDocument();
   });
 
-  it("states that owner review readiness is not an overall pass or cutover authorization", () => {
+  it("shows a concise next step when owner review materials are ready", () => {
     render(<AcceptanceBatchesPage batches={[{ ...batch, status: "READY_FOR_OWNER_REVIEW" }]} runs={[]} onCreate={vi.fn()} onUpdateTrack={vi.fn()} />);
     expect(screen.getAllByText("待所有者复核").length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText(/仍不是整体 PASS，也不构成切流授权/)).toBeInTheDocument();
+    expect(screen.getByText(/16 项验收材料已准备好，可以提交复核/)).toBeInTheDocument();
+    expect(screen.queryByText(/整体 PASS|切流授权/)).not.toBeInTheDocument();
   });
 
   it("keeps legacy batches read-only and masks authorization fingerprints", () => {

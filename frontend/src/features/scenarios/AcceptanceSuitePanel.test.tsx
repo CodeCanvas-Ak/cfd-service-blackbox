@@ -38,15 +38,17 @@ describe("AcceptanceSuitePanel", () => {
     const onRun = vi.fn();
     render(<AcceptanceSuitePanel scenario={suite} scenarios={scenarios} onRun={onRun} />);
 
-    expect(screen.getByText("Foundation")).toBeInTheDocument();
-    expect(screen.getByText("发布契约")).toBeInTheDocument();
-    expect(screen.getByText("Executor / Registry")).toBeInTheDocument();
-    const commandTrack = screen.getByText("固定只读 Command").closest(".suite-track-item");
+    expect(screen.getByRole("heading", { name: "完整自动检查" })).toBeInTheDocument();
+    expect(screen.getByText("基础连接检查")).toBeInTheDocument();
+    expect(screen.getByText("安装与更新检查")).toBeInTheDocument();
+    expect(screen.getByText("Revit 客户端连接检查")).toBeInTheDocument();
+    const commandTrack = screen.getByText("Revit 信息读取检查").closest(".suite-track-item");
     expect(commandTrack).not.toBeNull();
     expect(within(commandTrack as HTMLElement).getByText("2 项检查")).toBeInTheDocument();
     expect(screen.getByText("P0-01 / P0-12")).not.toBeVisible();
     expect(within(commandTrack as HTMLElement).getByText("0/2")).toBeInTheDocument();
-    screen.getByRole("button", { name: "顺序运行 8 项主线检查" }).click();
+    expect(screen.queryByText(/完整切流/)).not.toBeInTheDocument();
+    screen.getByRole("button", { name: "运行全部 8 项检查" }).click();
     expect(onRun).toHaveBeenCalledWith(suite.id);
   });
 
@@ -68,7 +70,7 @@ describe("AcceptanceSuitePanel", () => {
 
     expect(screen.getByText("1/2")).toBeInTheDocument();
     expect(screen.getAllByText("0/2")).toHaveLength(3);
-    screen.getByRole("button", { name: "查看本批次结果" }).click();
+    screen.getByRole("button", { name: "查看本次结果" }).click();
     expect(onViewRun).toHaveBeenCalledWith(latest.run_id);
   });
 
@@ -91,8 +93,8 @@ describe("AcceptanceSuitePanel", () => {
     render(<AcceptanceSuitePanel scenario={suite} scenarios={scenarios} latest={latest} activeRun={activeRun} activeRunId={activeRun.run_id} onRun={vi.fn()} onViewRun={vi.fn()} />);
 
     expect(screen.getByText("检查中", { selector: ".suite-track-state" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "查看当前批次" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "查看上次批次结果" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "查看当前检查" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "查看上次结果" })).toBeEnabled();
   });
 
   it("opens the terminal current run instead of the previous run during the status handoff", () => {
@@ -114,8 +116,8 @@ describe("AcceptanceSuitePanel", () => {
 
     render(<AcceptanceSuitePanel scenario={suite} scenarios={scenarios} latest={latest} activeRun={current} activeRunId={current.run_id} onRun={vi.fn()} onViewRun={onViewRun} />);
 
-    screen.getByRole("button", { name: "查看本批次结果" }).click();
+    screen.getByRole("button", { name: "查看本次结果" }).click();
     expect(onViewRun).toHaveBeenCalledWith(current.run_id);
-    expect(screen.getByRole("button", { name: "查看上次批次结果" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "查看上次结果" })).toBeEnabled();
   });
 });

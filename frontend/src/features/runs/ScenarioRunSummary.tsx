@@ -1,10 +1,11 @@
 import type { BlackboxRun, BlackboxScenario } from "../../api/types";
 import { countStepStates, formatDateTime, normalizeState, sortRuns } from "../../constants/states";
 import { StateBadge } from "../../components/StateBadge";
+import { getScenarioPresentation } from "../scenarios/scenarioPresentation";
 
 export function ScenarioRunSummary({ runs, scenarios = [] }: { runs: BlackboxRun[]; scenarios?: BlackboxScenario[] }) {
   const grouped = new Map<string, BlackboxRun[]>();
-  const scenarioTitles = new Map(scenarios.map((scenario) => [scenario.id, scenario.title || scenario.short || "未命名检查"]));
+  const scenarioTitles = new Map(scenarios.map((scenario) => [scenario.id, getScenarioPresentation(scenario).title]));
   for (const run of sortRuns(runs)) grouped.set(run.scenario_id, [...(grouped.get(run.scenario_id) ?? []), run]);
   if (!grouped.size) return null;
 

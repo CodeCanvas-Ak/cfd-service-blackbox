@@ -40,7 +40,10 @@
 - 当前唯一 worktree 分支为 `codex/complete-revit-manual-acceptance`；原 `codex/user-facing-acceptance-ui` 的两个提交已纯快进整合，独立 worktree 与冗余本地分支均已删除。远程 PR/push 暂缓，本轮继续以本地功能和验收闭环为先。
 - `scripts/Set-LocalTestDeviceIdentity.ps1` 只接受固定 per-user 身份路径和仓库根本地配置路径，校验身份格式后原子替换 `test_device_id`，stdout 只返回状态常量。
 - ProofBoard 验收批次页直接从后端 `tracks` 计算人工轨道完成/剩余数量，显示 AI 会话、Command Oracle、退出重启里程碑及下一条待处理轨道；AI 详情展示 HTTP/SSE、text 数、首事件与 terminal 耗时、terminal、tool/retry 数和会话持久化，不保存 Key、Prompt 或回复正文。没有新增第二套前端状态源。
-- 用户界面默认使用业务名称和用户文案；场景编号、run ID、批次契约等技术字段保留在按需展开区域。AI 脱敏指标仍由同一验收轨道数据提供，界面简化没有移除证据字段或放宽写入边界。
+- 用户界面默认使用业务名称和用户文案；当前六类自动检查统一显示为“完整自动检查、基础连接检查、安装与更新检查、Revit 客户端连接检查、Revit 信息读取检查、异常请求处理检查”。`S2-P014-OPTIONS` 等检查项编号、场景编号、run ID、观察代码和批次契约只保留在按需展开的技术信息中。
+- 质量总览、场景目录、定时计划、回归对比和验收批次已删除重复的契约/切流边界说明，默认层只保留当前对象、状态、动作和下一步；证据字段、授权门禁、运行契约及后端请求未改变。
+- 原 `cfd-service-blackbox-user-ui` worktree 与分支已在本轮前快进整合并删除；`git worktree list` 只剩当前 checkout，无需再保留或清理独立 worktree。
+- 18:08 已从仓库根受控重启确认属于本项目的 43120 监听；当前 PID `32916`，`/api/status` 为 `READY / online`、无活动运行，`/api/scenarios` 返回 6 个场景。实际生产静态页面已核对默认显示用户名称，`S2-P014-OPTIONS` 只在展开技术信息后出现。
 - 用户决定暂不处理远程 push/PR/merge，以本地功能实现和验收闭环优先；不得据此直推受保护 `main`。
 - `docs/reference/revit-executor-test-plan.md` 已整理为单一 Revit 2019 范围，修正阶段编号，并明确 `/api/user/settings`、`/api/chat/stop` 与会话 DELETE 仅为接口目录项，不扩展为本轮固定自动轨道。
 
@@ -49,7 +52,7 @@
 - 人工证据脚本自测：11 条固定人工轨道、AI 固定脱敏摘要及 fail-closed 输入通过；
 - 干净安装 fixture：4 个合成 payload，5 个 fail-closed 变异通过，`field_acceptance=NOT_EXECUTED`；
 - 更新/回滚 fixture：5 个提交失败点、10 个安全变异及 2.0.6→2.0.7 离线门禁通过，`field_acceptance=NOT_EXECUTED`；
-- 前端：typecheck、lint、100/100 Vitest、production build、10/10 Playwright 通过；
+- 前端：typecheck、lint、109/109 Vitest、production build、10/10 Playwright 通过；
 - .NET：restore、Release build 与 214/214 tests 通过；NuGet 漏洞数据源本轮不可达，产生 1 个 `NU1900` 警告，未将其误报为依赖安全已验证；
 - 仓库卫生与 `git diff --check` 通过。
 

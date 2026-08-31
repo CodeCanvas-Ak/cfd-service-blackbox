@@ -65,7 +65,7 @@ describe("ScheduleStatus", () => {
     expect(screen.getByText(/有效期至 2026\/09\/25 18:00/)).toBeInTheDocument();
     expect(screen.getByText("自动重试 0 次")).toBeInTheDocument();
     expect(screen.getByText("任一非通过后暂停")).toBeInTheDocument();
-    expect(screen.getByText(/局部通过，不等于系统或完整切流通过/)).toBeInTheDocument();
+    expect(screen.queryByText(/局部通过，不等于系统或完整切流通过/)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "编辑计划" })).toBeEnabled();
   });
 
@@ -127,8 +127,8 @@ describe("ScheduleStatus", () => {
     ]} onRetry={vi.fn()} onSave={onSave} />);
 
     fireEvent.click(screen.getByRole("button", { name: "编辑计划" }));
-    expect(screen.getByRole("option", { name: /正式服务器 Foundation 黑盒基线/ })).toBeInTheDocument();
-    expect(screen.queryByRole("option", { name: /正式服务器 Executor\/Registry 前置验收/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "基础连接检查" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "Revit 客户端连接检查" })).not.toBeInTheDocument();
     expect(screen.queryByRole("option", { name: /不在计划允许范围/ })).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("触发时间 · 北京时间"), { target: { value: "14:30" } });
     fireEvent.click(screen.getByLabelText("周一"));

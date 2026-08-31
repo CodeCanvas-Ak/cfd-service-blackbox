@@ -15,9 +15,9 @@ const runs: BlackboxRun[] = [
     final_commit_id: "commit-latest",
     evidence,
     steps: [
-      { case_id: "F3-01", state: "PASSED", message: "入口正常" },
-      { case_id: "F3-02", state: "FAILED", message: "状态码不符合契约" },
-      { case_id: "F3-03", state: "PASSED", message: "本轮新增检查" },
+      { case_id: "F3-P001-SHORT-ENTRY", state: "PASSED", message: "入口正常" },
+      { case_id: "F3-P001-LANDING", state: "FAILED", message: "状态码不符合契约" },
+      { case_id: "F3-P001-FLOATING", state: "PASSED", message: "本轮新增检查" },
     ],
   },
   {
@@ -30,8 +30,8 @@ const runs: BlackboxRun[] = [
     final_commit_id: "commit-previous",
     evidence,
     steps: [
-      { case_id: "F3-01", state: "FAILED" },
-      { case_id: "F3-02", state: "PASSED" },
+      { case_id: "F3-P001-SHORT-ENTRY", state: "FAILED" },
+      { case_id: "F3-P001-LANDING", state: "PASSED" },
     ],
   },
   {
@@ -43,7 +43,7 @@ const runs: BlackboxRun[] = [
     evidence_integrity: "VERIFIED",
     final_commit_id: "commit-older",
     evidence,
-    steps: [{ case_id: "F3-01", state: "FAILED" }],
+    steps: [{ case_id: "F3-P001-SHORT-ENTRY", state: "FAILED" }],
   },
 ];
 
@@ -57,9 +57,10 @@ describe("RunComparisonPanel", () => {
     expect(screen.getByLabelText("场景")).toHaveValue("scenario.foundation");
     expect(screen.getByLabelText("对比基线")).toHaveValue("run-previous");
     const table = screen.getByRole("table", { name: "两次运行的检查项状态差异" });
-    expect(within(table).getByRole("row", { name: /F3-01/ })).toHaveTextContent("已恢复");
-    expect(within(table).getByRole("row", { name: /F3-02/ })).toHaveTextContent("新增异常");
-    expect(within(table).getByRole("row", { name: /F3-03/ })).toHaveTextContent("新增检查项");
+    expect(within(table).getByRole("row", { name: /产品入口一致性/ })).toHaveTextContent("已恢复");
+    expect(within(table).getByRole("row", { name: /正式入口访问/ })).toHaveTextContent("新增异常");
+    expect(within(table).getByRole("row", { name: /客户端页面访问/ })).toHaveTextContent("新增检查项");
+    expect(within(table).queryByText("F3-P001-LANDING")).not.toBeInTheDocument();
     expect(screen.getByText("+400 ms")).toBeInTheDocument();
     expect(screen.getByText("基线 → 本轮")).toBeInTheDocument();
     expect(screen.getAllByText("服务端已校验")).toHaveLength(2);
@@ -70,7 +71,7 @@ describe("RunComparisonPanel", () => {
 
     fireEvent.change(screen.getByLabelText("对比基线"), { target: { value: "run-older" } });
     expect(screen.getByLabelText("对比基线")).toHaveValue("run-older");
-    expect(screen.getByRole("row", { name: /F3-02/ })).toHaveTextContent("新增异常");
+    expect(screen.getByRole("row", { name: /正式入口访问/ })).toHaveTextContent("新增异常");
   });
 
   it("requires two terminal runs from the same scenario", () => {
@@ -97,11 +98,11 @@ describe("RunComparisonPanel", () => {
   it("treats a newly added non-passed step as a new anomaly", () => {
     const latest = {
       ...runs[0],
-      steps: [...(runs[0].steps || []), { case_id: "F3-04", state: "FAILED", message: "新增失败检查" }],
+      steps: [...(runs[0].steps || []), { case_id: "F3-P002-LIVE", state: "FAILED", message: "新增失败检查" }],
     };
     render(<RunComparisonPanel runs={[latest, runs[1]]} scenarios={[]} />);
 
-    expect(screen.getByRole("row", { name: /F3-04/ })).toHaveTextContent("新增异常");
+    expect(screen.getByRole("row", { name: /服务在线状态/ })).toHaveTextContent("新增异常");
     expect(screen.getByText("2 项新增异常 · 1 项恢复")).toBeInTheDocument();
   });
 
@@ -109,15 +110,15 @@ describe("RunComparisonPanel", () => {
     const baseline = {
       ...runs[1],
       state: "FAILED",
-      steps: [{ case_id: "F3-05", state: "FAILED", assertions: [{ name: "status", passed: false }, { name: "header", passed: true }] }],
+      steps: [{ case_id: "F3-P002-READY", state: "FAILED", assertions: [{ name: "status", passed: false }, { name: "header", passed: true }] }],
     };
     const latest = {
       ...runs[0],
-      steps: [{ case_id: "F3-05", state: "FAILED", assertions: [{ name: "status", passed: true }, { name: "header", passed: true }, { name: "schema", passed: false }] }],
+      steps: [{ case_id: "F3-P002-READY", state: "FAILED", assertions: [{ name: "status", passed: true }, { name: "header", passed: true }, { name: "schema", passed: false }] }],
     };
     render(<RunComparisonPanel runs={[latest, baseline]} scenarios={[]} />);
 
-    const row = screen.getByRole("row", { name: /F3-05/ });
+    const row = screen.getByRole("row", { name: /服务就绪状态/ });
     expect(row).toHaveTextContent("断言变化");
     expect(row).toHaveTextContent("新增失败：schema");
     expect(row).toHaveTextContent("恢复：status");

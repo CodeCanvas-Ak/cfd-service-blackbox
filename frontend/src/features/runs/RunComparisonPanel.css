@@ -47,7 +47,5 @@
 .comparison-change-regressed, .comparison-change-missing { color: #93433c; background: #fff0ee; }
 .comparison-change-recovered { color: #2f7653; background: #edf8f1; }
 .comparison-change-changed, .comparison-change-assertions, .comparison-change-added { color: #80601f; background: #fff5dc; }
-.comparison-boundary { display: flex; align-items: flex-start; gap: 7px; margin: 11px 0 0; color: var(--subtle); font-size: 10px; line-height: 1.45; }
-.comparison-boundary svg { flex: none; margin-top: 1px; }
 @media (max-width: 900px) { .comparison-selectors { grid-template-columns: 1fr 1fr; } .comparison-latest { grid-column: 1 / -1; } .comparison-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 620px) { .comparison-heading, .comparison-trend-head, .comparison-table-heading { align-items: flex-start; flex-direction: column; } .comparison-selectors, .comparison-summary { grid-template-columns: 1fr; } .comparison-latest { grid-column: auto; } .comparison-legend { justify-content: flex-start; } .comparison-bars { gap: 4px; } }

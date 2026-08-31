@@ -120,12 +120,13 @@ describe("ProofBoard enhancement regressions", () => {
 
     render(<App />);
 
-    expect(screen.getByText("SSE 安全负例 · 通过")).toBeInTheDocument();
+    expect(screen.getByText("异常请求处理检查 · 通过")).toBeInTheDocument();
+    expect(screen.queryByText("SSE 安全负例 · 通过")).not.toBeInTheDocument();
     expect(screen.queryByText("检查编号 run-searchable-201")).not.toBeInTheDocument();
     expect(screen.queryByText("service.blackbox.sse-negative.v2 · 通过")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("link", { name: "运行历史" }));
-    expect(screen.getByRole("cell", { name: "SSE 安全负例" })).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "异常请求处理检查" })).toBeInTheDocument();
     expect(screen.queryByRole("columnheader", { name: "运行编号" })).not.toBeInTheDocument();
     expect(screen.queryByText("run-searchable-201")).not.toBeInTheDocument();
   });

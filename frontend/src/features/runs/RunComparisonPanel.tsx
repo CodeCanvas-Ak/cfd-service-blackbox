@@ -1,11 +1,13 @@
 import { useMemo, useState } from "react";
-import { ArrowDownRight, ArrowRight, ArrowUpRight, GitCompareArrows, Minus, ShieldCheck } from "lucide-react";
+import { ArrowDownRight, ArrowRight, ArrowUpRight, GitCompareArrows, Minus } from "lucide-react";
 import type { BlackboxAssertion, BlackboxRun, BlackboxRunStep, BlackboxScenario } from "../../api/types";
 import { EmptyState } from "../../components/EmptyState";
 import { ErrorState } from "../../components/ErrorState";
 import { LoadingState } from "../../components/LoadingState";
 import { StateBadge } from "../../components/StateBadge";
 import { formatDateTime, formatDuration, getStateLabel, isTerminalState, normalizeState, sortRuns } from "../../constants/states";
+import { getScenarioPresentation } from "../scenarios/scenarioPresentation";
+import { getStepPresentation, getStepTitle } from "./stepPresentation";
 import "./RunComparisonPanel.css";
 
 interface RunComparisonPanelProps {
@@ -146,7 +148,10 @@ export function RunComparisonPanel({ runs, scenarios, loading = false, refreshin
   const recovered = compared.filter((item) => item.change === "RECOVERED" && !item.assertions.recovered.length).length + assertionRecovered;
   const changed = compared.filter((item) => item.change !== "UNCHANGED").length;
   const delta = latest && baseline ? durationDelta(baseline, latest) : null;
-  const scenarioTitle = (id: string) => scenarios.find((scenario) => scenario.id === id)?.title || "历史检查（名称未登记）";
+  const scenarioTitle = (id: string) => {
+    const scenario = scenarios.find((item) => item.id === id);
+    return scenario ? getScenarioPresentation(scenario).title : "历史检查（名称未登记）";
+  };
   const trendRuns = scenarioRuns.slice(0, 8).reverse();
   const durations = trendRuns.flatMap((run) => typeof run.duration_ms === "number" ? [run.duration_ms] : []);
   const maxDuration = Math.max(...durations, 1);
@@ -186,13 +191,17 @@ export function RunComparisonPanel({ runs, scenarios, loading = false, refreshin
           <small className="comparison-trend-date">{date}</small><small className="comparison-trend-duration">{duration === null ? "—" : formatDuration(duration)}</small><small className="comparison-trend-state">{getStateLabel(run.state)}</small>
         </div>;
       })}</div></div>
-      <div className="comparison-step-table"><div className="comparison-table-heading"><div><h3>检查项差异</h3><span>{scenarioTitle(scenarioId)}</span></div><div className="comparison-legend"><span><ArrowUpRight size={13} />新增异常 {regressed}</span><span><ArrowDownRight size={13} />恢复 {recovered}</span><span><Minus size={13} />未变化 {compared.length - changed}</span></div></div><div className="table-wrap"><table><caption className="sr-only">两次运行的检查项状态差异</caption><thead><tr><th>检查项</th><th>基线</th><th>本轮</th><th>变化</th><th>本轮说明与断言差异</th></tr></thead><tbody>{compared.map((item) => <tr key={item.id} className={`comparison-row-${item.change.toLowerCase()}`}><td className="monospace">{item.id}</td><td>{item.baseline ? <StateBadge state={item.baseline.state} /> : "—"}</td><td>{item.latest ? <StateBadge state={item.latest.state} /> : "—"}</td><td><span className={`comparison-change comparison-change-${item.change.toLowerCase()}`}>{changeLabels[item.change]}</span></td><td><span>{item.latest?.message || item.latest?.observed_code || "—"}</span><AssertionDiff changes={item.assertions} /></td></tr>)}</tbody></table></div></div>
-      <p className="comparison-boundary"><ShieldCheck size={14} />只比较同一检查场景的服务端已发布终态历史；未提交或完整性校验失败的证据不会被当作基线。</p>
+      <div className="comparison-step-table"><div className="comparison-table-heading"><div><h3>检查项差异</h3><span>{scenarioTitle(scenarioId)}</span></div><div className="comparison-legend"><span><ArrowUpRight size={13} />新增异常 {regressed}</span><span><ArrowDownRight size={13} />恢复 {recovered}</span><span><Minus size={13} />未变化 {compared.length - changed}</span></div></div><div className="table-wrap"><table><caption className="sr-only">两次运行的检查项状态差异</caption><thead><tr><th>检查项</th><th>基线</th><th>本轮</th><th>变化</th><th>本轮说明与断言差异</th></tr></thead><tbody>{compared.map((item) => {
+        const visibleStep = item.latest || item.baseline;
+        const title = visibleStep ? getStepPresentation(visibleStep).title : getStepTitle(item.id);
+        const summary = item.latest ? getStepPresentation(item.latest).summary : "本轮未返回此检查项。";
+        return <tr key={item.id} className={`comparison-row-${item.change.toLowerCase()}`}><td>{title}</td><td>{item.baseline ? <StateBadge state={item.baseline.state} /> : "—"}</td><td>{item.latest ? <StateBadge state={item.latest.state} /> : "—"}</td><td><span className={`comparison-change comparison-change-${item.change.toLowerCase()}`}>{changeLabels[item.change]}</span></td><td><span>{summary}</span><AssertionDiff changes={item.assertions} /></td></tr>;
+      })}</tbody></table></div></div>
     </>;
   }
 
   return <section id="comparison" className="run-comparison-section">
-    <div className="section-heading section-heading-spaced comparison-heading"><div><span className="eyebrow">REGRESSION ANALYSIS</span><h2>回归趋势与基线对比</h2><p>用同一场景的已提交终态结果做横向比较；历史趋势帮助定位退化，但不替代当前现场结论。</p></div><span className="timestamp">{comparableIds.length} 个场景可比较</span></div>
+    <div className="section-heading section-heading-spaced comparison-heading"><div><span className="eyebrow">REGRESSION ANALYSIS</span><h2>回归趋势与基线对比</h2></div><span className="timestamp">{comparableIds.length} 个场景可比较</span></div>
     {content}
   </section>;
 }
