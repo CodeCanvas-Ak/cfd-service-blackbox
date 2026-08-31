@@ -74,6 +74,8 @@ Copy-Item .\blackbox.config.example.json .\blackbox.config.local.json
 
 `blackbox.config.local.json` 和 `runtime/` 已被 Git 忽略，不得提交、回显或清理。配置变化后必须重启已确认属于本项目的进程，再读取 `/api/status` 和 `/api/scenarios`。
 
+完成 Revit 2019 per-user 干净安装并生成新身份后，可运行 `scripts/Set-LocalTestDeviceIdentity.ps1`，将固定身份文件安全同步到本地黑盒配置。脚本只接受批准的固定路径并原子替换已忽略配置，stdout 不输出设备身份；同步后仍必须按监听归属规则重启本项目服务。
+
 示例字段：
 
 - `target_service_base_url`：只允许当前批准入口；

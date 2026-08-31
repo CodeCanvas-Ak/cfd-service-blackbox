@@ -1,85 +1,70 @@
 # 下一会话交接
 
-更新时间：2026-08-28（Asia/Shanghai）。
+更新时间：2026-08-31（Asia/Shanghai）。
 
 ## 0. 当前结论
 
-- 当前正式基线固定为 Autodesk Revit 2019、Executor 2.0.6、正式 FQDN/短主机默认 HTTP 80。所有者明确决定只按实际 Revit 2019 验收；下载页中的 2020–2024 宣传范围不作为本轮自动化阻断，也不能据此宣称这些版本已验收。
-- 已在当前安装包生成的专用 Revit 身份下创建 schema v2 批次 `ab_72f9a42d456142adbc07597a64ddd8e4`。五条自动轨道均已关联同一环境、终态 `PASSED`、`evidence_integrity=VERIFIED` 的唯一 run：
-  - Foundation：`3cbaac7a-1403-43e3-a58a-a9825992278f`，9/9；
-  - Release：`8c36637e-51d1-4943-85c5-35684b596860`，34/34；
-  - Executor：`ce8794d7-e6b2-4a4c-aebf-7e7275439923`，2/2；
-  - Command：`d92c18f3-79be-4135-b096-70b898869e86`，3/3；
-  - SSE negative：`88c46ac1-ecae-422c-9532-5da2ef2d24cb`，3/3。
-- 批次状态仍为 `INCOMPLETE`，不是完整业务 PASS，也不是切流授权。12 条人工/外部轨道尚未以受控证据闭环；尤其自动 Command PASS 只证明固定只读协议和输出 schema，不替代活动文档/视图值与模型未修改的独立 Revit Oracle。
-- Setup/Update 已按批准的大小和 SHA-256 在内存中流式核验；canonical Setup 与兼容 Setup 字节一致，Setup 为 PE/MZ、Update 为 ZIP。制品未长期保存，完整摘要未写入仓库或交接。
+- 正式基线仍固定为 Autodesk Revit 2019、Executor 2.0.6、正式 FQDN/短主机默认 HTTP 80；不验证或宣称 Revit 2020–2024。
+- 旧批次 `ab_72f9a42d456142adbc07597a64ddd8e4` 与全部历史 run 原样保留，没有删除、覆盖或改绑。
+- 今日 14:24 已完成新的 per-user 2.0.6 安装，manifest 指向 per-user `Main.dll`，machine-wide Revit 2019 Copilot manifest 不存在；14:25 生成新设备身份并完成 enrollment/online。
+- 最终 schema v2 批次为 `ab_cd669a38c80449c587e6d26c363b5fb3`。新身份已安全同步到忽略的本地黑盒配置，43120 项目监听已重启。
+- 最终批次五条自动轨道均为同一冻结环境下的 `PASSED` 且 `evidence_integrity=VERIFIED`：
+  - Foundation：`4dbb3c4d-ebde-4cea-a09d-8b4bb9800e98`，9/9；
+  - Release：`8ee5a58b-f78a-416e-a560-3a72e071d504`，34/34；
+  - Executor：`b724453d-1c92-4de0-a477-f665afb93c2d`，2/2；
+  - Command：`d58005f9-4b9e-4e89-b144-e4becd6925ea`，3/3；
+  - SSE negative：`87b7d966-3a09-4db0-988f-a5d14e48ef32`，3/3。
+- 已完成并关联受控人工证据：
+  - `release_deployment=PASSED`；
+  - `clean_install_enrollment=PASSED`；
+  - `legacy_bootstrap=NOT_APPLICABLE`；
+  - `update_e2e=DEFERRED_BY_DESIGN`，没有接受风险或伪造 PASS；
+  - `command_safety_failure=PASSED`；
+  - `ai_session=PASSED`。
+- 批次仍为 `INCOMPLETE`。Command Oracle、代理恢复、WebSocket 恢复、多设备、退出重启和最终 P0/P1 closure 尚未闭环，因此不是完整业务 PASS，也不是切流授权。
 
-## 1. 现场历史与不可改写边界
+## 1. 本轮实际现场事实
 
-- 旧批次 `ab_080c427ba37342748cd98fe5be27bcd9` 冻结的是更换 Revit 注册身份前的设备指纹。新身份的 Executor run `2795bb7e-64c1-4e24-a3dc-050d9778e14f` 虽为 `PASSED/VERIFIED`，但关联被 `ACCEPTANCE_RUN_ENVIRONMENT_MISMATCH` 正确拒绝；Command run `b20f3ac9-5997-4975-a09b-2456eb243b91` 同样保留为通过但未关联的历史证据。未绕过环境门禁，因此创建了当前新批次并从 Foundation 重新开始。
-- SSE 诊断 run `4a51874e-1951-45b7-b5cd-813387302a0e` 为 `FAILED/VERIFIED`：服务返回 pre-stream 400，本地 v2 validator 错误地无条件要求英文 validation 关键词或 SSE terminal。该 run 不覆盖、不重试。
-- SSE 诊断 run `26697531-d914-4d54-a40f-f15cd5ae7f20` 为 `FAILED/VERIFIED`：三个固定请求均收到 HTTP 502。该 run 保留为服务端当时状态的历史证据，不关联批次。
-- v2 SSE 已修正为：P0-15 POST 携带专用设备身份和 `X-CFD-Client: floating-ui`；未进入 SSE 时接受脱敏受控 400，进入 SSE 后必须以 `done`、`error` 等明确 terminal 结束。旧 S1 validator 语义保持不变。
-- 更早的 Foundation、Release、Executor 失败与修复 run 继续保存在 `runtime/`；任何失败或旧身份证据都没有被改写为 PASS。
+- 安装日志确认 Copilot for Design 2.0.6 安装到 Revit 2019；`Main.dll` 文件版本为 2.0.6.0。
+- 安装前 per-user Revit 状态已有本机备份；User 身份和 Credential 只留在产品目录，没有写入仓库或证据。
+- Setup/Update 仍按已配置 release metadata 做流式大小、文件标记和 SHA-256 匹配；完整摘要和正文未写入交接。
+- `command_safety_failure` 只执行三条不会进入 Revit 的固定负例：缺少 `command_id` 返回 400、`args` 非 object 返回 400、固定未知 Command 返回 404；没有破坏性 Command、没有重试。
+- 正常 AI 测试使用产品“设置 → 模型设置”中已配置的 Key；直接调用正式 `/api/chat/stream`，HTTP 200 / SSE，9 个 text 事件，约 9.9 秒出现首业务事件、18 秒收到 `done`，没有 tool 或 retry 事件。随后会话列表和消息查询均确认 user/assistant 持久化；Key、Prompt 和回复正文未写入证据。
 
-## 2. 当前实现状态
+## 2. 当前实现与本地工程状态
 
-- Foundation 落地页只验证固定入口、HTML 和错误页启发式；自动证据固定写 Revit 2019，不把营销页更宽版本文案外推为当前验收范围。
-- Release 自动轨道验证版本、固定 URL、`package_size`、流式大小和 SHA-256；源码提交、部署来源、反向代理归属由独立发布/人工轨道闭环。
-- Executor 状态支持当前真实响应：`software=["Revit"]`，版本、online 和 `last_seen_at` 位于 `executors[]`。
-- Registry 以 9 个 distinct `plugin_name` 分组、66 个唯一 online Command 为基线。当前 API 的 `plugin_is_built_in=false`、tier 缺失和 output schema 无 `required[]` 不再产生假阴性；显式非 `best` tier 仍拒绝，固定 Command 仍须 registered/online/non-destructive，输出必须包含 `document_title:string`、`revit_version:string` 和 `active_view:string` 或 `active_view_name:string`。
-- Command 仍只允许 `revit.Copilot.Context.GetCurrentDocumentInfoCommand`，90 秒上限、串行、零自动重试。没有扩展任意 Command、URL、Header 或请求体代理。
-- SSE 仍只执行 OPTIONS、空对象和非法 JSON，不发送真实 AI Prompt，不创建正常 AI 会话。
+- `codex/complete-revit-manual-acceptance` 上的本地检查点 `05c56bb` 已包含 AcceptanceTrackCatalog、受控人工证据脚本、后端兼容与文档修正。
+- `scripts/Set-LocalTestDeviceIdentity.ps1` 只接受固定 per-user 身份路径和仓库根本地配置路径，校验身份格式后原子替换 `test_device_id`，stdout 只返回状态常量。
+- 用户决定暂不处理远程 push/PR/merge，以本地功能实现和验收闭环优先；不得据此直推受保护 `main`。
+- 用户另有 `docs/reference/revit-executor-test-plan.md` 未提交修改；本轮不覆盖、不回退，也不纳入本地功能提交。
 
-## 3. 当前机器与 Git
+## 3. 验证状态
 
-- 项目根：`C:\Users\w_ankaieryasen\Desktop\cfd-service-blackbox`。
-- 批准的唯一远端：私有 `https://github.com/CodeCanvas-Ak/cfd-service-blackbox.git`。
-- 正式实现与现场事实已通过 [PR #32](https://github.com/CodeCanvas-Ak/cfd-service-blackbox/pull/32) rebase/线性合并，merge commit 为 `e3e90ea`；两条 `quality` 均通过。
-- 已确认 PR #26～#31 全部合并后，清理其 6 条历史远端分支和 5 条残留本地分支；PR #32 的 topic branch 也已删除。收口时本地和远端只保留 `main`。
-- 本地配置 `blackbox.config.local.json` 继续忽略，不提交。它已启用正式 FQDN/default 80、Revit 2019 / Executor 2.0.6、五条固定现场门禁和批准 release metadata；设备身份及完整摘要不回显。
-- 所有者已决定以更新后的 `docs/reference/revit-executor-test-plan.md` 为唯一正式方案，并删除 `docs/reference/ORIGINAL_REQUIREMENTS_V0.1.md`；两项均纳入本轮 PR，仓库索引和事实路由已同步。
-- `runtime/`、历史证据、`bin/`、`obj/` 和测试输出未清理、未重写。
-- 本轮收口时 `127.0.0.1:43120` 由 PID 37744 监听，命令行已确认是本项目 Release DLL；`/api/status` 为 `READY`、无活动 run、release metadata 已配置，`/api/scenarios` 为 6 个当前场景。Revit 2019 进程 PID 31380 仍在运行。PID 与进程状态易变，下一会话必须重新核对，不能直接信任历史值。
+- 人工证据脚本自测：12 条固定人工轨道及 fail-closed 输入通过；
+- 前端：typecheck、lint、93/93 Vitest、production build 通过；
+- .NET：restore、Release build 0 warning / 0 error、208/208 tests 通过；
+- 仓库卫生与 `git diff --check` 通过。
 
-## 4. 验证状态
+## 4. 仍未完成的轨道
 
-- Release build：0 warning / 0 error；
-- xUnit：206/206 通过；
-- `git diff --check`：通过；
-- 前端门禁：`npm ci`、typecheck、lint、93/93 Vitest、production build 通过；较早的 10/10 Playwright 仍通过，本轮后续没有修改前端。
-- 仓库卫生：通过；旧需求文档删除后的索引、目录树和本地链接已同步更新。
+- `proxy_bypass_restore`：仍缺受控测试代理下的完整 direct-intranet 与 shutdown、恢复证据；
+- `command_oracle`：仍缺独立 Revit Oracle 对文档、活动视图、Revit 版本和模型未修改的前后对照；
+- `websocket_recovery`：仍缺 Authority、offline、人工网络断开/恢复和自动重连证据；
+- `multi_device`：仍缺第二台独立设备或隔离 VM 及独立身份；
+- `exit_restart`：仍缺正常退出、offline、再次启动和 online 恢复证据；
+- `p0_p1_closure`：只能在上述材料及缺陷处置真正闭环后通过。
 
-## 5. 仍未完成的正式轨道
+## 5. 下一阶段建议顺序
 
-以下轨道没有因为五条自动化 PASS 而自动通过：
+1. 先做独立 Command Oracle，整个过程只保存四个匹配布尔值。
+2. 正常退出 Revit，观察 Executor offline；重新启动后确认 online，完成 `exit_restart`。
+3. 在用户现场配合下做一次网络断开/恢复，完成 `websocket_recovery`；若受控测试代理方案仍有效，再完成 `proxy_bypass_restore`。
+4. 在第二台设备或隔离 VM 上生成独立身份，完成 `multi_device`，禁止复制 User/Credential。
+5. 汇总剩余材料和真实缺陷状态后再处理 `p0_p1_closure`。
 
-- release/deployment 来源与反向代理归属；
-- clean install / enrollment；
-- legacy bootstrap；
-- proxy bypass / restore；
-- update E2E（无批准的更高语义版本时继续 `DEFERRED_BY_DESIGN`）；
-- Command 安全失败；
-- Command 独立 Revit Oracle；
-- WebSocket 认证、断线与恢复；
-- multi-device 隔离；
-- Revit/Executor 正常退出与重启；
-- 正常 AI SSE / 会话；
-- P0/P1 closure 与所有者最终切流授权。
+## 6. 不变边界
 
-这些轨道只能使用受控证据引用和登记状态，不能凭 Copilot 可访问、HTTP 200、自动 run `PASSED`、本机 `READY` 或用户口头描述伪造 PASS。
-
-## 6. 下一会话第一批动作
-
-1. 按 `AGENTS.md` 先检查 43120 监听进程路径/命令行、`git status --short --branch`、`git remote -v`。
-2. 读取本地 `/api/status`，确认无活动 run；不要再重复五条已完成自动轨道。
-3. fetch/prune 后核对远端 `main`；不要重新创建或恢复已经清理的 PR #26～#32 topic branch。
-4. 若继续人工轨道，先为每条轨道准备合法 `controlled-evidence:` 引用、复核人别名、UTC 时间和独立门禁；正常 AI、WebSocket、多设备、网络中断或更新 E2E 不继承本轮自动化授权。
-
-## 7. 不变安全边界
-
-- 外部 API 只接受登记过的 `scenario_id`，不得扩展为任意目标执行平台。
-- 串行、零自动重试；超时、断线或未知结果立即停止。
-- 破坏性 Command、Skill/Plugin 安装删除、Provider 配置、会话删除、服务器/XZA/VMware 修改均未授权为本项目自动化动作。
+- 串行、零自动重试；未知结果立即停止。
+- 不执行破坏性 Command、Skill/Plugin 安装删除、Provider 配置改写、会话删除或服务器/XZA/VMware 修改。
 - 不保存或公开完整响应正文、设备身份、Credential、Token、Prompt、Provider Key、授权正文或安装包完整摘要。
-- `PASSED`、`VERIFIED`、HTTP 200、服务在线和 `status=completed` 都不能单独构成完整业务 PASS 或切流授权。
+- `PASSED`、`VERIFIED`、HTTP 200、服务在线和 AI 回复都不能单独构成完整业务 PASS 或切流授权。

@@ -116,6 +116,7 @@ BackgroundService
 | `BlackboxEvidenceStore.cs` | 追加事件、结果、SHA 绑定和提交后不可写 | `CommitAsync`、读取隔离 |
 | `Scheduling/` | 固定工作日计划、受限配置保存、授权/时间门禁、单 active run 协调、持久化触发台账和暂停 | `/api/schedules`、`runtime_root/schedules/` |
 | `scripts/New-ManualAcceptanceEvidence.ps1` | 校验批次/12 条人工轨道/目录状态/复核人/UTC 和每轨固定布尔项，原子写入忽略目录 | `runtime/manual-evidence/<batch_id>/<slug>.json`、`controlled-evidence:<slug>` |
+| `scripts/Set-LocalTestDeviceIdentity.ps1` | 从批准的 per-user Revit 2019 身份文件同步本地测试身份；固定路径、原子写、stdout 不回显身份 | 已忽略的 `blackbox.config.local.json` |
 | `scripts/Test-ManualAcceptanceEvidence.ps1` | 用唯一测试批次验证 12 条人工轨道及 fail-closed 分支 | 结束时只删除自己创建的忽略目录，不碰既有现场证据 |
 | `frontend/` | 动态读取场景、状态和历史；展示并编辑受控计划，展示固定主线 suite、按轨道结果和每场景最近结果；不构造目标请求 | `src/api/`、`src/features/schedules/`、`src/features/scenarios/`、`src/features/runs/` |
 
