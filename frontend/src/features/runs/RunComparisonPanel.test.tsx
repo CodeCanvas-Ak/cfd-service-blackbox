@@ -158,6 +158,6 @@ describe("RunComparisonPanel", () => {
 
     const select = screen.getByLabelText("场景");
     expect(select.querySelector('optgroup[label="当前登记场景"] option')?.textContent).toBe("Foundation v2");
-    expect(select.querySelector('optgroup[label="历史契约（只读基线）"] option')?.textContent).toBe("scenario.retired.v1");
+    expect(select.querySelector('optgroup[label="历史契约（只读基线）"] option')?.textContent).toBe("历史检查（名称未登记）");
   });
 });

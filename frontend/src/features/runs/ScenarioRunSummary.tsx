@@ -1,9 +1,10 @@
-import type { BlackboxRun } from "../../api/types";
+import type { BlackboxRun, BlackboxScenario } from "../../api/types";
 import { countStepStates, formatDateTime, normalizeState, sortRuns } from "../../constants/states";
 import { StateBadge } from "../../components/StateBadge";
 
-export function ScenarioRunSummary({ runs }: { runs: BlackboxRun[] }) {
+export function ScenarioRunSummary({ runs, scenarios = [] }: { runs: BlackboxRun[]; scenarios?: BlackboxScenario[] }) {
   const grouped = new Map<string, BlackboxRun[]>();
+  const scenarioTitles = new Map(scenarios.map((scenario) => [scenario.id, scenario.title || scenario.short || "未命名检查"]));
   for (const run of sortRuns(runs)) grouped.set(run.scenario_id, [...(grouped.get(run.scenario_id) ?? []), run]);
   if (!grouped.size) return null;
 
@@ -17,7 +18,7 @@ export function ScenarioRunSummary({ runs }: { runs: BlackboxRun[] }) {
       }, {});
       const passedSteps = countStepStates(latest.steps || []).PASSED || 0;
       return <article className="scenario-summary-item" key={scenarioId}>
-        <div className="scenario-summary-head"><strong className="monospace">{scenarioId}</strong><StateBadge state={latest.state} /></div>
+        <div className="scenario-summary-head"><strong>{scenarioTitles.get(scenarioId) || "历史检查（名称未登记）"}</strong><StateBadge state={latest.state} /></div>
         <p>最近运行：{formatDateTime(latest.started_at_utc)}</p>
         <p>步骤：{passedSteps}/{latest.steps?.length || 0} 通过 · 共 {scenarioRuns.length} 次</p>
         <small>通过 {counts.PASSED || 0} · 未通过 {counts.FAILED || 0} · 阻断 {counts.BLOCKED || 0} · 待确认 {counts.INCONCLUSIVE || 0}</small>

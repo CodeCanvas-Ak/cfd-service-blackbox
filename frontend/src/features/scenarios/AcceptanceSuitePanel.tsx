@@ -22,7 +22,7 @@ export function AcceptanceSuitePanel({ scenario, scenarios, latest, activeRun, a
   const currentIsActive = Boolean(current && !isTerminalState(current.state));
   const busy = Boolean(activeRunId || pendingScenarioId);
   const total = scenario.case_ids?.length || 0;
-  const includedScenarios = (scenario.included_scenario_ids || []).map((id) => scenarios.find((item) => item.id === id) || { id, title: id, case_ids: [] });
+  const includedScenarios = (scenario.included_scenario_ids || []).map((id) => scenarios.find((item) => item.id === id) || { id, title: "未命名检查", case_ids: [] });
   const suiteCaseIds = new Set(scenario.case_ids || []);
   const assignedCaseIds = new Set<string>();
   const tracks = includedScenarios.map((includedScenario) => {
@@ -45,7 +45,6 @@ export function AcceptanceSuitePanel({ scenario, scenarios, latest, activeRun, a
       <div><span className="eyebrow">MAINLINE SUITE</span><h3>{scenario.title || "正式服务器主线验收批次"}</h3><p>{scenario.description}</p></div>
       {result ? <StateBadge state={result.state} /> : <span className="suite-scope-count">{total > 0 ? `${total} 项` : "范围由服务端登记"}</span>}
     </div>
-    {scenario.contract_id ? <p className="scenario-detail">契约：<span className="monospace">{scenario.contract_id}</span>{scenario.requirement_ids?.length ? ` · ${scenario.requirement_ids.join(" / ")}` : ""}</p> : null}
     <div className="suite-track-list">
       {tracks.map((track) => <SuiteTrack key={track.scenario.id} scenario={track.scenario} caseIds={track.caseIds} steps={result?.steps || []} runState={result?.state} />)}
     </div>
@@ -61,6 +60,7 @@ export function AcceptanceSuitePanel({ scenario, scenarios, latest, activeRun, a
         <button type="button" className="scenario-run-button suite-run-button" disabled={!enabled || busy} aria-busy={pending} onClick={() => onRun(scenario.id)}>{buttonLabel}</button>
       </div>
     </div>
+    <details className="suite-technical-details"><summary>技术信息</summary><dl><div><dt>批次场景编号</dt><dd className="monospace">{scenario.id}</dd></div>{scenario.contract_id ? <div><dt>契约编号</dt><dd className="monospace">{scenario.contract_id}</dd></div> : null}{scenario.requirement_ids?.length ? <div><dt>验收要求</dt><dd>{scenario.requirement_ids.join(" / ")}</dd></div> : null}</dl></details>
   </article>;
 }
 
@@ -70,7 +70,7 @@ function SuiteTrack({ scenario, caseIds, steps, runState }: { scenario: Blackbox
   const trackSteps = steps.filter((step) => step.case_id && caseIdSet.has(step.case_id));
   const passed = trackSteps.filter((step) => normalizeState(step.state) === "PASSED").length;
   const state = getTrackState(trackSteps, total, runState);
-  return <div className="suite-track-item"><div><strong>{scenario.title || scenario.id}</strong><span>{scenario.requirement_ids?.length ? scenario.requirement_ids.join(" / ") : scenario.id} · {total} 项</span></div><span className="suite-track-state">{state ? getStateLabel(state) : "等待检查"}</span><strong className="suite-track-count">{passed}/{total}</strong></div>;
+  return <div className="suite-track-item"><div><strong>{scenario.title || "未命名检查"}</strong><span>{total} 项检查</span></div><span className="suite-track-state">{state ? getStateLabel(state) : "等待检查"}</span><strong className="suite-track-count">{passed}/{total}</strong></div>;
 }
 
 function getTrackState(steps: BlackboxRunStep[], total: number, runState?: string): string | null {

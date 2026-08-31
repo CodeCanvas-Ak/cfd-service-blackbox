@@ -91,7 +91,8 @@ describe("ScheduleStatus", () => {
 
     expect(screen.getByText("本次已跳过")).toBeInTheDocument();
     expect(screen.getByText("已有活动运行，本次跳过")).toBeInTheDocument();
-    expect(screen.getByText("run_id run-already-active")).toBeInTheDocument();
+    expect(screen.getByText("run-already-active")).not.toBeVisible();
+    expect(screen.getByText("技术信息")).toBeVisible();
     expect(screen.queryByText("暂不可检查")).not.toBeInTheDocument();
   });
 
@@ -99,7 +100,8 @@ describe("ScheduleStatus", () => {
     render(<ScheduleStatus loading={false} schedules={[{ ...baseSchedule, state: "SUSPENDED_REVIEW", suspended_reason: "NON_PASSED_RUN" }]} onRetry={vi.fn()} onSave={noopSave} />);
 
     expect(screen.getByText("已暂停待复核")).toBeInTheDocument();
-    expect(screen.getByText("NON_PASSED_RUN")).toBeInTheDocument();
+    expect(screen.getByText("上次检查需要人工复核")).toBeInTheDocument();
+    expect(screen.getByText("NON_PASSED_RUN")).not.toBeVisible();
     expect(screen.queryByText("未通过")).not.toBeInTheDocument();
   });
 

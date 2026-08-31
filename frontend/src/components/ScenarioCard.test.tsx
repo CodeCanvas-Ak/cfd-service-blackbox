@@ -10,9 +10,10 @@ describe("ScenarioCard contract", () => {
     const scenario: BlackboxScenario = { id: "service.blackbox.foundation.v3", contract_id: "revit-executor-formal-2.0.6", requirement_ids: ["P0-01"], title: "Foundation", case_ids: ["F3-01"], risk: "FOUNDATION_READ_ONLY", enabled: false };
     render(<ScenarioCard scenario={scenario} onRun={vi.fn()} />);
     expect(screen.getByRole("button", { name: "当前不可运行" })).toBeDisabled();
-    expect(screen.getByText("FOUNDATION_READ_ONLY")).toBeInTheDocument();
-    expect(screen.getByText("P0-01")).toBeInTheDocument();
-    expect(screen.getByText("F3-01")).toBeInTheDocument();
+    expect(screen.getByText("FOUNDATION_READ_ONLY")).not.toBeVisible();
+    expect(screen.getByText("P0-01")).not.toBeVisible();
+    expect(screen.getByText("F3-01")).not.toBeVisible();
+    expect(screen.getByText("技术信息")).toBeVisible();
     vi.restoreAllMocks();
   });
 

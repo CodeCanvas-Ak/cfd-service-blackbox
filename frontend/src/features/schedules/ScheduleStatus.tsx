@@ -40,6 +40,10 @@ const triggerStatusLabels: Record<string, string> = {
   SUSPENDED_REVIEW: "已暂停待复核",
 };
 
+const suspensionReasonLabels: Record<string, string> = {
+  NON_PASSED_RUN: "上次检查需要人工复核",
+};
+
 function getSurfaceState(schedule: BlackboxSchedule): ScheduleSurfaceState {
   const state = schedule.state.toUpperCase();
   if (schedule.legacy || schedule.read_only) return "legacy";
@@ -63,7 +67,7 @@ function getStateCopy(state: ScheduleSurfaceState) {
     case "skipped":
       return { label: "本次已跳过", detail: "本次计划时点未创建运行；跳过记录与黑盒运行结论相互独立。", icon: <CirclePause size={17} /> };
     case "running":
-      return { label: "已触发运行", detail: "计划已创建关联运行，最终结论仍以该 run_id 的完整证据为准。", icon: <Clock3 size={17} /> };
+      return { label: "已触发检查", detail: "计划已创建检查记录，最终结论仍以完整证据为准。", icon: <Clock3 size={17} /> };
     case "blocked":
       return { label: "计划门禁阻断", detail: "固定计划或目标门禁尚未满足，当前不会自动创建运行。", icon: <AlertTriangle size={17} /> };
     case "suspended":
@@ -166,7 +170,7 @@ function ScheduleEditor({ schedule, scenarioTitles, saving, onCancel, onSave }: 
         <span>固定场景</span>
         <select value={draft.scenarioId} disabled={saving} onChange={(event) => setDraft((current) => ({ ...current, scenarioId: event.target.value }))}>
           <option value="">请选择已允许场景</option>
-          {allowedScenarioIds.map((scenarioId) => <option key={scenarioId} value={scenarioId}>{scenarioTitles.get(scenarioId) || scenarioId} · {scenarioId}</option>)}
+          {allowedScenarioIds.map((scenarioId) => <option key={scenarioId} value={scenarioId}>{scenarioTitles.get(scenarioId) || "未命名检查"}</option>)}
         </select>
       </label>
       <label className="schedule-editor-field">
@@ -200,17 +204,19 @@ function ScheduleCard({ schedule, scenarioTitles, saving, onSave }: { schedule: 
   const nextOccurrence = schedule.next_scheduled_for_local || schedule.next_scheduled_for_utc;
   const lastTrigger = schedule.last_trigger;
   const canEdit = !schedule.legacy && !schedule.read_only && Boolean(schedule.allowed_scenario_ids?.length);
+  const scenarioNames = schedule.scenario_ids.map((scenarioId) => scenarioTitles.get(scenarioId) || "未命名检查");
+  const scheduleTitle = scenarioNames.length === 1 ? scenarioNames[0] : "定时检查计划";
 
   return <article className={`schedule-card schedule-${surfaceState}`}>
     <div className="schedule-card-head">
       <div>
-        <span className="eyebrow">{schedule.schedule_id}</span>
-        <h3>{schedule.plan_id}</h3>
+        <span className="eyebrow">定时检查计划</span>
+        <h3>{scheduleTitle}</h3>
       </div>
       <div className="schedule-card-actions"><span className={`schedule-state schedule-state-${surfaceState}`}>{copy.icon}{copy.label}</span>{!editing && canEdit ? <button type="button" className="button-quiet" onClick={() => { setSaveNotice(null); setEditing(true); }}>编辑计划</button> : null}</div>
     </div>
     <p className="schedule-state-detail">{copy.detail}</p>
-    {schedule.suspended_reason ? <p className="schedule-reason"><strong>暂停原因</strong><span className="monospace">{schedule.suspended_reason}</span></p> : null}
+    {schedule.suspended_reason ? <p className="schedule-reason"><strong>暂停原因</strong><span>{suspensionReasonLabels[schedule.suspended_reason] || "需要人工复核"}</span></p> : null}
     {editing ? <ScheduleEditor schedule={schedule} scenarioTitles={scenarioTitles} saving={saving} onCancel={() => setEditing(false)} onSave={async (request) => { await onSave(request); setEditing(false); setSaveNotice("计划已保存，未立即运行。"); }} /> : <><dl className="schedule-facts">
       <div><dt><Clock3 size={14} />工作窗口</dt><dd>{schedule.window_start_local}–{schedule.window_end_local} · 北京时间</dd></div>
       <div><dt><CalendarClock size={14} />固定触发</dt><dd>{schedule.time_local} · {formatWeekdays(schedule.weekdays)}</dd></div>
@@ -218,7 +224,7 @@ function ScheduleCard({ schedule, scenarioTitles, saving, onSave }: { schedule: 
       <div><dt><KeyRound size={14} />调度授权</dt><dd>{schedule.authorization_configured ? schedule.authorization_valid_until_utc ? `已配置 · 有效期至 ${formatBeijingDateTime(schedule.authorization_valid_until_utc)}` : "已配置 · 有效期未完整记录" : "未配置"}</dd></div>
     </dl>
     <div className="schedule-policy">
-      <span>固定场景 {schedule.scenario_ids.join("、") || "未登记"}</span>
+      <span>检查内容 {scenarioNames.join("、") || "未登记"}</span>
       <span>自动重试 {schedule.retry_count} 次</span>
       <span>{schedule.stop_on_non_passed ? "任一非通过后暂停" : "按计划继续"}</span>
     </div></>}
@@ -230,10 +236,10 @@ function ScheduleCard({ schedule, scenarioTitles, saving, onSave }: { schedule: 
         <div><dt>结果</dt><dd>{getTriggerStatus(lastTrigger)}</dd></div>
         <div><dt>计划时点</dt><dd>{formatBeijingDateTime(lastTrigger.scheduled_for_local || lastTrigger.scheduled_for_utc)}</dd></div>
         <div><dt>记录时间</dt><dd>{formatBeijingDateTime(lastTrigger.recorded_at_utc)}</dd></div>
-        {lastTrigger.run_id ? <div><dt>关联运行</dt><dd className="monospace">run_id {lastTrigger.run_id}</dd></div> : null}
         {lastTrigger.reason ? <div><dt>说明</dt><dd>{lastTrigger.reason}</dd></div> : null}
       </dl> : <p>尚无触发记录。</p>}
     </div>
+    <details className="schedule-technical-details"><summary>技术信息</summary><dl><div><dt>计划编号</dt><dd className="monospace">{schedule.schedule_id}</dd></div><div><dt>策略编号</dt><dd className="monospace">{schedule.plan_id}</dd></div><div><dt>场景编号</dt><dd className="monospace">{schedule.scenario_ids.join("、") || "未登记"}</dd></div>{lastTrigger?.run_id ? <div><dt>最近记录编号</dt><dd className="monospace">{lastTrigger.run_id}</dd></div> : null}{schedule.suspended_reason ? <div><dt>暂停代码</dt><dd className="monospace">{schedule.suspended_reason}</dd></div> : null}</dl></details>
   </article>;
 }
 

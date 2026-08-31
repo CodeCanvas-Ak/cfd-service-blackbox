@@ -145,12 +145,27 @@ describe("AcceptanceBatchesPage", () => {
 
     expect(screen.getAllByTestId("acceptance-track")).toHaveLength(16);
     const foundation = document.querySelector<HTMLElement>('[data-track-id="foundation"]')!;
-    expect(within(foundation).getByLabelText("可关联运行")).toHaveAttribute("list", "eligible-runs-foundation");
+    expect(foundation.querySelector("details")).not.toHaveAttribute("open");
+    expect(foundation.querySelector<HTMLInputElement>("#eligible-run-input-foundation")).toHaveAttribute("list", "eligible-runs-foundation");
     const options = foundation.querySelectorAll<HTMLOptionElement>("datalist option");
     expect([...options].map((option) => option.value)).toContain("run-verified");
     expect([...options].map((option) => option.value)).not.toContain("run-running");
     expect([...options].map((option) => option.value)).not.toContain("run-unverified");
     expect([...options].map((option) => option.value)).not.toContain("run-wrong-scenario");
+  });
+
+  it("keeps internal scenario and run identifiers out of the default user layer", () => {
+    const linkedBatch: AcceptanceBatch = {
+      ...batch,
+      tracks: batch.tracks.map((track) => track.track_id === "foundation" ? { ...track, status: "PASSED", run_id: verifiedRun.run_id } : track),
+    };
+    render(<AcceptanceBatchesPage batches={[linkedBatch]} runs={[verifiedRun]} onCreate={vi.fn()} onUpdateTrack={vi.fn()} />);
+
+    const foundation = document.querySelector<HTMLElement>('[data-track-id="foundation"]')!;
+    expect(within(foundation).getByRole("heading", { name: "基础连接检查" })).toBeVisible();
+    expect(within(foundation).getByText("service.blackbox.foundation.v3")).not.toBeVisible();
+    expect(within(foundation).getByText("run-verified")).not.toBeVisible();
+    expect(within(foundation).getByText("技术信息与关联设置")).toBeVisible();
   });
 
   it("summarizes manual completion, milestones, and the next actionable server track", () => {
@@ -206,7 +221,7 @@ describe("AcceptanceBatchesPage", () => {
     render(<AcceptanceBatchesPage batches={[batch]} runs={[]} onCreate={vi.fn()} onUpdateTrack={onUpdateTrack} />);
 
     const aiTrack = document.querySelector<HTMLElement>('[data-track-id="ai_session"]')!;
-    await user.click(within(aiTrack).getByRole("button", { name: "填写人工复核" }));
+    await user.click(within(aiTrack).getByRole("button", { name: "填写复核结论" }));
     await user.type(within(aiTrack).getByLabelText("复核人别名"), "reviewer-01");
     await user.type(within(aiTrack).getByLabelText("受控证据引用"), "controlled-evidence:ai-001");
     fireEvent.change(within(aiTrack).getByLabelText("观察时间（UTC）"), { target: { value: "2026-08-26T03:00" } });
@@ -235,11 +250,12 @@ describe("AcceptanceBatchesPage", () => {
     render(<AcceptanceBatchesPage batches={[batch]} runs={[]} onCreate={vi.fn()} onUpdateTrack={onUpdateTrack} />);
 
     const foundation = document.querySelector<HTMLElement>('[data-track-id="foundation"]')!;
-    await user.type(within(foundation).getByLabelText("可关联运行"), "run-from-older-page");
-    await user.click(within(foundation).getByRole("button", { name: "关联运行" }));
+    await user.click(within(foundation).getByText("技术信息与关联设置"));
+    await user.type(within(foundation).getByLabelText("关联检查记录"), "run-from-older-page");
+    await user.click(within(foundation).getByRole("button", { name: "保存关联" }));
 
     expect(onUpdateTrack).toHaveBeenCalledWith(batch.batch_id, "foundation", { run_id: "run-from-older-page" });
-    expect(within(foundation).getByText(/服务端仍会复核场景、终态、证据完整性、授权窗口和冻结环境/)).toBeInTheDocument();
+    expect(within(foundation).getByText(/服务端会复核记录类型、最终状态、证据完整性、授权时间和测试环境/)).toBeInTheDocument();
   });
 
   it("preserves a manual review form when submission fails and locks only that track", async () => {
@@ -249,7 +265,7 @@ describe("AcceptanceBatchesPage", () => {
     render(<AcceptanceBatchesPage batches={[batch]} runs={[verifiedRun]} onCreate={vi.fn()} onUpdateTrack={onUpdateTrack} />);
 
     const oracle = document.querySelector<HTMLElement>('[data-track-id="command_oracle"]')!;
-    await user.click(within(oracle).getByRole("button", { name: "填写人工复核" }));
+    await user.click(within(oracle).getByRole("button", { name: "填写复核结论" }));
     await user.selectOptions(within(oracle).getByLabelText("人工结论"), "PASSED");
     await user.type(within(oracle).getByLabelText("复核人别名"), "reviewer-01");
     await user.type(within(oracle).getByLabelText("受控证据引用"), "controlled-evidence:oracle-001");
@@ -257,7 +273,7 @@ describe("AcceptanceBatchesPage", () => {
     await user.click(within(oracle).getByRole("button", { name: "保存人工复核" }));
 
     expect(within(oracle).getByRole("button", { name: "保存中…" })).toBeDisabled();
-    expect(within(document.querySelector<HTMLElement>('[data-track-id="clean_install_enrollment"]')!).getByRole("button", { name: "填写人工复核" })).toBeEnabled();
+    expect(within(document.querySelector<HTMLElement>('[data-track-id="clean_install_enrollment"]')!).getByRole("button", { name: "填写复核结论" })).toBeEnabled();
     rejectUpdate(new Error("保存失败"));
     expect(await within(oracle).findByText("保存失败")).toBeInTheDocument();
     expect(within(oracle).getByLabelText("复核人别名")).toHaveValue("reviewer-01");
@@ -268,18 +284,18 @@ describe("AcceptanceBatchesPage", () => {
     render(<AcceptanceBatchesPage batches={[batch]} runs={[]} onCreate={vi.fn()} onUpdateTrack={vi.fn()} />);
 
     const ordinary = document.querySelector<HTMLElement>('[data-track-id="command_oracle"]')!;
-    await user.click(within(ordinary).getByRole("button", { name: "填写人工复核" }));
+    await user.click(within(ordinary).getByRole("button", { name: "填写复核结论" }));
     const ordinaryValues = within(ordinary).getAllByRole("option").map((option) => (option as HTMLOptionElement).value);
     expect(ordinaryValues).not.toContain("NOT_APPLICABLE");
     expect(ordinaryValues).not.toContain("RISK_ACCEPTED");
 
     const legacyBootstrap = document.querySelector<HTMLElement>('[data-track-id="legacy_bootstrap"]')!;
-    await user.click(within(legacyBootstrap).getByRole("button", { name: "填写人工复核" }));
+    await user.click(within(legacyBootstrap).getByRole("button", { name: "填写复核结论" }));
     expect(within(legacyBootstrap).getByRole("option", { name: "不适用" })).toHaveValue("NOT_APPLICABLE");
     expect(within(legacyBootstrap).queryByRole("option", { name: "风险例外已授权" })).not.toBeInTheDocument();
 
     const update = document.querySelector<HTMLElement>('[data-track-id="update_e2e"]')!;
-    await user.click(within(update).getByRole("button", { name: "填写人工复核" }));
+    await user.click(within(update).getByRole("button", { name: "填写复核结论" }));
     expect(within(update).getByRole("option", { name: "风险例外已授权" })).toHaveValue("RISK_ACCEPTED");
     expect(within(update).queryByRole("option", { name: "不适用" })).not.toBeInTheDocument();
   });
@@ -290,7 +306,7 @@ describe("AcceptanceBatchesPage", () => {
     render(<AcceptanceBatchesPage batches={[batch]} runs={[]} onCreate={vi.fn()} onUpdateTrack={onUpdateTrack} />);
 
     const oracle = document.querySelector<HTMLElement>('[data-track-id="command_oracle"]')!;
-    await user.click(within(oracle).getByRole("button", { name: "填写人工复核" }));
+    await user.click(within(oracle).getByRole("button", { name: "填写复核结论" }));
     await user.selectOptions(within(oracle).getByLabelText("人工结论"), "FAILED");
     await user.type(within(oracle).getByLabelText("复核人别名"), "reviewer-01");
     await user.type(within(oracle).getByLabelText("受控证据引用"), "controlled-evidence:oracle-001");
@@ -307,7 +323,7 @@ describe("AcceptanceBatchesPage", () => {
       attribution_category: "EXECUTOR",
       internal_defect_reference: "internal-defect:CFD-123",
     });
-    expect(screen.getByText("2019 / 2.0.6")).toBeInTheDocument();
+    expect(screen.getByText("Revit 2019 · Executor 2.0.6")).toBeInTheDocument();
   });
 
   it("states that owner review readiness is not an overall pass or cutover authorization", () => {
@@ -319,8 +335,8 @@ describe("AcceptanceBatchesPage", () => {
   it("keeps legacy batches read-only and masks authorization fingerprints", () => {
     const legacy = { ...batch, schema_version: 1, contract_id: "legacy-contract", legacy: true, read_only: true };
     render(<AcceptanceBatchesPage batches={[legacy]} runs={[verifiedRun]} onCreate={vi.fn()} onUpdateTrack={vi.fn()} />);
-    expect(screen.getByText(/历史批次，只读保留/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "填写人工复核" })).not.toBeInTheDocument();
+    expect(screen.getByText(/历史批次，仅供追溯/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "填写复核结论" })).not.toBeInTheDocument();
     expect(screen.queryByText(batch.authorization_reference_fingerprint)).not.toBeInTheDocument();
   });
 
@@ -329,7 +345,7 @@ describe("AcceptanceBatchesPage", () => {
     const onUpdateTrack = vi.fn().mockResolvedValue(batch);
     render(<AcceptanceBatchesPage batches={[batch]} runs={[]} onCreate={vi.fn()} onUpdateTrack={onUpdateTrack} />);
     const update = document.querySelector<HTMLElement>('[data-track-id="update_e2e"]')!;
-    await user.click(within(update).getByRole("button", { name: "填写人工复核" }));
+    await user.click(within(update).getByRole("button", { name: "填写复核结论" }));
     await user.selectOptions(within(update).getByLabelText("人工结论"), "RISK_ACCEPTED");
     await user.type(within(update).getByLabelText("复核人别名"), "reviewer-01");
     await user.type(within(update).getByLabelText("受控证据引用"), "controlled-evidence:update-001");

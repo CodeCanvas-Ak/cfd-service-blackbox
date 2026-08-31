@@ -73,7 +73,8 @@ describe("ProofBoard enhancement regressions", () => {
     render(<App />);
 
     expect(screen.getByText("1 条历史运行未纳入可复核列表")).toBeInTheDocument();
-    expect(screen.getByText("run_id run-isolated · final.commit missing")).toBeInTheDocument();
+    expect(screen.getByText("final.commit missing")).toBeInTheDocument();
+    expect(screen.queryByText(/run-isolated/)).not.toBeInTheDocument();
     expect(screen.getByText(/这些记录因最终证据缺失或完整性校验失败已被隔离/)).toBeInTheDocument();
     expect(screen.getByText("暂无运行结果。")).toBeInTheDocument();
   });
@@ -91,8 +92,63 @@ describe("ProofBoard enhancement regressions", () => {
     render(<App />);
 
     expect(screen.getByText("当前运行状态未知")).toBeInTheDocument();
-    expect(screen.getByText(/无法读取 run_id run-active 的最新状态/)).toBeInTheDocument();
+    expect(screen.getByText(/暂时无法读取当前检查的最新状态/)).toBeInTheDocument();
+    expect(screen.queryByText(/run-active/)).not.toBeInTheDocument();
     expect(screen.queryByText("scenario-old · 通过")).not.toBeInTheDocument();
+  });
+
+  it("shows user-facing scenario titles while keeping technical ids in details and search", () => {
+    const scenario = { id: "service.blackbox.sse-negative.v2", title: "SSE 安全负例", enabled: true };
+    const run = {
+      run_id: "run-searchable-201",
+      scenario_id: scenario.id,
+      state: "PASSED",
+      started_at_utc: "2026-08-31T02:00:00Z",
+      steps: [],
+    };
+    hookMocks.scenarios.mockReturnValue(queryResult([scenario]));
+    hookMocks.runs.mockReturnValue(queryResult({ runs: [run], warnings: [] }));
+    hookMocks.runHistory.mockReturnValue({
+      ...queryResult({ pages: [{ runs: [run], warnings: [], next_cursor: null, has_more: false }] }),
+      runs: [run],
+      committedQuery: {},
+      isShowingPreviousData: false,
+      hasNextPage: false,
+      isFetchingNextPage: false,
+      fetchNextPage: vi.fn(),
+    });
+
+    render(<App />);
+
+    expect(screen.getByText("SSE 安全负例 · 通过")).toBeInTheDocument();
+    expect(screen.queryByText("检查编号 run-searchable-201")).not.toBeInTheDocument();
+    expect(screen.queryByText("service.blackbox.sse-negative.v2 · 通过")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("link", { name: "运行历史" }));
+    expect(screen.getByRole("cell", { name: "SSE 安全负例" })).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "运行编号" })).not.toBeInTheDocument();
+    expect(screen.queryByText("run-searchable-201")).not.toBeInTheDocument();
+  });
+
+  it("keeps run ids searchable without displaying them in the history table", () => {
+    window.history.replaceState(null, "", "/#runs");
+    const run = { run_id: "run-hidden-search-key", scenario_id: "scenario-history", state: "PASSED", started_at_utc: "2026-08-31T02:00:00Z", steps: [] };
+    hookMocks.scenarios.mockReturnValue(queryResult([{ id: "scenario-history", title: "正式服务器基础检查" }]));
+    hookMocks.runHistory.mockReturnValue({
+      ...queryResult({ pages: [{ runs: [run], warnings: [], next_cursor: null, has_more: false }] }),
+      runs: [run],
+      committedQuery: {},
+      isShowingPreviousData: false,
+      hasNextPage: false,
+      isFetchingNextPage: false,
+      fetchNextPage: vi.fn(),
+    });
+
+    render(<App />);
+    fireEvent.change(screen.getByLabelText("当前已加载内容搜索"), { target: { value: "run-hidden-search-key" } });
+
+    expect(screen.getByRole("cell", { name: "正式服务器基础检查" })).toBeInTheDocument();
+    expect(screen.queryByText("run-hidden-search-key")).not.toBeInTheDocument();
   });
 
   it("uses the sidebar as hash-backed module navigation", () => {

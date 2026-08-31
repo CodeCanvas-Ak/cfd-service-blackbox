@@ -318,19 +318,20 @@ test("acceptance batch workspace uses only mocked controlled APIs", async ({ pag
 
   const foundation = page.locator('[data-track-id="foundation"]');
   await expect(foundation.locator("datalist option")).toHaveCount(1);
-  await foundation.getByLabel("可关联运行").fill(verifiedRun.run_id);
-  await foundation.getByRole("button", { name: "关联运行" }).click();
+  await foundation.getByText("技术信息与关联设置").click();
+  await foundation.getByLabel("关联检查记录").fill(verifiedRun.run_id);
+  await foundation.getByRole("button", { name: "保存关联" }).click();
   expect(updatePayloads[0].body).toEqual({ run_id: verifiedRun.run_id });
 
   const oracle = page.locator('[data-track-id="command_oracle"]');
-  await oracle.getByRole("button", { name: "填写人工复核" }).click();
+  await oracle.getByRole("button", { name: "填写复核结论" }).click();
   await oracle.getByLabel("人工结论").selectOption("PASSED");
   await oracle.getByLabel("复核人别名").fill("reviewer-01");
   await oracle.getByLabel("受控证据引用").fill("controlled-evidence:oracle-001");
   await oracle.getByLabel("观察时间（UTC）").fill("2026-08-26T03:00");
   await oracle.getByRole("button", { name: "保存人工复核" }).click();
   expect(updatePayloads[1].body).toEqual({ status: "PASSED", reviewer_alias: "reviewer-01", evidence_reference: "controlled-evidence:oracle-001", observed_at_utc: "2026-08-26T03:00:00Z" });
-  await expect(page.getByText(/不是完整业务 PASS，也不是正式服务器切流授权/)).toBeVisible();
+  await expect(page.getByText(/整体 PASS 与切流授权仍由所有者独立决定/)).toBeVisible();
   await page.reload();
   await expect(page).toHaveURL(/#acceptance$/);
   await expect(page.getByLabel("当前批次")).toHaveValue(batch.batch_id);
