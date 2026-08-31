@@ -77,14 +77,15 @@ function Invoke-SyntheticUpdate($Fixture, [string] $FailureStage, [hashtable] $M
         if ($Mutation.ContainsKey('running_revit') -and $Mutation.running_revit) { throw 'REVIT_RUNNING' }
         [IO.Directory]::CreateDirectory($stage) | Out-Null
         $entries = @(
-            @{ path = 'Main.dll'; source = (Join-Path $Fixture.Payload 'Main.dll') },
-            @{ path = 'config.json'; source = (Join-Path $Fixture.Payload 'config.json') },
-            @{ path = 'Updater.exe'; source = (Join-Path $Fixture.Payload 'Updater.exe') }
+            @{ path = 'Main.dll'; source = (Join-Path $Fixture.Payload 'Main.dll'); kind = 'file' },
+            @{ path = 'config.json'; source = (Join-Path $Fixture.Payload 'config.json'); kind = 'file' },
+            @{ path = 'Updater.exe'; source = (Join-Path $Fixture.Payload 'Updater.exe'); kind = 'file' }
         )
         if ($Mutation.ContainsKey('missing')) { $entries = @($entries | Where-Object { $_.path -ne [string]$Mutation.missing }) }
-        if ($Mutation.ContainsKey('extra')) { $entries += @{ path = 'Unexpected.txt'; source = (Join-Path $Fixture.Payload 'Main.dll') } }
-        if ($Mutation.ContainsKey('path')) { $entries += @{ path = $Mutation.path; source = (Join-Path $Fixture.Payload 'Main.dll') } }
-        if ($Mutation.ContainsKey('duplicate')) { $entries += @{ path = 'Main.dll'; source = (Join-Path $Fixture.Payload 'Main.dll') } }
+        if ($Mutation.ContainsKey('extra')) { $entries += @{ path = 'Unexpected.txt'; source = (Join-Path $Fixture.Payload 'Main.dll'); kind = 'file' } }
+        if ($Mutation.ContainsKey('path')) { $entries += @{ path = $Mutation.path; source = (Join-Path $Fixture.Payload 'Main.dll'); kind = 'file' } }
+        if ($Mutation.ContainsKey('duplicate')) { $entries += @{ path = 'Main.dll'; source = (Join-Path $Fixture.Payload 'Main.dll'); kind = 'file' } }
+        if ($Mutation.ContainsKey('special_entry')) { $entries[0].kind = [string]$Mutation.special_entry }
         $expectedEntries = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
         foreach ($expected in @('Main.dll', 'config.json', 'Updater.exe')) { [void]$expectedEntries.Add($expected) }
         $declaredEntries = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
@@ -92,6 +93,7 @@ function Invoke-SyntheticUpdate($Fixture, [string] $FailureStage, [hashtable] $M
         Assert-Condition ($declaredEntries.SetEquals($expectedEntries)) 'UNEXPECTED_OR_MISSING_ENTRY'
         $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
         foreach ($entry in $entries) {
+            Assert-Condition ([string]$entry.kind -eq 'file') "SPECIAL_OR_LINK_ENTRY:$($entry.path)"
             Assert-Condition $seen.Add([string]$entry.path) "DUPLICATE_ENTRY:$($entry.path)"
             $destination = Resolve-SafeChild $stage ([string]$entry.path)
             [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($destination)) | Out-Null
@@ -246,6 +248,8 @@ try {
         @{ name = 'absolute path'; path = [IO.Path]::GetFullPath((Join-Path $testRoot 'escape.dll')) },
         @{ name = 'user data path'; path = 'user-data.txt' },
         @{ name = 'duplicate entry'; duplicate = $true },
+        @{ name = 'symbolic-link entry'; special_entry = 'symbolic-link' },
+        @{ name = 'junction entry'; special_entry = 'junction' },
         @{ name = 'Revit running'; running_revit = $true }
     )
     foreach ($mutation in $mutations) {

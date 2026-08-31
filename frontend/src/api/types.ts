@@ -234,6 +234,18 @@ export type AcceptanceManualStatus =
 export type AcceptanceAttributionCategory = "TARGET_SERVICE" | "ENVIRONMENT" | "EXECUTOR" | "CONTRACT" | "RUNNER" | "EVIDENCE";
 export type AcceptanceAuthorizationState = "AUTHORIZED" | "EXPIRED" | "REVOKED" | "NOT_VERIFIED";
 
+export interface AcceptanceAiSessionSummary {
+  http_status: number;
+  content_type: string;
+  text_event_count: number;
+  first_business_event_ms: number;
+  terminal_event: "done" | "error";
+  terminal_event_ms: number;
+  tool_event_count: number;
+  retry_event_count: number;
+  conversation_persisted: boolean;
+}
+
 export interface AcceptanceTrack {
   track_id: string;
   kind: "AUTOMATED" | "MANUAL" | string;
@@ -251,6 +263,7 @@ export interface AcceptanceTrack {
   attribution_category?: AcceptanceAttributionCategory | null;
   internal_defect_reference?: string | null;
   risk_authorization_reference_fingerprint?: string | null;
+  ai_session_summary?: AcceptanceAiSessionSummary | null;
 }
 
 export interface AcceptanceBatch {
@@ -317,4 +330,5 @@ export type AcceptanceTrackUpdateRequest =
       risk_authorization_reference?: string;
       attribution_category?: AcceptanceAttributionCategory;
       internal_defect_reference?: string;
+      ai_session_summary?: AcceptanceAiSessionSummary;
     };

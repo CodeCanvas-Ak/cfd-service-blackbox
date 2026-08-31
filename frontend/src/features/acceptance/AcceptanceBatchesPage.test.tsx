@@ -40,7 +40,7 @@ const batch: AcceptanceBatch = {
     ].map(([track_id, scenario_id, requirement_ids]) => ({ track_id: track_id as string, title: `${track_id} 自动化`, description: "服务端登记的自动化轨道", requirement_ids: requirement_ids as string[], allowed_statuses: [], kind: "AUTOMATED", scenario_id: scenario_id as string, status: "NOT_LINKED" })),
     ...[
       "release_deployment", "clean_install_enrollment", "legacy_bootstrap", "proxy_bypass_restore", "update_e2e", "command_safety_failure",
-      "command_oracle", "websocket_recovery", "multi_device", "exit_restart", "ai_session", "p0_p1_closure",
+      "command_oracle", "websocket_recovery", "exit_restart", "ai_session", "p0_p1_closure",
     ].map((track_id) => ({
       track_id,
       title: `${track_id} 人工验收`,
@@ -71,6 +71,18 @@ const verifiedRun: BlackboxRun = {
     expected_revit_version: "2019",
     expected_executor_version: "2.0.6",
   },
+};
+
+const aiSessionSummary = {
+  http_status: 200,
+  content_type: "text/event-stream",
+  text_event_count: 9,
+  first_business_event_ms: 9_900,
+  terminal_event: "done" as const,
+  terminal_event_ms: 18_000,
+  tool_event_count: 0,
+  retry_event_count: 0,
+  conversation_persisted: true,
 };
 
 afterEach(cleanup);
@@ -131,7 +143,7 @@ describe("AcceptanceBatchesPage", () => {
     ];
     render(<AcceptanceBatchesPage batches={[batch]} runs={runs} onCreate={vi.fn()} onUpdateTrack={vi.fn()} />);
 
-    expect(screen.getAllByTestId("acceptance-track")).toHaveLength(17);
+    expect(screen.getAllByTestId("acceptance-track")).toHaveLength(16);
     const foundation = document.querySelector<HTMLElement>('[data-track-id="foundation"]')!;
     expect(within(foundation).getByLabelText("可关联运行")).toHaveAttribute("list", "eligible-runs-foundation");
     const options = foundation.querySelectorAll<HTMLOptionElement>("datalist option");
@@ -158,7 +170,7 @@ describe("AcceptanceBatchesPage", () => {
     render(<AcceptanceBatchesPage batches={[progressedBatch]} runs={[]} onCreate={vi.fn()} onUpdateTrack={vi.fn()} />);
 
     expect(screen.getByRole("progressbar", { name: "人工验收轨道完成度" })).toHaveAttribute("aria-valuenow", "6");
-    expect(screen.getByText("已完成 6 / 12")).toBeInTheDocument();
+    expect(screen.getByText("已完成 6 / 11")).toBeInTheDocument();
     const milestones = screen.getByLabelText("当前验收里程碑");
     expect(within(milestones).getByText("AI 会话")).toBeInTheDocument();
     expect(within(milestones).getByText("Command Oracle")).toBeInTheDocument();
@@ -166,6 +178,55 @@ describe("AcceptanceBatchesPage", () => {
     const nextTrack = screen.getByTestId("acceptance-next-track");
     expect(within(nextTrack).getByText("proxy_bypass_restore 人工验收")).toBeInTheDocument();
     expect(within(nextTrack).getByText("未复核")).toBeInTheDocument();
+  });
+
+  it("shows the server-owned AI request summary as track details", () => {
+    const batchWithSummary: AcceptanceBatch = {
+      ...batch,
+      tracks: batch.tracks.map((track) => track.track_id === "ai_session"
+        ? { ...track, status: "PASSED", reviewer_alias: "reviewer-01", ai_session_summary: aiSessionSummary }
+        : track),
+    };
+
+    render(<AcceptanceBatchesPage batches={[batchWithSummary]} runs={[]} onCreate={vi.fn()} onUpdateTrack={vi.fn()} />);
+
+    const aiTrack = document.querySelector<HTMLElement>('[data-track-id="ai_session"]')!;
+    const summary = within(aiTrack).getByLabelText("AI 会话脱敏指标");
+    expect(within(summary).getByText("200 · text/event-stream")).toBeInTheDocument();
+    expect(within(summary).getByText("9")).toBeInTheDocument();
+    expect(within(summary).getByText("9.9 s")).toBeInTheDocument();
+    expect(within(summary).getByText("done · 18 s")).toBeInTheDocument();
+    expect(within(summary).getByText("0 / 0")).toBeInTheDocument();
+    expect(within(summary).getByText("已确认持久化")).toBeInTheDocument();
+  });
+
+  it("submits fixed redacted AI metrics only with a passed AI review", async () => {
+    const user = userEvent.setup();
+    const onUpdateTrack = vi.fn().mockResolvedValue(batch);
+    render(<AcceptanceBatchesPage batches={[batch]} runs={[]} onCreate={vi.fn()} onUpdateTrack={onUpdateTrack} />);
+
+    const aiTrack = document.querySelector<HTMLElement>('[data-track-id="ai_session"]')!;
+    await user.click(within(aiTrack).getByRole("button", { name: "填写人工复核" }));
+    await user.type(within(aiTrack).getByLabelText("复核人别名"), "reviewer-01");
+    await user.type(within(aiTrack).getByLabelText("受控证据引用"), "controlled-evidence:ai-001");
+    fireEvent.change(within(aiTrack).getByLabelText("观察时间（UTC）"), { target: { value: "2026-08-26T03:00" } });
+    await user.type(within(aiTrack).getByLabelText("AI HTTP 状态"), "200");
+    await user.type(within(aiTrack).getByLabelText("SSE Content-Type"), "text/event-stream");
+    await user.type(within(aiTrack).getByLabelText("Text 事件数"), "9");
+    await user.type(within(aiTrack).getByLabelText("首业务事件耗时（ms）"), "9900");
+    await user.type(within(aiTrack).getByLabelText("Terminal 耗时（ms）"), "18000");
+    await user.type(within(aiTrack).getByLabelText("Tool 事件数"), "0");
+    await user.type(within(aiTrack).getByLabelText("Retry 事件数"), "0");
+    await user.click(within(aiTrack).getByLabelText("会话列表和消息均已确认持久化"));
+    await user.click(within(aiTrack).getByRole("button", { name: "保存人工复核" }));
+
+    expect(onUpdateTrack).toHaveBeenCalledWith(batch.batch_id, "ai_session", {
+      status: "PASSED",
+      reviewer_alias: "reviewer-01",
+      evidence_reference: "controlled-evidence:ai-001",
+      observed_at_utc: "2026-08-26T03:00:00Z",
+      ai_session_summary: aiSessionSummary,
+    });
   });
 
   it("allows an older run id outside the loaded history page while leaving eligibility checks to the server", async () => {

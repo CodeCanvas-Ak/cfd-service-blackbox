@@ -35,9 +35,9 @@
 
 ## 后续阶段的离线实现状态
 
-正式方案第 11～15.3 节中，能够在不接触真实服务器、安装器或 Revit 的部分已补为隔离 fixture：`scripts/Test-UpdateRollbackFixture.ps1` 在 `%TEMP%` 下合成 2.0.6→2.0.7 的 metadata、pending、partial、SHA/size、staging/apply 和 transient 清理，并注入 staged-tree、root commit、Updater commit、manifest repair、post-verify 五个失败点及摘要篡改、缺失/额外 payload、路径穿越、绝对路径、User 数据路径、重复 entry、Revit 运行中八个安全变异。所有失败都要求旧 Revit 树、Updater、manifest 和用户数据保持不变，输出固定为 `field_acceptance=NOT_EXECUTED`；这只能证明本地回滚/更新编排契约，不能替代真实版本 E2E。
+正式方案第 11～15.3 节中，能够在不接触真实服务器、安装器或 Revit 的部分已补为隔离 fixture：`scripts/Test-UpdateRollbackFixture.ps1` 在 `%TEMP%` 下合成 2.0.6→2.0.7 的 metadata、pending、partial、SHA/size、staging/apply 和 transient 清理，并注入 staged-tree、root commit、Updater commit、manifest repair、post-verify 五个失败点及摘要篡改、缺失/额外 payload、路径穿越、绝对路径、User 数据路径、重复 entry、symbolic-link/junction entry、Revit 运行中十个安全变异。所有失败都要求旧 Revit 树、Updater、manifest 和用户数据保持不变，输出固定为 `field_acceptance=NOT_EXECUTED`；这只能证明本地回滚/更新编排契约，不能替代真实版本 E2E。
 
-验收批次服务与前端解析器也会对人工轨道的 `allowed_statuses` 和自动化终态做 fail-closed 校验，避免越权状态被解释为通过。WebSocket 认证/断线/多设备、正常 AI SSE/会话、退出与网络中断、安装/enrollment、代理恢复和正式部署仍必须在批准的隔离设备或外部受控证据轨道完成。
+验收批次服务与前端解析器也会对人工轨道的 `allowed_statuses` 和自动化终态做 fail-closed 校验，避免未知状态被解释为通过。WebSocket 认证/断线、退出与网络中断、安装/enrollment、代理恢复和正式部署仍必须由外部受控证据轨道完成；正常 AI SSE/会话已支持固定脱敏指标记录和前端展示。多设备不属于当前单机 Revit 2019 验收范围。
 
 ## 隔离和授权边界
 
@@ -109,11 +109,11 @@ ProofBoard 的回归趋势和基线对比是 `/api/runs` 已提交历史的派�
 
 ## 验收批次契约
 
-当前 schema v2 批次固定包含 5 条自动化轨道（Foundation、Release、Executor、只读 Command、SSE 安全负例）和 12 条人工/外部证据轨道（release/deployment、clean install/enrollment、legacy bootstrap、proxy bypass/restore、update E2E、Command 安全失败、Command Oracle、WebSocket recovery、multi-device、exit/restart、AI session、P0/P1 closure）。自动轨道只接受同场景、终态、`evidence_integrity=VERIFIED` 且完整落在批次授权 UTC 窗口内的 `run_id`；后续轨道必须匹配冻结环境。人工轨道只接受登记状态、复核人别名、`controlled-evidence:` 引用和授权窗口内 UTC。v1 批次标为 legacy 2.0.3 并冻结只读，不自动换轨或链接新 run。
+当前 schema v2 批次固定包含 5 条自动化轨道（Foundation、Release、Executor、只读 Command、SSE 安全负例）和 11 条人工/外部证据轨道（release/deployment、clean install/enrollment、legacy bootstrap、proxy bypass/restore、update E2E、Command 安全失败、Command Oracle、WebSocket recovery、exit/restart、AI session、P0/P1 closure）。本轮范围固定为单台测试机上的 Revit 2019，`multi_device` 已从当前必需轨道和 P0/P1 闭环材料中退休。此前持久化的 schema v2 批次仍可校验加载，并在内存中移除该退休轨道；schema v1 中的历史多设备轨道继续冻结只读。自动轨道只接受同场景、终态、`evidence_integrity=VERIFIED` 且完整落在批次授权 UTC 窗口内的 `run_id`；后续轨道必须匹配冻结环境。人工轨道只接受登记状态、复核人别名、`controlled-evidence:` 引用和授权窗口内 UTC。v1 批次标为 legacy 2.0.3 并冻结只读，不自动换轨或链接新 run。
 
 人工状态除原有值外还包括 `NOT_AUTHORIZED`、`NOT_APPLICABLE`、`DEFERRED_BY_DESIGN` 和 `RISK_ACCEPTED`。`NOT_APPLICABLE` 只允许 legacy bootstrap；`RISK_ACCEPTED` 只允许 update E2E，二者都要求受控证据。未授权、deferred 和 inconclusive 保持 `INCOMPLETE`；失败、阻断或证据失效形成 `BLOCKED`。`READY_FOR_OWNER_REVIEW` 只表示固定材料齐备，可能仍含已明确标出的更新风险例外；它不是整体 PASS，也不构成切流授权。
 
-`scripts/New-ManualAcceptanceEvidence.ps1` 是人工轨道的受控本机记录入口。调用者提供 `-BatchId`、`-TrackId`、`-Status`、`-ReviewerAlias`、`-ObservedAtUtc` 和 `-Checklist`；`-Checklist` 是 PowerShell hashtable，键集合由 `track_id` 固定且每个值必须为布尔值。脚本只接受 schema v2 登记的 12 条人工轨道及其目录允许状态，只原子写入已忽略的 `runtime/manual-evidence/<batch_id>/<slug>.json`，成功时 stdout 只返回 `controlled-evidence:<slug>`。它不接收自由文本、路径、完整 Credential、设备 ID、代理地址、Token、Key、Prompt、Command 正文或完整制品摘要；该引用只证明对应检查表已受控记录，不会自行把轨道或批次判为 PASS。`scripts/Test-ManualAcceptanceEvidence.ps1` 使用唯一测试批次验证全部 12 条轨道及 fail-closed 输入，结束时只删除自己创建的测试批次，不碰既有现场证据。
+`scripts/New-ManualAcceptanceEvidence.ps1` 是人工轨道的受控本机记录入口。调用者提供 `-BatchId`、`-TrackId`、`-Status`、`-ReviewerAlias`、`-ObservedAtUtc` 和 `-Checklist`；`-Checklist` 是 PowerShell hashtable，键集合由 `track_id` 固定且每个值必须为布尔值。脚本只接受 schema v2 登记的 11 条人工轨道及其目录允许状态，只原子写入已忽略的 `runtime/manual-evidence/<batch_id>/<slug>.json`，成功时 stdout 只返回 `controlled-evidence:<slug>`。它不接收自由文本、路径、完整 Credential、设备 ID、代理地址、Token、Key、Prompt、Command 正文或完整制品摘要；该引用只证明对应检查表已受控记录，不会自行把轨道或批次判为 PASS。`scripts/Test-ManualAcceptanceEvidence.ps1` 使用唯一测试批次验证全部 11 条轨道及 fail-closed 输入，结束时只删除自己创建的测试批次，不碰既有现场证据。
 
 ## 受控调度契约
 

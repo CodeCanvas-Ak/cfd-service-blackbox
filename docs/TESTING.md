@@ -22,9 +22,8 @@
 | Executor/Registry | 本项目固定场景 + 人工 UI 对照 | 正式 API 的版本、在线状态、Registry 摘要符合契约 | UI 汇总一致、Command 业务正确 |
 | 固定只读 Command | 本项目固定场景 + 独立 Revit Oracle | 固定请求的外部生命周期和结构化结果符合契约 | 仅凭 completed 证明结果正确或模型未修改 |
 | SSE 安全负例 | 本项目固定场景 | OPTIONS、空对象、非法 JSON 安全终止且不发送 Prompt | 正常 AI、模型回复或工具调用 |
-| 人工客户端链路 | 新测试人员在批准的 Windows/Revit 环境实操 | 下载、安装、首次连接、页面可理解、失败提示、退出重启 | 服务端全部接口长期稳定 |
-| WebSocket 协议 | 真实 Executor/Floating 或批准工具 | 升级、认证、上下线、重连和身份隔离 | Command 业务结果正确 |
-| 多设备与恢复 | 两台专用设备 + 负责人安排 | 身份不串联、断线可见、恢复正常 | 其他设备和长期容量表现 |
+| 人工客户端链路 | 测试人员在受控 Windows/Revit 2019 环境实操 | 下载、安装、首次连接、页面可理解、失败提示、退出重启 | 服务端全部接口长期稳定 |
+| WebSocket 协议 | 真实 Executor/Floating 或固定协议工具 | 升级、认证、上下线和重连 | Command 业务结果正确 |
 | 切流汇总 | 汇总上述全部轨道和问题关闭证据 | 是否具备切流基础 | 自动取得切流授权 |
 
 各轨道不能互相替代。Runner 的 `PASSED` 只代表该固定场景，不代表完整切流 PASS。
@@ -234,7 +233,6 @@ Executor / Registry：Pass / Fail / 未执行；run_id=
 SSE 安全负例：Pass / Fail / 未执行；run_id=
 客户端安装与连接：Pass / Fail / 未执行
 错误与断线恢复：Pass / Fail / 未执行
-多设备身份隔离：Pass / Fail / 未执行
 WebSocket：Pass / Fail / 未执行
 正常退出与再次启动：Pass / Fail / 未执行
 

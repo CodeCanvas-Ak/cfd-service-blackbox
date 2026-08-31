@@ -4,7 +4,7 @@
 
 `cfd-service-blackbox` 是独立的 Windows/.NET 8 ASP.NET Core 本机服务，固定监听 `127.0.0.1:43120`。它把正式服务器切流方案中适合固定 HTTP 自动化的部分转成版本化场景，并保存脱敏、不可变的本机证据。
 
-当前正式审计目标是 `http://XZA000766616.lhwork.net/`（默认 HTTP 80），产品短主机由固定 authority 使用，版本基线为 Revit 2019 / Executor 2.0.6。正式接口权威见 [`reference/revit-executor-test-plan.md`](./reference/revit-executor-test-plan.md)。人工安装、代理、真实 Revit UI、WebSocket 认证、多设备、正常 AI 和独立业务 Oracle 不由本服务单独完成。
+当前正式审计目标是 `http://XZA000766616.lhwork.net/`（默认 HTTP 80），产品短主机由固定 authority 使用，版本基线为 Revit 2019 / Executor 2.0.6。正式接口权威见 [`reference/revit-executor-test-plan.md`](./reference/revit-executor-test-plan.md)。人工安装、代理、真实 Revit UI、WebSocket 认证、正常 AI 和独立业务 Oracle 不由本服务单独完成；多设备已从当前单机 Revit 2019 验收范围退休。
 
 同级 `cfd-proof-runner` 是独立 UIA 项目，监听 `43119`；本项目不引用它的源码、解决方案或运行时。
 
