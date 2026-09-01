@@ -56,6 +56,17 @@ const assertionLabels: Record<string, string> = {
   validation_error: "返回 validation 错误",
   error_event: "返回错误事件",
   terminal_event: "返回终止事件",
+  event_order_tool_result_tool_result_assistant_terminal: "事件按 tool → result → tool → result → assistant → terminal 顺序",
+  exactly_two_tool_calls: "恰好产生两次 Tool 调用",
+  exactly_two_command_results: "恰好产生两次 Command 结果",
+  fixed_first_command_present: "包含固定首个只读 Command",
+  approved_second_command_present: "包含已批准的第二个只读 Command",
+  content_type_zip: "返回 ZIP 技能包类型",
+  response_non_empty: "技能包响应非空",
+  zip_marker_valid: "ZIP 文件标记有效",
+  size_match: "技能包大小符合登记契约",
+  sha256_match: "技能包摘要符合登记契约",
+  body_not_truncated: "技能包响应未截断",
   json_object: "响应是可解析的 JSON 对象",
 };
 

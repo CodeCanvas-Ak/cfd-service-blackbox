@@ -265,6 +265,44 @@ describe("blackboxApi acceptance batches", () => {
     await expect(blackboxApi.getAcceptanceBatches()).rejects.toThrow("服务返回的验收批次列表不完整。");
   });
 
+  it("validates redacted orchestration and skill package summaries in their automated tracks", async () => {
+    const orchestrationSummary = {
+      http_status: 200,
+      content_type: "text/event-stream",
+      event_order: ["tool_call", "command_result", "tool_call", "command_result", "assistant", "done"],
+      tool_event_count: 2,
+      command_result_count: 2,
+      retry_event_count: 0,
+      first_business_event_ms: 120,
+      terminal_event: "done",
+      terminal_event_ms: 1_200,
+      conversation_persisted: true,
+      command_id_fingerprints: ["fp-a", "fp-b"],
+    };
+    const skillPackageSummary = {
+      http_status: 200,
+      content_type: "application/zip",
+      response_bytes: 12_345,
+      file_name: "revit-command-skill.zip",
+      is_zip: true,
+      size_verified: true,
+      hash_verified: null,
+    };
+    const withTracks = {
+      ...batch,
+      tracks: [
+        ...batch.tracks,
+        { track_id: "ai_command_orchestration", title: "AI", description: "编排", requirement_ids: [], allowed_statuses: [], kind: "AUTOMATED", scenario_id: "service.blackbox.ai-command-orchestration.v1", status: "PASSED", ai_command_orchestration_summary: orchestrationSummary },
+        { track_id: "skill_package", title: "Skill", description: "下载", requirement_ids: [], allowed_statuses: [], kind: "AUTOMATED", scenario_id: "service.blackbox.revit-command-skill-package.v1", status: "PASSED", skill_package_summary: skillPackageSummary },
+      ],
+    };
+    requestJsonMock.mockResolvedValueOnce({ batches: [withTracks] });
+    await expect(blackboxApi.getAcceptanceBatches()).resolves.toEqual({ batches: [withTracks] });
+
+    requestJsonMock.mockResolvedValueOnce({ batches: [{ ...withTracks, tracks: withTracks.tracks.map((track) => track.track_id === "skill_package" ? { ...track, skill_package_summary: { ...skillPackageSummary, response_bytes: -1 } } : track) }] });
+    await expect(blackboxApi.getAcceptanceBatches()).rejects.toThrow("服务返回的验收批次列表不完整。");
+  });
+
   it("submits the full authorization reference only in the create request", async () => {
     const request = {
       label: batch.label,

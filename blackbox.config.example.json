@@ -6,6 +6,14 @@
   "allow_executor_observation": false,
   "allow_command_tests": false,
   "allow_sse_negative_tests": false,
+  "allow_ai_command_orchestration": false,
+  "ai_orchestration_second_command_id": null,
+  "skill_package_path": null,
+  "expected_skill_package_file_name": null,
+  "expected_skill_package_content_type": null,
+  "expected_skill_package_size_bytes": null,
+  "expected_skill_package_sha256": null,
+  "require_skill_package_zip": true,
   "expected_revit_version": "2019",
   "expected_executor_version": "2.0.6",
   "expected_setup_size_bytes": null,
@@ -24,5 +32,7 @@
   "schedule_weekdays": [1, 2, 3, 4, 5],
   "schedule_authorization_reference": null,
   "schedule_authorized_from_utc": null,
-  "schedule_authorized_until_utc": null
+  "schedule_authorized_until_utc": null,
+  "local_availability_monitor_enabled": false,
+  "local_availability_monitor_interval_seconds": 900
 }

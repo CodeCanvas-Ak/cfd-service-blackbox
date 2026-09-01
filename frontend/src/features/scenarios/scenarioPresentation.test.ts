@@ -8,6 +8,8 @@ const expectedKnownScenarios = {
   "service.blackbox.executor-readonly.v3": "Revit 客户端连接检查",
   "service.blackbox.command-readonly.v3": "Revit 信息读取检查",
   "service.blackbox.sse-negative.v2": "异常请求处理检查",
+  "service.blackbox.ai-command-orchestration.v1": "AI 命令编排检查",
+  "service.blackbox.revit-command-skill-package.v1": "Revit 命令开发技能包检查",
 } as const;
 
 describe("scenario presentation", () => {
@@ -42,5 +44,10 @@ describe("scenario presentation", () => {
       title: "未命名检查",
       description: "暂无检查说明。",
     });
+  });
+
+  it("marks the AI orchestration and skill package scenarios with stable badges", () => {
+    expect(getScenarioPresentation({ id: "service.blackbox.ai-command-orchestration.v1" }).badge).toBe("AI · Command");
+    expect(getScenarioPresentation({ id: "service.blackbox.revit-command-skill-package.v1" }).badge).toBe("下载契约");
   });
 });

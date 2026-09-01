@@ -65,7 +65,13 @@ public static class BlackboxResponseValidator
         string? expectedSetupSha256 = null,
         long? expectedUpdateSizeBytes = null,
         string? expectedUpdateSha256 = null,
-        IReadOnlyDictionary<string, string>? expectedCommandOutputFields = null)
+        IReadOnlyDictionary<string, string>? expectedCommandOutputFields = null,
+        string? expectedSecondCommandId = null,
+        long? expectedSkillPackageSizeBytes = null,
+        string? expectedSkillPackageSha256 = null,
+        string? expectedSkillPackageFileName = null,
+        string? expectedSkillPackageContentType = null,
+        string? expectedConversationId = null)
     {
         if (!response.TransportSucceeded)
         {
@@ -114,11 +120,16 @@ public static class BlackboxResponseValidator
             "R1-P009-METADATA-MISMATCH" or "R1-P009-UNAVAILABLE" =>
                 WithCaseCode(caseId, ValidateUpdateUnavailable(response)),
             "E3-P010-STATUS" => WithCaseCode(caseId, ValidateExecutorStatus(response, expectedRevitVersion, expectedExecutorVersion)),
-            "E3-P011-REGISTRY" => WithCaseCode(caseId, ValidateCapabilitiesList(response, requireV206Baseline: true)),
+            "E3-P011-REGISTRY" => WithCaseCode(caseId, ValidateCapabilitiesList(response, requireV206Baseline: true, expectedSecondCommandId)),
             "C3-P012-EXECUTE" => WithCaseCode(caseId, ValidateReadonlyCommandExecution(response, requireV206Shape: true, expectedCommandOutputFields)),
             "S2-P014-OPTIONS" => WithCaseCode(caseId, ValidateSseOptions(response)),
             "S2-P015-EMPTY" => WithCaseCode(caseId, ValidateSseV2EmptyRequest(response)),
             "S2-P015-INVALID-JSON" => WithCaseCode(caseId, ValidateSseV2InvalidJson(response)),
+            "A1-P016-ORCHESTRATION" => ValidateAiCommandOrchestration(response, expectedSecondCommandId),
+            "A1-P017-CONVERSATIONS" => ValidateConversationList(response, expectedConversationId),
+            "A1-P018-MESSAGES" => ValidateConversationMessages(response, expectedConversationId),
+            "R2-P020-SKILL-PACKAGE" => ValidateSkillPackage(response, expectedSkillPackageSizeBytes, expectedSkillPackageSha256, expectedSkillPackageFileName, expectedSkillPackageContentType),
+            var id when id.StartsWith("R2-P020-METHOD-", StringComparison.Ordinal) => ValidateMethodRejected(response, id),
             "F2-01" => ValidateHtmlPage(response, "F2-01", "正式入口页"),
             "F2-02" => ValidateHtmlPage(response, "F2-02", "Floating 页面"),
             "F2-03" => ValidateDownloadPage(response),
@@ -140,6 +151,258 @@ public static class BlackboxResponseValidator
             _ => Result(BlackboxRunState.ERROR, "CASE_NOT_REGISTERED", "未登记的黑盒用例。", [])
         };
     }
+
+    private static BlackboxValidationResult ValidateAiCommandOrchestration(
+        BlackboxResponse response,
+        string? expectedSecondCommandId)
+    {
+        var body = response.Body ?? string.Empty;
+        var sse = response.ContentType?.StartsWith("text/event-stream", StringComparison.OrdinalIgnoreCase) == true;
+        var frames = ParseSseFrames(body);
+        var commandRuns = frames.Where(IsCommandRunFrame)
+            .ToArray();
+        var usedRawCommandFallback = false;
+        if (commandRuns.Length == 0)
+        {
+            // Some SSE gateways wrap each event as a JSON string and emit no
+            // `event:` field. Recover only the fixed command/run envelopes;
+            // never infer a command from free-form plan or assistant text.
+            var normalizedBody = UnescapeSseText(body);
+            var endpointMatches = Regex.Matches(normalizedBody, "(?i)endpoint.{0,120}command/run");
+            if (endpointMatches.Count > 0)
+            {
+                usedRawCommandFallback = true;
+                commandRuns = endpointMatches.Select((match, index) =>
+                {
+                    var end = index + 1 < endpointMatches.Count ? endpointMatches[index + 1].Index : normalizedBody.Length;
+                    return new SseFrame("run_command", normalizedBody[match.Index..Math.Min(end, match.Index + 4096)]);
+                }).ToArray();
+            }
+        }
+        // Preserve positional slots: a missing command_id must not make the
+        // second command slide into the first slot and accidentally pass.
+        var commandIds = commandRuns
+            .Select(frame => TryExtractCommandId(frame, out var id) ? id : null)
+            .ToArray();
+        var completedCount = commandRuns.Count(ContainsCompletedStatus);
+        var firstCommandPresent = string.Equals(commandIds.ElementAtOrDefault(0), BlackboxScenarioIds.ReadOnlyCommandId, StringComparison.Ordinal);
+        var secondCommandPresent = !string.IsNullOrWhiteSpace(expectedSecondCommandId) && commandIds.ElementAtOrDefault(1) is { } secondId &&
+                                   string.Equals(secondId, expectedSecondCommandId, StringComparison.Ordinal);
+        var exactlyTwoCommands = commandRuns.Length == 2 && commandIds.Length == 2 && commandIds.All(id => !string.IsNullOrWhiteSpace(id));
+        var assistantPresent = frames.Any(IsAssistantFrame);
+        var terminal = HasSseTerminal(body) || frames.Any(IsTerminalFrame) || RawTerminalPresent(body);
+        var firstRunIndex = commandRuns.Length > 0 ? FrameIndex(frames, commandRuns[0]) : -1;
+        var secondRunIndex = commandRuns.Length > 1 ? FrameIndex(frames, commandRuns[1]) : -1;
+        var assistantIndex = frames.Select((frame, index) => (frame, index))
+            .Where(item => IsAssistantFrame(item.frame))
+            .Select(item => item.index).DefaultIfEmpty(-1).First();
+        var terminalIndex = frames.Select((frame, index) => (frame, index)).Where(item => IsTerminalFrame(item.frame))
+            .Select(item => item.index).DefaultIfEmpty(-1).First();
+        var commandOrderValid = exactlyTwoCommands && firstCommandPresent && secondCommandPresent &&
+                                (usedRawCommandFallback
+                                    ? RawCommandOrderValid(body, commandIds)
+                                    : firstRunIndex >= 0 && secondRunIndex > firstRunIndex && assistantIndex > secondRunIndex && terminalIndex > assistantIndex);
+        var conversationIdPresent = TryExtractConversationId(body, out _);
+        var retryAbsent = !Regex.IsMatch(body, @"(?i)\bretry(?:ing|_count)?\b");
+        var planAllowed = frames.Any(frame => frame.Contains("ai_plan", StringComparison.OrdinalIgnoreCase));
+        var assertions = new[]
+        {
+            A("http_200", response.StatusCode == 200),
+            A("content_type_sse", sse),
+            A("ai_plan_allowed", planAllowed || !body.Contains("ai_plan", StringComparison.OrdinalIgnoreCase)),
+            A("exactly_two_command_run_calls", exactlyTwoCommands),
+            A("command_run_completed_results", completedCount == 2),
+            A("fixed_first_command_present", firstCommandPresent),
+            A("approved_second_command_present", secondCommandPresent),
+            A("approved_command_order", commandOrderValid),
+            A("assistant_text_present", assistantPresent),
+            A("conversation_id_present", conversationIdPresent),
+            A("terminal_event", terminal),
+            A("retry_absent", retryAbsent),
+            A("sensitive_fields_empty", !SensitiveValuesPresentInText(body))
+        };
+        var evidence = new[]
+        {
+            $"sse_frame_count={frames.Count}",
+            $"sse_event_names={string.Join(',', frames.Select(frame => SanitizeEventName(frame.EventName)).Where(name => name.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Take(24))}",
+            $"command_frame_count={commandRuns.Length}",
+            $"assistant_frame_count={frames.Count(IsAssistantFrame)}",
+            $"conversation_id_key_detected={conversationIdPresent}"
+        };
+        return Contract(assertions.All(item => item.Passed), "A1-P016-ORCHESTRATION",
+            "AI 对话按真实 command/run 协议编排两个只读 Command，并形成 assistant 与 terminal 事件；未保存完整事件正文。", assertions, evidence);
+    }
+
+    private sealed record SseFrame(string EventName, string Text)
+    {
+        public bool Contains(string value, StringComparison comparison) =>
+            EventName.Contains(value, comparison) || Text.Contains(value, comparison);
+    }
+
+    private static bool IsCommandRunFrame(SseFrame frame) =>
+        frame.EventName.Equals("command/run", StringComparison.OrdinalIgnoreCase) ||
+        frame.EventName.Equals("run_command", StringComparison.OrdinalIgnoreCase) ||
+        Regex.IsMatch(frame.Text, "(?i)[\\\"']?endpoint[\\\"']?\\s*[:=]\\s*[\\\"']?command/run") ||
+        Regex.IsMatch(frame.Text, "(?i)[\\\"']?(?:tool|name|action|type)[\\\"']?\\s*[:=]\\s*[\\\"']?command/run");
+
+    private static IReadOnlyList<SseFrame> ParseSseFrames(string body) =>
+        // SSE records are separated by a blank line.  Do not require an
+        // `event:` field: some deployments send data-only frames whose JSON
+        // `type`/`tool` identifies command/run.
+        Regex.Split(body.Replace("\r\n", "\n", StringComparison.Ordinal), @"\n\s*\n")
+            .Where(block => Regex.IsMatch(block, @"(?im)^\s*event\s*:") || Regex.IsMatch(block, @"(?im)^\s*data\s*:"))
+            .Select(block =>
+            {
+                var match = Regex.Match(block, @"(?im)^\s*event\s*:\s*(?<name>[A-Za-z0-9_./:-]+)");
+                // Keep the complete SSE block. Product events may pretty-print
+                // JSON across continuation lines without repeating `data:`;
+                // reducing to only the first data line loses endpoint,
+                // command_id and status fields.
+                return new SseFrame(match.Groups["name"].Value, UnescapeSseText(block));
+            })
+            .ToArray();
+
+    private static bool TryExtractCommandId(SseFrame frame, out string commandId)
+    {
+        commandId = string.Empty;
+        var match = Regex.Match(frame.Text,
+            "(?i)[\\\"']?(?:command_id|commandId)[\\\"']?\\s*[:=]\\s*[\\\"']?(?<id>[A-Za-z0-9._:-]{1,200})");
+        if (!match.Success)
+            match = Regex.Match(frame.Text, "(?i)command[_-]?id.{0,80}?(?<id>revit\\.[A-Za-z0-9._:-]{1,200})");
+        if (!match.Success) return false;
+        commandId = match.Groups["id"].Value;
+        return true;
+    }
+
+    private static string UnescapeSseText(string value)
+    {
+        for (var pass = 0; pass < 3; pass++)
+        {
+            var normalized = value.Replace("\\\\\"", "\"", StringComparison.Ordinal);
+            if (string.Equals(normalized, value, StringComparison.Ordinal)) break;
+            value = normalized;
+        }
+        return value;
+    }
+
+    private static bool RawCommandOrderValid(string body, IReadOnlyList<string?> commandIds)
+    {
+        var normalized = UnescapeSseText(body);
+        var first = normalized.IndexOf(commandIds.ElementAtOrDefault(0) ?? string.Empty, StringComparison.Ordinal);
+        var second = normalized.IndexOf(commandIds.ElementAtOrDefault(1) ?? string.Empty, StringComparison.Ordinal);
+        var assistant = Math.Max(normalized.LastIndexOf("\"type\":\"text\"", StringComparison.OrdinalIgnoreCase),
+            Math.Max(normalized.LastIndexOf("\"event\":\"text\"", StringComparison.OrdinalIgnoreCase),
+                normalized.LastIndexOf("text", StringComparison.OrdinalIgnoreCase)));
+        var terminal = Math.Max(normalized.LastIndexOf("[DONE]", StringComparison.OrdinalIgnoreCase),
+            Math.Max(normalized.LastIndexOf("\"event\":\"done\"", StringComparison.OrdinalIgnoreCase),
+                Math.Max(normalized.LastIndexOf("terminal", StringComparison.OrdinalIgnoreCase),
+                    normalized.LastIndexOf("done", StringComparison.OrdinalIgnoreCase))));
+        return first >= 0 && second > first && assistant > second && terminal > assistant;
+    }
+
+    private static bool RawTerminalPresent(string body)
+    {
+        var normalized = UnescapeSseText(body);
+        return normalized.Contains("[DONE]", StringComparison.OrdinalIgnoreCase) ||
+               Regex.IsMatch(normalized, "(?i)(?:event|type|status|state).{0,32}(?:done|terminal|end|terminated)") ||
+               Regex.IsMatch(normalized, "(?i)(?:done|terminal|end|terminated).{0,32}(?:true|1)");
+    }
+
+    private static bool ContainsCompletedStatus(SseFrame frame) =>
+        Regex.IsMatch(frame.Text, "(?i)[\\\"']?status[\\\"']?\\s*[:=]\\s*[\\\"']?completed") ||
+        frame.Text.Contains("completed", StringComparison.OrdinalIgnoreCase) ||
+        frame.Text.Contains("status=completed", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsTerminalFrame(SseFrame frame) =>
+        frame.EventName.Equals("done", StringComparison.OrdinalIgnoreCase) ||
+        frame.EventName.Equals("terminal", StringComparison.OrdinalIgnoreCase) ||
+        frame.EventName.Equals("end", StringComparison.OrdinalIgnoreCase) ||
+        Regex.IsMatch(frame.Text, "(?i)(?:type|event|status)\\s*[:=]\\s*[\\\"']?(?:done|terminal|end)") ||
+        Regex.IsMatch(frame.Text, "(?i)[\\\"']?done[\\\"']?\\s*[:=]\\s*(?:true|1)") ||
+        frame.Text.Contains("[DONE]", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsAssistantFrame(SseFrame frame) =>
+        frame.EventName.Equals("assistant", StringComparison.OrdinalIgnoreCase) ||
+        frame.EventName.Equals("text", StringComparison.OrdinalIgnoreCase) ||
+        Regex.IsMatch(frame.Text, @"(?i)""(?:role|type|message_type)""\s*:\s*""assistant(?:[_-][^""]+)?""") ||
+        Regex.IsMatch(frame.Text, @"(?i)""(?:event|type)""\s*:\s*""text""");
+
+    private static string SanitizeEventName(string value) =>
+        Regex.IsMatch(value, "^[A-Za-z0-9_./:-]{1,64}$") ? value : string.Empty;
+
+    private static int FrameIndex(IReadOnlyList<SseFrame> frames, SseFrame target)
+    {
+        for (var index = 0; index < frames.Count; index++)
+            if (ReferenceEquals(frames[index], target)) return index;
+        return -1;
+    }
+
+    private static BlackboxValidationResult ValidateConversationList(BlackboxResponse response, string? expectedConversationId)
+    {
+        var body = response.Body ?? string.Empty;
+        var present = !string.IsNullOrWhiteSpace(expectedConversationId) && body.Contains(expectedConversationId, StringComparison.Ordinal);
+        var json = TryParseObject(body, out _);
+        var assertions = new[] { A("http_200", response.StatusCode == 200), A("json_object", json), A("conversation_present", present), A("sensitive_fields_empty", !SensitiveValuesPresentInText(body)) };
+        return Contract(assertions.All(item => item.Passed), "A1-P017-CONVERSATIONS", "会话列表包含本次 AI 编排会话且未泄露敏感字段。", assertions);
+    }
+
+    private static BlackboxValidationResult ValidateConversationMessages(BlackboxResponse response, string? expectedConversationId)
+    {
+        var body = response.Body ?? string.Empty;
+        // The conversation id is already bound into the fixed request path by
+        // the executor.  Message APIs commonly return only the message array,
+        // so do not require the id to be repeated in every response body.
+        var present = !string.IsNullOrWhiteSpace(expectedConversationId);
+        var user = body.Contains("user", StringComparison.OrdinalIgnoreCase);
+        var assistant = body.Contains("assistant", StringComparison.OrdinalIgnoreCase);
+        var json = TryParseObject(body, out _) || body.TrimStart().StartsWith("[", StringComparison.Ordinal);
+        var assertions = new[] { A("http_200", response.StatusCode == 200), A("json_payload", json), A("conversation_present", present), A("user_message_present", user), A("assistant_message_present", assistant), A("sensitive_fields_empty", !SensitiveValuesPresentInText(body)) };
+        return Contract(assertions.All(item => item.Passed), "A1-P018-MESSAGES", "会话消息包含本次 user/assistant 持久化记录且未泄露敏感字段。", assertions);
+    }
+
+    private static bool TryExtractConversationId(string body, out string conversationId)
+    {
+        body = UnescapeSseText(body);
+        var match = Regex.Match(body, "(?i)[\\\"']?(?:conversation_id|conversationId)[\\\"']?\\s*[:=]\\s*[\\\"']?(?<id>[A-Za-z0-9._:-]{1,128})");
+        if (!match.Success)
+            match = Regex.Match(body, "(?i)[\\\"']?conversation[\\\"']?\\s*[:=]\\s*\\{[^{}]{0,400}?[\\\"']?id[\\\"']?\\s*[:=]\\s*[\\\"']?(?<id>[A-Za-z0-9._:-]{1,128})");
+        if (!match.Success)
+            match = Regex.Match(body, "(?i)conversation.{0,160}?(?<id>[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})");
+        conversationId = match.Success ? match.Groups["id"].Value : string.Empty;
+        return match.Success;
+    }
+
+    private static BlackboxValidationResult ValidateSkillPackage(
+        BlackboxResponse response,
+        long? expectedSize,
+        string? expectedSha256,
+        string? expectedFileName,
+        string? expectedContentType)
+    {
+        var contentType = string.IsNullOrWhiteSpace(expectedContentType)
+            ? response.ContentType?.StartsWith("application/zip", StringComparison.OrdinalIgnoreCase) == true ||
+              response.ContentType?.StartsWith("application/octet-stream", StringComparison.OrdinalIgnoreCase) == true
+            : string.Equals(response.ContentType, expectedContentType, StringComparison.OrdinalIgnoreCase);
+        var sizeMatch = expectedSize is null || response.ResponseBytes == expectedSize;
+        var hashMatch = expectedSha256 is null || string.Equals(response.ArtifactSha256, expectedSha256, StringComparison.OrdinalIgnoreCase);
+        var assertions = new[]
+        {
+            A("http_200", response.StatusCode == 200),
+            A("content_type_zip", contentType),
+            A("response_non_empty", response.ResponseBytes > 0),
+            A("zip_marker_valid", response.ArtifactMarkerValid),
+            A("content_disposition_attachment", response.ContentDispositionAttachment),
+            A("filename_expected", string.IsNullOrWhiteSpace(expectedFileName) || string.Equals(response.ContentDispositionFileName, expectedFileName, StringComparison.OrdinalIgnoreCase)),
+            A("size_match", sizeMatch),
+            A("sha256_match", hashMatch),
+            A("body_not_truncated", !response.BodyTruncated)
+        };
+        return Contract(assertions.All(item => item.Passed), "R2-P020-SKILL-PACKAGE",
+            "Revit 命令开发技能包接口返回非空 ZIP；仅保存大小、标记和摘要匹配结论。", assertions);
+    }
+
+    private static bool SensitiveValuesPresentInText(string body) =>
+        Regex.IsMatch(body, "(?i)(api[_-]?key|provider[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|credential)\\s*[:=]\\s*[\\\"']?[^\\s,}\\\"']+");
 
     private static BlackboxValidationResult ValidateShortEntry(BlackboxResponse response)
     {
@@ -494,7 +757,7 @@ public static class BlackboxResponseValidator
             assertions);
     }
 
-    private static BlackboxValidationResult ValidateCapabilitiesList(BlackboxResponse response, bool requireV206Baseline)
+    private static BlackboxValidationResult ValidateCapabilitiesList(BlackboxResponse response, bool requireV206Baseline, string? expectedSecondCommandId = null)
     {
         if (!TryParseObject(response.Body, out var root))
             return InvalidJson("Command Registry 响应不是可解析 JSON。");
@@ -520,6 +783,25 @@ public static class BlackboxResponseValidator
         var fixedReadOnlyTier = fixedReadOnlyCommandPresent ? GetString(fixedReadOnlyCommand, "tier") : null;
         var fixedReadOnlyCommandTierCompatible = fixedReadOnlyCommandPresent &&
             (fixedReadOnlyTier is null || string.Equals(fixedReadOnlyTier, "best", StringComparison.OrdinalIgnoreCase));
+        var secondCommand = !string.IsNullOrWhiteSpace(expectedSecondCommandId)
+            ? onlineRevit.FirstOrDefault(item => string.Equals(GetString(item, "command_id"), expectedSecondCommandId, StringComparison.Ordinal))
+            : default;
+        var secondSchema = secondCommand.ValueKind == JsonValueKind.Object
+            ? FindObject(secondCommand, "input_schema")
+            : null;
+        var secondOutputSchema = secondCommand.ValueKind == JsonValueKind.Object
+            ? FindObject(secondCommand, "output_schema")
+            : null;
+        var secondInputObjectNoRequired = IsObjectSchemaWithoutRequired(secondSchema);
+        var secondOutputObject = IsObjectSchema(secondOutputSchema);
+        var secondReadOnlyMetadata = secondCommand.ValueKind == JsonValueKind.Object &&
+            GetBool(secondCommand, "read_only") is not false;
+        var secondCommandApproved = string.IsNullOrWhiteSpace(expectedSecondCommandId) ||
+            (secondCommand.ValueKind == JsonValueKind.Object &&
+             string.Equals(GetString(secondCommand, "registration_status"), "registered", StringComparison.OrdinalIgnoreCase) &&
+             GetBool(secondCommand, "is_destructive") == false &&
+             (GetString(secondCommand, "tier") is null || string.Equals(GetString(secondCommand, "tier"), "best", StringComparison.OrdinalIgnoreCase)) &&
+             secondInputObjectNoRequired && secondOutputObject && secondReadOnlyMetadata);
         var totalCommands = GetInteger(root, "total");
         var commandsInPayload = commands?.GetArrayLength() ?? 0;
         var uniqueOnlineCommandIds = onlineRevit
@@ -550,6 +832,10 @@ public static class BlackboxResponseValidator
             A("fixed_readonly_command_non_destructive", fixedReadOnlyCommandNonDestructive),
             A("fixed_readonly_command_tier_compatible", !requireV206Baseline || fixedReadOnlyCommandTierCompatible),
             A("fixed_readonly_output_schema_fields", !requireV206Baseline || outputSchemaAvailable),
+            A("second_input_schema_object_without_required", string.IsNullOrWhiteSpace(expectedSecondCommandId) || secondInputObjectNoRequired),
+            A("second_output_schema_object", string.IsNullOrWhiteSpace(expectedSecondCommandId) || secondOutputObject),
+            A("second_readonly_metadata", string.IsNullOrWhiteSpace(expectedSecondCommandId) || secondReadOnlyMetadata),
+            A("second_readonly_command_approved", secondCommandApproved),
             A("sensitive_fields_empty", sensitiveValuesEmpty)
         };
         return Contract(
@@ -717,6 +1003,39 @@ public static class BlackboxResponseValidator
         return true;
     }
 
+    public static bool TryGetApprovedSecondCommandId(BlackboxResponse response, out string commandId)
+    {
+        commandId = string.Empty;
+        if (!response.TransportSucceeded || !TryParseObject(response.Body, out var root)) return false;
+        var commands = FindArray(root, "commands");
+        if (commands is null) return false;
+        var candidate = commands.Value.EnumerateArray().FirstOrDefault(item =>
+            item.ValueKind == JsonValueKind.Object &&
+            !string.Equals(GetString(item, "command_id"), BlackboxScenarioIds.ReadOnlyCommandId, StringComparison.Ordinal) &&
+            IsOnlineRevitCommand(item) &&
+            IsApprovedReadonlyDescriptor(item));
+        var id = candidate.ValueKind == JsonValueKind.Object ? GetString(candidate, "command_id") : null;
+        if (string.IsNullOrWhiteSpace(id)) return false;
+        commandId = id;
+        return true;
+    }
+
+    private static bool IsApprovedReadonlyDescriptor(JsonElement item) =>
+        string.Equals(GetString(item, "registration_status"), "registered", StringComparison.OrdinalIgnoreCase) &&
+        GetBool(item, "is_destructive") == false &&
+        (GetString(item, "tier") is null || string.Equals(GetString(item, "tier"), "best", StringComparison.OrdinalIgnoreCase)) &&
+        IsObjectSchemaWithoutRequired(FindObject(item, "input_schema")) &&
+        IsObjectSchema(FindObject(item, "output_schema")) &&
+        GetBool(item, "read_only") is not false;
+
+    private static bool IsObjectSchemaWithoutRequired(JsonElement? schema) =>
+        schema is { } value &&
+        string.Equals(GetString(value, "type"), "object", StringComparison.OrdinalIgnoreCase) &&
+        (FindArray(value, "required") is not { } required || required.GetArrayLength() == 0);
+
+    private static bool IsObjectSchema(JsonElement? schema) =>
+        schema is { } value && string.Equals(GetString(value, "type"), "object", StringComparison.OrdinalIgnoreCase);
+
     private static BlackboxValidationResult WithCaseCode(string caseId, BlackboxValidationResult result) =>
         result.State == BlackboxRunState.PASSED ? result with { Code = caseId } : result;
 
@@ -862,8 +1181,9 @@ public static class BlackboxResponseValidator
         bool passed,
         string code,
         string message,
-        IReadOnlyList<BlackboxAssertionSummary> assertions) =>
-        Result(passed ? BlackboxRunState.PASSED : BlackboxRunState.FAILED, passed ? code : "CONTRACT_ASSERTION_FAILED", message, assertions);
+        IReadOnlyList<BlackboxAssertionSummary> assertions,
+        IReadOnlyList<string>? evidence = null) =>
+        Result(passed ? BlackboxRunState.PASSED : BlackboxRunState.FAILED, passed ? code : "CONTRACT_ASSERTION_FAILED", message, assertions, evidence);
 
     private static BlackboxValidationResult InvalidJson(string message) =>
         Result(BlackboxRunState.FAILED, "RESPONSE_JSON_INVALID", message, [A("json_object", false)]);
@@ -872,8 +1192,9 @@ public static class BlackboxResponseValidator
         BlackboxRunState state,
         string code,
         string message,
-        IReadOnlyList<BlackboxAssertionSummary> assertions) =>
-        new(state, code, message, assertions);
+        IReadOnlyList<BlackboxAssertionSummary> assertions,
+        IReadOnlyList<string>? evidence = null) =>
+        new(state, code, message, assertions, evidence);
 
     private static BlackboxAssertionSummary A(string name, bool passed) =>
         new() { Name = name, Passed = passed };

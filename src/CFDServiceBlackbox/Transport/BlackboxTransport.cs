@@ -17,7 +17,8 @@ public enum BlackboxArtifactKind
 {
     None,
     SetupExecutable,
-    UpdateZip
+    UpdateZip,
+    SkillPackageZip
 }
 
 public sealed record BlackboxRequest(
@@ -343,6 +344,8 @@ public sealed class HttpBlackboxTransport : IBlackboxTransport
         BlackboxArtifactKind.None => false,
         BlackboxArtifactKind.SetupExecutable => prefix.Length >= 2 && prefix[0] == (byte)'M' && prefix[1] == (byte)'Z',
         BlackboxArtifactKind.UpdateZip => prefix.Length >= 4 && prefix[0] == (byte)'P' && prefix[1] == (byte)'K' &&
+            prefix[2] is 3 or 5 or 7 && prefix[3] is 4 or 6 or 8,
+        BlackboxArtifactKind.SkillPackageZip => prefix.Length >= 4 && prefix[0] == (byte)'P' && prefix[1] == (byte)'K' &&
             prefix[2] is 3 or 5 or 7 && prefix[3] is 4 or 6 or 8,
         _ => false
     };

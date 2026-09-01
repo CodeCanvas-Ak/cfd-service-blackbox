@@ -96,7 +96,7 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
                 return;
             if (!string.IsNullOrWhiteSpace(_store.State.SuspendedReason)) return;
 
-            var plan = BlackboxScheduleCatalog.Current;
+            var plan = CurrentPlan();
             var configuration = CurrentConfiguration();
             if (plan is null || !configuration.Enabled || !configuration.Valid || !_options.IsScheduleWindowConfigurationValid) return;
 
@@ -104,7 +104,7 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
             var localNow = TimeZoneInfo.ConvertTime(now, _timeZone);
             if (!configuration.Weekdays.Contains(ToIsoWeekday(localNow.DayOfWeek))) return;
 
-            var scheduledLocal = AtLocalTime(localNow.Date, configuration.TimeLocal);
+            var scheduledLocal = ScheduledOccurrence(localNow, configuration, plan);
             var scheduledUtc = TimeZoneInfo.ConvertTimeToUtc(scheduledLocal, _timeZone);
             if (now < scheduledUtc) return;
             if (configuration.ConfiguredAtUtc.HasValue && scheduledUtc <= configuration.ConfiguredAtUtc.Value)
@@ -112,7 +112,7 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
 
             var occurrenceKey = OccurrenceKey(plan.ScheduleId, scheduledUtc);
             if (_store.HasOccurrence(occurrenceKey)) return;
-            if (!await _store.TryClaimAsync(occurrenceKey, scheduledUtc, now, cancellationToken).ConfigureAwait(false)) return;
+            if (!await _store.TryClaimAsync(plan.ScheduleId, occurrenceKey, scheduledUtc, now, cancellationToken).ConfigureAwait(false)) return;
             _store.State.TrackedOccurrenceKey = occurrenceKey;
             await _store.SaveStateAsync(cancellationToken).ConfigureAwait(false);
 
@@ -120,32 +120,32 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
             var windowEnd = AtLocalTime(localNow.Date, _options.ScheduleWindowEndLocal);
             if (scheduledLocal < windowStart || scheduledLocal > windowEnd)
             {
-                await RecordAsync("SKIPPED_OUTSIDE_WINDOW", occurrenceKey, scheduledUtc, now, null, "SCHEDULE_TIME_OUTSIDE_WINDOW", cancellationToken).ConfigureAwait(false);
+                await RecordAsync(plan.ScheduleId, "SKIPPED_OUTSIDE_WINDOW", occurrenceKey, scheduledUtc, now, null, "SCHEDULE_TIME_OUTSIDE_WINDOW", cancellationToken).ConfigureAwait(false);
                 return;
             }
 
             if (localNow.DateTime > windowEnd || now > scheduledUtc + PollAllowance)
             {
-                await RecordAsync("MISSED_DOWNTIME", occurrenceKey, scheduledUtc, now, null, "SCHEDULE_OCCURRENCE_MISSED", cancellationToken).ConfigureAwait(false);
+                await RecordAsync(plan.ScheduleId, "MISSED_DOWNTIME", occurrenceKey, scheduledUtc, now, null, "SCHEDULE_OCCURRENCE_MISSED", cancellationToken).ConfigureAwait(false);
                 return;
             }
 
             if (!HasConfiguredAuthorization() || !IsAuthorizationValid(scheduledUtc, now))
             {
-                await RecordAsync("SKIPPED_AUTH_WINDOW", occurrenceKey, scheduledUtc, now, null, "SCHEDULE_AUTHORIZATION_MISSING_OR_EXPIRED", cancellationToken).ConfigureAwait(false);
+                await RecordAsync(plan.ScheduleId, "SKIPPED_AUTH_WINDOW", occurrenceKey, scheduledUtc, now, null, "SCHEDULE_AUTHORIZATION_MISSING_OR_EXPIRED", cancellationToken).ConfigureAwait(false);
                 return;
             }
 
             var scenarioBlockedReason = ScenarioBlockedReason(configuration.ScenarioId);
             if (scenarioBlockedReason is not null)
             {
-                await RecordAsync("SKIPPED_GATE", occurrenceKey, scheduledUtc, now, null, scenarioBlockedReason, cancellationToken).ConfigureAwait(false);
+                await RecordAsync(plan.ScheduleId, "SKIPPED_GATE", occurrenceKey, scheduledUtc, now, null, scenarioBlockedReason, cancellationToken).ConfigureAwait(false);
                 return;
             }
 
             if (_runs.ActiveRunId is not null)
             {
-                await RecordAsync("SKIPPED_ACTIVE_RUN", occurrenceKey, scheduledUtc, now, null, "RUN_ALREADY_ACTIVE", cancellationToken).ConfigureAwait(false);
+                await RecordAsync(plan.ScheduleId, "SKIPPED_ACTIVE_RUN", occurrenceKey, scheduledUtc, now, null, "RUN_ALREADY_ACTIVE", cancellationToken).ConfigureAwait(false);
                 return;
             }
 
@@ -153,7 +153,7 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
                 configuration.ScenarioId,
                 new BlackboxRunStartContext(
                     BlackboxRunOrigins.Scheduled,
-                    BlackboxScheduleConstants.ScheduleId,
+                    plan.ScheduleId,
                     _options.ScheduleAuthorizationReference,
                     _options.ScheduleAuthorizedFromUtc,
                     _options.ScheduleAuthorizedUntilUtc),
@@ -163,13 +163,13 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
                 var status = string.Equals(started.ErrorCode, "RUN_ALREADY_ACTIVE", StringComparison.Ordinal)
                     ? "SKIPPED_ACTIVE_RUN"
                     : "SKIPPED_START_FAILED";
-                await RecordAsync(status, occurrenceKey, scheduledUtc, now, null, started.ErrorCode ?? "RUN_CREATE_FAILED", cancellationToken).ConfigureAwait(false);
+                await RecordAsync(plan.ScheduleId, status, occurrenceKey, scheduledUtc, now, null, started.ErrorCode ?? "RUN_CREATE_FAILED", cancellationToken).ConfigureAwait(false);
                 return;
             }
 
             _store.State.TrackedRunId = started.Run!.RunId;
             _store.State.TrackedOccurrenceKey = occurrenceKey;
-            await RecordAsync("STARTED", occurrenceKey, scheduledUtc, now, started.Run.RunId, null, cancellationToken).ConfigureAwait(false);
+            await RecordAsync(plan.ScheduleId, "STARTED", occurrenceKey, scheduledUtc, now, started.Run.RunId, null, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -183,7 +183,7 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var plan = BlackboxScheduleCatalog.Current;
+            var plan = CurrentPlan();
             var now = _clock.GetUtcNow();
             var snapshots = new List<BlackboxScheduleSnapshot> { BuildSnapshot(plan, now) };
             if (_store.HasLegacyArtifacts)
@@ -205,7 +205,7 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var plan = BlackboxScheduleCatalog.Current;
+            var plan = CurrentPlan();
             if (string.Equals(scheduleId, BlackboxScheduleConstants.LegacyScheduleId, StringComparison.OrdinalIgnoreCase))
                 return UpdateError("SCHEDULE_LEGACY_READ_ONLY", "旧 weekday.foundation.v1 计划已冻结，只允许读取。请配置新的 weekday.foundation.v2。");
             if (plan is null || !string.Equals(scheduleId, plan.ScheduleId, StringComparison.OrdinalIgnoreCase))
@@ -274,7 +274,7 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
                     await _store.AppendAsync(new BlackboxScheduleLedgerEntry
                     {
                         OccurrenceKey = _store.State.TrackedOccurrenceKey,
-                        ScheduleId = BlackboxScheduleConstants.ScheduleId,
+                        ScheduleId = CurrentPlan()?.ScheduleId ?? BlackboxScheduleConstants.ScheduleId,
                         Status = "COMPLETED",
                         ScheduledForUtc = _store.State.LastTrigger?.ScheduledForUtc ?? _clock.GetUtcNow(),
                         RecordedAtUtc = _clock.GetUtcNow(),
@@ -316,6 +316,7 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
     }
 
     private async Task RecordAsync(
+        string scheduleId,
         string status,
         string occurrenceKey,
         DateTimeOffset scheduledForUtc,
@@ -327,7 +328,7 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
         await _store.AppendAsync(new BlackboxScheduleLedgerEntry
         {
             OccurrenceKey = occurrenceKey,
-            ScheduleId = BlackboxScheduleConstants.ScheduleId,
+            ScheduleId = scheduleId,
             Status = status,
             ScheduledForUtc = scheduledForUtc,
             RecordedAtUtc = now,
@@ -356,7 +357,7 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
         var configuration = CurrentConfiguration();
         var next = plan is null || !configuration.Valid || !_options.IsScheduleWindowConfigurationValid
             ? null
-            : NextOccurrence(configuration, now);
+            : NextOccurrence(plan, configuration, now);
         return new BlackboxScheduleSnapshot
         {
             ScheduleId = plan?.ScheduleId ?? BlackboxScheduleConstants.ScheduleId,
@@ -450,21 +451,54 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
         scheduledForUtc <= _options.ScheduleAuthorizedUntilUtc &&
         now <= _options.ScheduleAuthorizedUntilUtc;
 
-    private bool IsCurrentPlanConfigured() =>
-        string.Equals(_options.SchedulePlanId, BlackboxScheduleConstants.PlanId, StringComparison.OrdinalIgnoreCase);
+    private BlackboxSchedulePlan CurrentPlan() =>
+        BlackboxScheduleCatalog.Find(_options.SchedulePlanId) is { } plan &&
+        !string.Equals(plan.PlanId, BlackboxScheduleConstants.LegacyPlanId, StringComparison.OrdinalIgnoreCase)
+            ? plan
+            : BlackboxScheduleCatalog.Find(BlackboxScheduleConstants.PlanId)!;
 
-    private DateTimeOffset? NextOccurrence(BlackboxScheduleConfiguration configuration, DateTimeOffset now)
+    private bool IsCurrentPlanConfigured() =>
+        string.Equals(_options.SchedulePlanId, BlackboxScheduleConstants.PlanId, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(_options.SchedulePlanId, BlackboxScheduleConstants.HourlyPlanId, StringComparison.OrdinalIgnoreCase);
+
+    private DateTimeOffset? NextOccurrence(
+        BlackboxSchedulePlan plan,
+        BlackboxScheduleConfiguration configuration,
+        DateTimeOffset now)
     {
         var localNow = TimeZoneInfo.ConvertTime(now, _timeZone);
         for (var offset = 0; offset <= 14; offset++)
         {
             var date = localNow.Date.AddDays(offset);
             if (!configuration.Weekdays.Contains(ToIsoWeekday(date.DayOfWeek))) continue;
-            var local = AtLocalTime(date, configuration.TimeLocal);
-            var utc = TimeZoneInfo.ConvertTimeToUtc(local, _timeZone);
-            if (utc > now) return utc;
+            var first = AtLocalTime(date, configuration.TimeLocal);
+            var last = AtLocalTime(date, _options.ScheduleWindowEndLocal);
+            var interval = plan.IntervalMinutes > 0
+                ? TimeSpan.FromMinutes(plan.IntervalMinutes)
+                : TimeSpan.Zero;
+            for (var local = first; local <= last; local = interval == TimeSpan.Zero ? last.AddTicks(1) : local.Add(interval))
+            {
+                var utc = TimeZoneInfo.ConvertTimeToUtc(local, _timeZone);
+                if (utc > now) return utc;
+            }
         }
         return null;
+    }
+
+    private DateTime ScheduledOccurrence(
+        DateTimeOffset localNowUtc,
+        BlackboxScheduleConfiguration configuration,
+        BlackboxSchedulePlan plan)
+    {
+        var localNow = TimeZoneInfo.ConvertTime(localNowUtc, _timeZone);
+        var first = AtLocalTime(localNow.Date, configuration.TimeLocal);
+        if (plan.IntervalMinutes <= 0 || localNow.DateTime < first)
+            return first;
+
+        var interval = TimeSpan.FromMinutes(plan.IntervalMinutes);
+        var elapsed = localNow.DateTime - first;
+        var periods = elapsed.Ticks / interval.Ticks;
+        return first.AddTicks(periods * interval.Ticks);
     }
 
     private BlackboxScheduleConfiguration CurrentConfiguration() =>

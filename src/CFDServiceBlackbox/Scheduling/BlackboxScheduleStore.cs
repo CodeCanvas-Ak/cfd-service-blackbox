@@ -86,6 +86,7 @@ internal sealed class BlackboxScheduleStore
     public bool HasOccurrence(string occurrenceKey) => _occurrences.Contains(occurrenceKey);
 
     public async Task<bool> TryClaimAsync(
+        string scheduleId,
         string occurrenceKey,
         DateTimeOffset scheduledForUtc,
         DateTimeOffset now,
@@ -97,7 +98,7 @@ internal sealed class BlackboxScheduleStore
             await AppendAsync(new BlackboxScheduleLedgerEntry
             {
                 OccurrenceKey = occurrenceKey,
-                ScheduleId = BlackboxScheduleConstants.ScheduleId,
+                ScheduleId = scheduleId,
                 Status = "CLAIMED",
                 ScheduledForUtc = scheduledForUtc,
                 RecordedAtUtc = now

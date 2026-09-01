@@ -78,7 +78,7 @@ cfd-service-blackbox/
 
 ```text
 BackgroundService
-  -> 固定 weekday.foundation.v2（Asia/Shanghai 工作日 10:00）
+  -> 固定 weekday.foundation.v2（工作日 10:00）或 hourly.foundation.v1（固定 60 分钟）
   -> 检查 09:00–18:00 窗口、显式 UTC 授权和 Foundation 门禁
   -> occurrence 台账声明，防止重启后重复触发
   -> 已有 active run 则跳过，不排队
@@ -99,6 +99,8 @@ BackgroundService
 | `service.blackbox.executor-readonly.v3` | P0-10～P0-11 | Revit 2019 / Executor 2.0.6、9 Addin / 66 Command Registry |
 | `service.blackbox.command-readonly.v3` | E3 前置、P0-12 | 固定只读执行与新响应 shape |
 | `service.blackbox.sse-negative.v2` | P0-14～P0-15 | OPTIONS、空对象、非法 JSON；不发送 Prompt |
+| `service.blackbox.ai-command-orchestration.v1` | P0-18 | 固定 AI SSE 工具编排、会话列表与消息持久化（P0-16/P0-17 仍由 `ai_session` 人工轨道复核） |
+| `service.blackbox.revit-command-skill-package.v1` | P0-20 | 固定技能包 GET、非空 ZIP 与 GET-only 方法矩阵 |
 
 旧 v1 场景 ID 只存在于历史证据，不再由目录登记为新运行。完整请求和断言见 [`BLACKBOX.md`](./BLACKBOX.md)。
 
@@ -115,9 +117,9 @@ BackgroundService
 | `BlackboxRunManager.cs` | 单活动运行、取消、历史读取与最终提交 | `StartAsync`、`GetAsync` |
 | `BlackboxEvidenceStore.cs` | 追加事件、结果、SHA 绑定和提交后不可写 | `CommitAsync`、读取隔离 |
 | `Scheduling/` | 固定工作日计划、受限配置保存、授权/时间门禁、单 active run 协调、持久化触发台账和暂停 | `/api/schedules`、`runtime_root/schedules/` |
-| `scripts/New-ManualAcceptanceEvidence.ps1` | 校验批次/12 条人工轨道/目录状态/复核人/UTC 和每轨固定布尔项，原子写入忽略目录 | `runtime/manual-evidence/<batch_id>/<slug>.json`、`controlled-evidence:<slug>` |
+| `scripts/New-ManualAcceptanceEvidence.ps1` | 校验批次/11 条人工轨道/目录状态/复核人/UTC 和每轨固定布尔项，原子写入忽略目录 | `runtime/manual-evidence/<batch_id>/<slug>.json`、`controlled-evidence:<slug>` |
 | `scripts/Set-LocalTestDeviceIdentity.ps1` | 从批准的 per-user Revit 2019 身份文件同步本地测试身份；固定路径、原子写、stdout 不回显身份 | 已忽略的 `blackbox.config.local.json` |
-| `scripts/Test-ManualAcceptanceEvidence.ps1` | 用唯一测试批次验证 12 条人工轨道及 fail-closed 分支 | 结束时只删除自己创建的忽略目录，不碰既有现场证据 |
+| `scripts/Test-ManualAcceptanceEvidence.ps1` | 用唯一测试批次验证 11 条人工轨道及 fail-closed 分支 | 结束时只删除自己创建的忽略目录，不碰既有现场证据 |
 | `frontend/` | 动态读取场景、状态和历史；展示并编辑受控计划，展示固定主线 suite、按轨道结果和每场景最近结果；不构造目标请求 | `src/api/`、`src/features/schedules/`、`src/features/scenarios/`、`src/features/runs/` |
 
 ## 6. 配置
@@ -138,10 +140,12 @@ BackgroundService
 - `max_response_bytes`；
 - `runtime_root`：只能位于仓库内容根内。
 - `scheduler_enabled`：默认 false；服务器在线不会自动启用；
-- `schedule_plan_id`：只接受代码登记的 `weekday.foundation.v2`；
+- `schedule_plan_id`：只接受代码登记的 `weekday.foundation.v2` 或 `hourly.foundation.v1`；
 - `schedule_time_local`、`schedule_window_start_local`、`schedule_window_end_local`：默认 `10:00`、`09:00`、`18:00`，时区固定 `Asia/Shanghai`；
 - `schedule_weekdays`：默认 `[1,2,3,4,5]`；
 - `schedule_authorization_reference`、`schedule_authorized_from_utc`、`schedule_authorized_until_utc`：三者都需要有效配置后才可调度执行。
+- `local_availability_monitor_enabled`：默认 false；启用后只记录本机健康摘要，不创建 run 或访问正式目标；
+- `local_availability_monitor_interval_seconds`：默认 900（15 分钟），限制在 60～86400 秒。
 
 根目录本机配置若存在也不得读取、回显、删除或擅自改写。当前是否授权只以本次 `/api/status` 实测和任务授权为准，不从旧 handoff 推断。
 
@@ -152,20 +156,20 @@ BackgroundService
 | `GET /api/status` | 当前本机服务、门禁、版本和 active run 摘要；不访问目标 |
 | `GET /api/scenarios` | 动态读取当前目录和阻断原因 |
 | `GET /api/schedules` | 只读固定计划、授权有效期、下次 occurrence、最后 trigger 和暂停原因；不访问目标 |
-| `PUT /api/schedules/weekday-foundation-v2` | 只保存启停、一个允许场景、星期和北京时间；不立即执行或补跑 |
+| `PUT /api/schedules/{scheduleId}` | 只保存已登记计划的启停、一个允许场景、星期和北京时间；不立即执行或补跑 |
 | `POST /api/runs` | 仅登记 `scenario_id`；单活动运行 |
 | `GET /api/runs` | 读取已提交历史并隔离坏证据 |
 | `GET /api/runs/{run_id}` | 读取单次脱敏证据 |
 | `POST /api/runs/{run_id}/cancel` | 请求取消当前 run |
-| `POST / GET /api/acceptance-batches` | 创建或列出 schema v2 固定 17 轨验收批次；legacy v1 只读 |
+| `POST / GET /api/acceptance-batches` | 创建或列出 schema v2 固定 18 轨验收批次（7 自动化 + 11 人工/外部）；legacy v1 只读 |
 | `GET /api/acceptance-batches/{batch_id}` | 读取批次并重新校验自动化证据 |
 | `PUT /api/acceptance-batches/{batch_id}/tracks/{track_id}` | 关联受控 run 或保存人工复核 |
 
 ProofBoard 使用同源相对路径和动态场景，不需要为新场景硬编码任意目标参数。桌面网页端左侧栏使用 hash 导航，一次只显示一个模块；刷新和浏览器历史会恢复模块。`RunComparisonPanel` 在前端对同一 `scenario_id` 的已提交终态历史做派生比较，默认以最新一轮对比上一次，也可切换更早基线；选择只影响当前视图，不写回运行或证据。运行模型同时携带非秘密 provenance 和后端校验的 `evidence_integrity`。
 
-验收批次将 5 条自动化轨道与 12 条人工/外部轨道汇总为 `INCOMPLETE`、`BLOCKED` 或 `READY_FOR_OWNER_REVIEW`。自动证据必须满足场景、终态、完整性、授权窗口和冻结环境，并在读取时重新校验；最后一种状态不是 PASS 或切流授权。批次还可保存受控问题归因、内部缺陷引用，以及设备/模型别名、Revit/Executor 版本、授权状态和最后在线时间组成的脱敏环境档案；不保存完整身份或 Credential。批次状态位于 `runtime_root/acceptance-batches/state.json`，不替代 run 原始证据。
+验收批次将 7 条自动化轨道与 11 条人工/外部轨道汇总为 `INCOMPLETE`、`BLOCKED` 或 `READY_FOR_OWNER_REVIEW`。自动证据必须满足场景、终态、完整性、授权窗口和冻结环境，并在读取时重新校验；最后一种状态不是 PASS 或切流授权。批次还可保存受控问题归因、内部缺陷引用，以及设备/模型别名、Revit/Executor 版本、授权状态和最后在线时间组成的脱敏环境档案；不保存完整身份或 Credential。批次状态位于 `runtime_root/acceptance-batches/state.json`，不替代 run 原始证据。
 
-人工轨道的文件记录由 `scripts/New-ManualAcceptanceEvidence.ps1` 单向生成：它不调用目标服务，不修改批次状态，只接受固定字段、schema v2 的 12 条人工轨道、目录允许状态和每轨完整布尔键集合，并把记录原子写入 `runtime/manual-evidence/`。调用者再将 stdout 返回的 `controlled-evidence:<slug>` 作为人工轨道引用提交给批次 API；引用仍需接受 API 的登记状态和授权时间窗校验。`release_deployment` 在这里表示测试机对最终制品、已配置 metadata、安装结果和外部部署行为的复核；`executor_source_commit` / `release_commit` 只是提供方声明的 provenance，测试机未独立验证。
+人工轨道的文件记录由 `scripts/New-ManualAcceptanceEvidence.ps1` 单向生成：它不调用目标服务，不修改批次状态，只接受固定字段、schema v2 的 11 条人工轨道、目录允许状态和每轨完整布尔键集合，并把记录原子写入 `runtime/manual-evidence/`。调用者再将 stdout 返回的 `controlled-evidence:<slug>` 作为人工轨道引用提交给批次 API；引用仍需接受 API 的登记状态和授权时间窗校验。`release_deployment` 在这里表示测试机对最终制品、已配置 metadata、安装结果和外部部署行为的复核；`executor_source_commit` / `release_commit` 只是提供方声明的 provenance，测试机未独立验证。
 
 `/api/runs` 使用 `started_at_utc DESC, run_id DESC` 稳定游标，支持场景、UTC 时间、终态和页大小筛选。`runtime_root/history-index.v1.json` 是可重建派生索引；损坏时从原证据回扫，每个返回 run 仍校验 `final.commit` 和 SHA。终态完成后释放内存句柄和锁。容量基准与预算见 [`operations/HISTORY_CAPACITY.md`](./operations/HISTORY_CAPACITY.md)。
 

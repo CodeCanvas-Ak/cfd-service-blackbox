@@ -83,7 +83,7 @@
 | GET | `/api/status` | 本机监听、配置门禁和活动运行摘要 |
 | GET | `/api/scenarios` | 当前代码登记的固定场景和阻断原因 |
 | GET | `/api/schedules` | 读取固定计划、授权、下次 occurrence、最后触发和暂停摘要；不触发执行 |
-| PUT | `/api/schedules/weekday-foundation-v2` | 一次性保存 `enabled`、单个允许的 `scenario_id`、`weekdays` 和 `time_local`；不立即执行 |
+| PUT | `/api/schedules/{scheduleId}` | 为已登记计划一次性保存 `enabled`、单个允许的 `scenario_id`、`weekdays` 和 `time_local`；不立即执行 |
 | POST | `/api/runs` | 请求体只接受一个登记的 `scenario_id` |
 | GET | `/api/runs/{run_id}` | 读取脱敏运行和步骤摘要 |
 | GET | `/api/runs` | 读取已提交历史；旧 v1 记录保持原 ID |
@@ -109,35 +109,36 @@ ProofBoard 的回归趋势和基线对比是 `/api/runs` 已提交历史的派�
 
 ## 验收批次契约
 
-当前 schema v2 批次固定包含 5 条自动化轨道（Foundation、Release、Executor、只读 Command、SSE 安全负例）和 11 条人工/外部证据轨道（release/deployment、clean install/enrollment、legacy bootstrap、proxy bypass/restore、update E2E、Command 安全失败、Command Oracle、WebSocket recovery、exit/restart、AI session、P0/P1 closure）。本轮范围固定为单台测试机上的 Revit 2019，`multi_device` 已从当前必需轨道和 P0/P1 闭环材料中退休。此前持久化的 schema v2 批次仍可校验加载，并在内存中移除该退休轨道；schema v1 中的历史多设备轨道继续冻结只读。自动轨道只接受同场景、终态、`evidence_integrity=VERIFIED` 且完整落在批次授权 UTC 窗口内的 `run_id`；后续轨道必须匹配冻结环境。人工轨道只接受登记状态、复核人别名、`controlled-evidence:` 引用和授权窗口内 UTC。v1 批次标为 legacy 2.0.3 并冻结只读，不自动换轨或链接新 run。
+当前 schema v2 批次固定包含 7 条自动化轨道（Foundation、Release、Executor、只读 Command、SSE 安全负例、AI→Command 编排、Revit 命令开发技能包）和 11 条人工/外部证据轨道（release/deployment、clean install/enrollment、legacy bootstrap、proxy bypass/restore、update E2E、Command 安全失败、Command Oracle、WebSocket recovery、exit/restart、AI session、P0/P1 closure），共 18 条。AI→Command 编排与技能包下载均独立计分，不改变 `ai_session` 普通无工具会话或 `command_oracle` 业务轨道含义。本轮范围固定为单台测试机上的 Revit 2019，`multi_device` 已从当前必需轨道和 P0/P1 闭环材料中退休。此前持久化的 schema v2 批次仍可校验加载，并在内存中移除该退休轨道；schema v1 中的历史多设备轨道继续冻结只读。自动轨道只接受同场景、终态、`evidence_integrity=VERIFIED` 且完整落在批次授权 UTC 窗口内的 `run_id`；后续轨道必须匹配冻结环境。人工轨道只接受登记状态、复核人别名、`controlled-evidence:` 引用和授权窗口内 UTC。v1 批次标为 legacy 2.0.3 并冻结只读，不自动换轨或链接新 run。
 
 人工状态除原有值外还包括 `NOT_AUTHORIZED`、`NOT_APPLICABLE`、`DEFERRED_BY_DESIGN` 和 `RISK_ACCEPTED`。`NOT_APPLICABLE` 只允许 legacy bootstrap；`RISK_ACCEPTED` 只允许 update E2E，二者都要求受控证据。未授权、deferred 和 inconclusive 保持 `INCOMPLETE`；失败、阻断或证据失效形成 `BLOCKED`。`READY_FOR_OWNER_REVIEW` 只表示固定材料齐备，可能仍含已明确标出的更新风险例外；它不是整体 PASS，也不构成切流授权。
 
-`scripts/New-ManualAcceptanceEvidence.ps1` 是人工轨道的受控本机记录入口。调用者提供 `-BatchId`、`-TrackId`、`-Status`、`-ReviewerAlias`、`-ObservedAtUtc` 和 `-Checklist`；`-Checklist` 是 PowerShell hashtable，键集合由 `track_id` 固定且每个值必须为布尔值。脚本只接受 schema v2 登记的 11 条人工轨道及其目录允许状态，只原子写入已忽略的 `runtime/manual-evidence/<batch_id>/<slug>.json`，成功时 stdout 只返回 `controlled-evidence:<slug>`。它不接收自由文本、路径、完整 Credential、设备 ID、代理地址、Token、Key、Prompt、Command 正文或完整制品摘要；该引用只证明对应检查表已受控记录，不会自行把轨道或批次判为 PASS。`scripts/Test-ManualAcceptanceEvidence.ps1` 使用唯一测试批次验证全部 11 条轨道及 fail-closed 输入，结束时只删除自己创建的测试批次，不碰既有现场证据。
 
 ## 受控调度契约
 
-调度器只复用现有 `/api/runs` 执行能力，不新增目标执行接口，也不改变固定场景的请求和断言。当前代码目录只登记一个计划：
+调度器只复用现有 `/api/runs` 执行能力，不新增目标执行接口，也不改变固定场景的请求和断言。当前代码目录登记两个固定计划：
 
 | 项目 | 固定值 |
 | --- | --- |
-| `schedule_id` | `weekday-foundation-v2` |
-| `plan_id` | `weekday.foundation.v2` |
+| `schedule_id` | `weekday-foundation-v2`（每日基线）或 `hourly-foundation-v1`（一小时观察） |
+| `plan_id` | `weekday.foundation.v2` 或 `hourly.foundation.v1` |
 | 场景 | `service.blackbox.foundation.v3` |
 | 时区 | `Asia/Shanghai` |
 | 默认工作日 | 周一至周五；页面可选择星期一至星期日中的任意非空组合 |
-| 默认触发时间 | `10:00`；页面可调整为服务器窗口内的任意 `HH:mm` |
+| 默认触发时间 | 每日计划 `10:00`；小时计划以配置的 `time_local` 为锚点，每 `60` 分钟一次 |
 | 可编辑时间窗口 | `09:00–18:00` |
 | 自动重试 | `0` |
 | 非 PASS 策略 | 暂停并等待人工复核 |
 
-源码和配置示例默认 `scheduler_enabled=false`。一次 occurrence 只有在下列条件同时成立时才能创建唯一 `run_id`：时间、窗口和工作日配置有效，计划 ID 已登记、Foundation 目标门禁已满足、`schedule_authorization_reference` 有效、`schedule_authorized_from_utc` 和 `schedule_authorized_until_utc` 均已配置，且该 occurrence 位于授权有效期和服务器窗口内。无效时间或工作日配置保持 `CONFIGURATION_INVALID` 且不创建 run；服务器在线或处于上班时间本身不构成授权。
+源码和配置示例默认 `scheduler_enabled=false`。一次 occurrence 只有在下列条件同时成立时才能创建唯一 `run_id`：时间、窗口和工作日配置有效，计划 ID 已登记、Foundation 目标门禁已满足、`schedule_authorization_reference` 有效、`schedule_authorized_from_utc` 和 `schedule_authorized_until_utc` 均已配置，且该 occurrence 位于授权有效期和服务器窗口内。`hourly.foundation.v1` 的间隔固定为 `60` 分钟，不接受任意 interval/cron。无效时间或工作日配置保持 `CONFIGURATION_INVALID` 且不创建 run；服务器在线或处于上班时间本身不构成授权。
 
 调度器维持单活动 run：若手工或其他受控入口已有活动运行，本次 occurrence 标记为跳过，不进入队列；停机期间错过的时间点不在重启后补跑；一次 run 的状态轮询不算重试。`schedule_id + scheduled_for_utc` 形成 occurrence key，持久台账阻止进程重启后重复触发。
 
 调度触发状态与黑盒运行终态是两个契约。触发摘要可表达 `STARTED`、`SKIPPED_ACTIVE_RUN`、授权窗口外跳过或 `MISSED_DOWNTIME`；复核状态由独立的 `SUSPENDED` 和暂停原因表达，不得把这些值映射成某个场景的 `BLOCKED`。只有 `STARTED` 才关联新 `run_id`；关联运行不是 `PASSED`、`final.commit` 不完整或证据校验异常时，计划必须暂停，不能重新发送请求。
 
-调度配置、状态和追加台账位于 `runtime_root/schedules/`，与 `runtime_root/runs/<run_id>/` 分开。页面和 `PUT /api/schedules/weekday-foundation-v2` 只允许一次性保存受限字段。旧 v1 计划和 ledger 原样保留并标记 `LEGACY_CONTRACT_DISABLED`，旧启用状态和授权不继承到 v2。保存不会调用 tick、创建 `run_id`、claim occurrence、追加运行台账或补跑。当前长期授权只覆盖轻量 Foundation；Release、Executor、Command、SSE 和 suite 均不继承。
+调度配置、状态和追加台账位于 `runtime_root/schedules/`，与 `runtime_root/runs/<run_id>/` 分开。页面和固定计划更新接口只允许一次性保存受限字段。旧 v1 计划和 ledger 原样保留并标记 `LEGACY_CONTRACT_DISABLED`，旧启用状态和授权不继承到新计划。保存不会调用 tick、创建 `run_id`、claim occurrence、追加运行台账或补跑。当前长期授权只覆盖轻量 Foundation；Release、Executor、Command、SSE 和 suite 均不继承。
+
+本机可用性监控不属于调度计划。启用 `local_availability_monitor_enabled` 后，独立 worker 默认每 `900` 秒读取本机健康摘要并写入与 `runtime_root` 并列的 `runtime/availability-monitor/snapshots.jsonl`；该文件不属于黑盒 run 证据，摘要固定标记 `target_accessed=false`、`run_created=false`、`business_pass_written=false`。
 
 被调度的 Foundation v3 即使为 `PASSED`，仍只证明该固定轻量场景的局部自动化结论，不是系统或正式切流 PASS。
 
@@ -178,6 +179,14 @@ P0-13 未知 Command 等安全失败只由隔离 fixture 和外部受控证据�
 - `S2-P015-EMPTY` 与 `S2-P015-INVALID-JSON`：POST 统一携带专用设备身份与 `X-CFD-Client: floating-ui`；进入 SSE 前允许受控 400，进入 SSE 后必须以 `done` 或 `error` 等明确 terminal 结束，且不泄露堆栈、Credential、Token 或 Prompt。
 
 本场景不发送正常 AI Prompt，不验证模型回复、会话查询、工具调用或 Provider。
+
+### `service.blackbox.ai-command-orchestration.v1`
+
+在 Executor/Registry 前置通过且已登记第二个只读 Command 后，向固定 `/api/chat/stream` 请求发送固定测试消息。真实 Agent 允许先产生 `ai_plan`；随后必须恰好两次 `command/run`，按固定顺序携带两个 Command ID，并均返回 `status=completed`，最后形成 assistant 文本、conversation ID 和 terminal。第三个 `command/run`、retry 或缺少 terminal 均失败。随后固定查询 `/api/conversations` 与 `/api/conversations/<conversation_id>/messages`，验证本次 user/assistant 消息持久化。第二个 Command 可由受控配置预先冻结；未配置时，执行器只从本次 Registry 响应中按完整条件筛选一个候选并冻结到当前 run，找不到候选时返回 `BLOCKED / SECOND_READONLY_COMMAND_NOT_APPROVED`，不得猜测或放宽条件。证据只保存顺序、计数、耗时、命令身份指纹和布尔结论，不保存 Prompt 或完整正文。
+
+### `service.blackbox.revit-command-skill-package.v1`
+
+验证受控配置登记的技能包 canonical 路径。GET 必须返回 HTTP 200、非零响应、固定 Content-Type/文件名和有效 ZIP 标记；如配置大小或 SHA-256，则必须匹配。HEAD、POST、PUT、PATCH、DELETE、OPTIONS 均固定返回 405。缺少路径、文件名或类型 metadata 时返回 `BLOCKED / SKILL_PACKAGE_METADATA_NOT_CONFIGURED`，目标请求数为零；完整包不落盘、不写入证据，也不执行 Skill 安装。
 
 ## 不由当前 HTTP Runner 自动覆盖的轨道
 

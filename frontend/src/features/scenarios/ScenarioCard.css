@@ -2,6 +2,21 @@
   gap: 8px;
 }
 
+.scenario-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 18px;
+  padding: 0 7px;
+  border: 1px solid #c9dce6;
+  border-radius: 999px;
+  color: #3e6578;
+  background: #f4f9fb;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: .02em;
+  white-space: nowrap;
+}
+
 .scenario-technical-details { margin-top: 12px; border-top: 1px solid #edf1f4; }
 .scenario-technical-details > summary { width: max-content; margin-top: 9px; color: #4f7187; font-size: 9px; font-weight: 700; cursor: pointer; }
 .scenario-technical-details > summary:hover { color: #294f68; }

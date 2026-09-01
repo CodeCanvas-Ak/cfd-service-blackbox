@@ -3,6 +3,7 @@ import type { BlackboxScenario } from "../../api/types";
 export interface ScenarioPresentation {
   title: string;
   description: string;
+  badge?: string;
 }
 
 const knownScenarios: Readonly<Record<string, ScenarioPresentation>> = {
@@ -29,6 +30,16 @@ const knownScenarios: Readonly<Record<string, ScenarioPresentation>> = {
   "service.blackbox.sse-negative.v2": {
     title: "异常请求处理检查",
     description: "检查空请求和格式错误请求是否被安全处理。",
+  },
+  "service.blackbox.ai-command-orchestration.v1": {
+    title: "AI 命令编排检查",
+    description: "检查 AI 会话能否按登记顺序编排两个只读 Revit 命令并完成会话持久化。",
+    badge: "AI · Command",
+  },
+  "service.blackbox.revit-command-skill-package.v1": {
+    title: "Revit 命令开发技能包检查",
+    description: "检查固定下载接口是否返回符合契约的非空 Revit 命令开发技能包。",
+    badge: "下载契约",
   },
 };
 
