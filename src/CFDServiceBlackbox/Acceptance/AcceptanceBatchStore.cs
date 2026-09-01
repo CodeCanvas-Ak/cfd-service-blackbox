@@ -214,6 +214,12 @@ internal sealed class AcceptanceBatchStore
                     return false;
                 if (automatedScenarioIds.TryGetValue(track.TrackId, out var scenarioId))
                 {
+                    var automatedSummariesValid = track.TrackId switch
+                    {
+                        AcceptanceTrackIds.AiCommandOrchestration => track.SkillPackageSummary is null,
+                        AcceptanceTrackIds.SkillPackage => track.AiCommandOrchestrationSummary is null,
+                        _ => track.AiCommandOrchestrationSummary is null && track.SkillPackageSummary is null
+                    };
                     var notLinked = track.Status == AcceptanceTrackStatuses.NotLinked && track.RunId is null;
                     var linkedTerminal = AcceptanceBatchService.IsSafeRunId(track.RunId) &&
                                          Enum.TryParse<BlackboxRunState>(track.Status, false, out var runState) &&
@@ -225,11 +231,14 @@ internal sealed class AcceptanceBatchStore
                          track.EvidenceReference is not null ||
                          track.ObservedAtUtc is not null ||
                          track.RiskAuthorizationReferenceFingerprint is not null ||
-                         track.AiSessionSummary is not null)
+                         track.AiSessionSummary is not null ||
+                         !automatedSummariesValid)
                         return false;
                 }
                 else if (manualTrackIds.Contains(track.TrackId, StringComparer.Ordinal))
                 {
+                    if (track.AiCommandOrchestrationSummary is not null || track.SkillPackageSummary is not null)
+                        return false;
                     var manualDefinition = isLegacy
                         ? AcceptanceTrackCatalog.FindLegacy(track.TrackId)
                         : string.Equals(track.TrackId, AcceptanceTrackIds.MultiDevice, StringComparison.Ordinal)

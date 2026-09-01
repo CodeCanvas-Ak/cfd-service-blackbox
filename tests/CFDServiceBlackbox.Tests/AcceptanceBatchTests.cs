@@ -215,6 +215,30 @@ public sealed class AcceptanceBatchTests
     }
 
     [Theory]
+    [InlineData(AcceptanceTrackIds.CommandOracle, "ai_command_orchestration_summary")]
+    [InlineData(AcceptanceTrackIds.Foundation, "skill_package_summary")]
+    public async Task Persisted_automated_summaries_on_unrelated_tracks_fail_closed(
+        string trackId,
+        string summaryProperty)
+    {
+        await WithServiceAsync(async (service, store, runs, clock) =>
+        {
+            await service.CreateAsync(ValidCreateRequest());
+            var statePath = Path.Combine(store.RootDirectory, "acceptance-batches", "state.json");
+            var root = JsonNode.Parse(await File.ReadAllTextAsync(statePath))!.AsObject();
+            var track = root["batches"]![0]!["tracks"]!.AsArray().Single(item =>
+                item!["track_id"]!.GetValue<string>() == trackId)!.AsObject();
+            track[summaryProperty] = new JsonObject { ["http_status"] = 200 };
+            var tampered = root.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+            await File.WriteAllTextAsync(statePath, tampered);
+            var restarted = new AcceptanceBatchService(store, runs, clock);
+
+            await Assert.ThrowsAsync<InvalidDataException>(() => restarted.InitializeAsync());
+            Assert.Equal(tampered, await File.ReadAllTextAsync(statePath));
+        });
+    }
+
+    [Theory]
     [InlineData("../escape", "device-01", "model-copy-01")]
     [InlineData("<script>", "device-01", "model-copy-01")]
     [InlineData("safe", "device/01", "model-copy-01")]

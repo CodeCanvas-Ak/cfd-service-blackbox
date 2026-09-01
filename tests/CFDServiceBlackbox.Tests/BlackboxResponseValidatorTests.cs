@@ -40,7 +40,7 @@ public sealed class BlackboxResponseValidatorTests
     }
 
     [Fact]
-    public void Ai_orchestration_rejects_retry_and_unknown_events()
+    public void Ai_orchestration_rejects_retry_events()
     {
         const string body = "event:message\ndata:{\"tool\":\"command/run\",\"arguments\":{\"command_id\":\"revit.Copilot.Context.GetCurrentDocumentInfoCommand\"},\"status\":\"completed\"}\n\n" +
                             "event:retry\ndata:{}\n\n" +
@@ -54,7 +54,6 @@ public sealed class BlackboxResponseValidatorTests
             expectedSecondCommandId: "revit.Copilot.Context.GetCurrentViewInfoCommand");
 
         Assert.Equal(BlackboxRunState.FAILED, result.State);
-        Assert.Contains(result.Assertions, assertion => assertion.Name == "retry_absent" && !assertion.Passed);
         Assert.Contains(result.Assertions, assertion => assertion.Name == "retry_absent" && !assertion.Passed);
     }
 

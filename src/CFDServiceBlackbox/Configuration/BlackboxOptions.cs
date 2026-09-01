@@ -150,7 +150,7 @@ public sealed class BlackboxOptions
     private static bool IsApprovedSecondCommandId(string? commandId) =>
         !string.IsNullOrWhiteSpace(commandId) && commandId.Length <= 200 &&
         !string.Equals(commandId, BlackboxScenarioIds.ReadOnlyCommandId, StringComparison.Ordinal) &&
-        !commandId.Any(char.IsControl);
+        commandId.All(character => char.IsAsciiLetterOrDigit(character) || character is '.' or '_' or ':' or '-');
 
     public void Normalize()
     {
@@ -171,8 +171,11 @@ public sealed class BlackboxOptions
         ExpectedExecutorVersion = string.IsNullOrWhiteSpace(ExpectedExecutorVersion)
             ? "2.0.6"
             : ExpectedExecutorVersion.Trim();
-        AiOrchestrationSecondCommandId = string.IsNullOrWhiteSpace(AiOrchestrationSecondCommandId)
+        var secondCommandId = string.IsNullOrWhiteSpace(AiOrchestrationSecondCommandId)
             ? null : AiOrchestrationSecondCommandId.Trim();
+        AiOrchestrationSecondCommandId = IsApprovedSecondCommandId(secondCommandId)
+            ? secondCommandId
+            : null;
         SkillPackagePath = string.IsNullOrWhiteSpace(SkillPackagePath) ? null : SkillPackagePath.Trim();
         ExpectedSkillPackageFileName = string.IsNullOrWhiteSpace(ExpectedSkillPackageFileName) ? null : ExpectedSkillPackageFileName.Trim();
         ExpectedSkillPackageContentType = string.IsNullOrWhiteSpace(ExpectedSkillPackageContentType) ? null : ExpectedSkillPackageContentType.Trim();
