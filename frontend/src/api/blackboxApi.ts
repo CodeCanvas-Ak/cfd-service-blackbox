@@ -162,6 +162,18 @@ function isAcceptanceTrack(value: unknown) {
     && isAcceptanceAiSessionSummary(aiSummary)
     && (value.status !== "PASSED" || isPassingAiSessionSummary(aiSummary))
   );
+  const orchestrationSummary = value.ai_command_orchestration_summary;
+  const orchestrationSummaryScopeIsValid = orchestrationSummary == null || (
+    value.kind === "AUTOMATED"
+    && value.track_id === "ai_command_orchestration"
+    && isAcceptanceAiCommandOrchestrationSummary(orchestrationSummary)
+  );
+  const skillPackageSummary = value.skill_package_summary;
+  const skillPackageSummaryScopeIsValid = skillPackageSummary == null || (
+    value.kind === "AUTOMATED"
+    && value.track_id === "skill_package"
+    && isAcceptanceSkillPackageSummary(skillPackageSummary)
+  );
   return statusesAreValid
     && statusScopeIsValid
     && riskScopeIsValid
@@ -172,10 +184,47 @@ function isAcceptanceTrack(value: unknown) {
     && Array.isArray(value.requirement_ids)
     && value.requirement_ids.every((item) => typeof item === "string")
     && aiSummaryScopeIsValid
+    && orchestrationSummaryScopeIsValid
+    && skillPackageSummaryScopeIsValid
     && currentStatusIsValid
     && (value.kind !== "AUTOMATED" || typeof value.scenario_id === "string")
     && (value.kind !== "AUTOMATED" || allowedStatuses.length === 0)
     && (value.kind !== "MANUAL" || allowedStatuses.length > 0);
+}
+
+function isAcceptanceAiCommandOrchestrationSummary(value: unknown): value is import("./types").AcceptanceAiCommandOrchestrationSummary {
+  if (!isRecord(value) || !Array.isArray(value.event_order)) return false;
+  return Number.isInteger(value.http_status)
+    && Number(value.http_status) >= 100
+    && Number(value.http_status) <= 599
+    && typeof value.content_type === "string"
+    && value.content_type.trim().length > 0
+    && value.content_type.length <= 80
+    && value.event_order.every((item) => typeof item === "string" && item.length <= 80)
+    && isBoundedInteger(value.tool_event_count, 100_000)
+    && isBoundedInteger(value.command_result_count, 100_000)
+    && isBoundedInteger(value.retry_event_count, 100_000)
+    && isBoundedInteger(value.first_business_event_ms, 86_400_000)
+    && (value.terminal_event === "done" || value.terminal_event === "error")
+    && isBoundedInteger(value.terminal_event_ms, 86_400_000)
+    && value.terminal_event_ms >= value.first_business_event_ms
+    && typeof value.conversation_persisted === "boolean"
+    && (value.command_id_fingerprints === undefined || (Array.isArray(value.command_id_fingerprints) && value.command_id_fingerprints.every((item) => typeof item === "string" && item.length <= 128)));
+}
+
+function isAcceptanceSkillPackageSummary(value: unknown): value is import("./types").AcceptanceSkillPackageSummary {
+  if (!isRecord(value)) return false;
+  return Number.isInteger(value.http_status)
+    && Number(value.http_status) >= 100
+    && Number(value.http_status) <= 599
+    && typeof value.content_type === "string"
+    && value.content_type.trim().length > 0
+    && value.content_type.length <= 120
+    && isBoundedInteger(value.response_bytes, 536_870_912)
+    && typeof value.is_zip === "boolean"
+    && (value.file_name === undefined || value.file_name === null || (typeof value.file_name === "string" && value.file_name.length <= 255 && !Array.from(value.file_name).some((character) => character === "\\" || character === "/" || character.charCodeAt(0) < 0x20)))
+    && (value.size_verified === undefined || typeof value.size_verified === "boolean")
+    && (value.hash_verified === undefined || value.hash_verified === null || typeof value.hash_verified === "boolean");
 }
 
 function isBoundedInteger(value: unknown, maximum: number): value is number {

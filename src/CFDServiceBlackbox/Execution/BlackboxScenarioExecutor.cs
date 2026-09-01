@@ -5,6 +5,7 @@ using CFDServiceBlackbox.Security;
 using CFDServiceBlackbox.Storage;
 using CFDServiceBlackbox.Transport;
 using System.Diagnostics;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CFDServiceBlackbox.Execution;
@@ -94,6 +95,8 @@ public sealed class BlackboxScenarioExecutor
 
         var outcomes = new List<BlackboxValidationResult>();
         IReadOnlyDictionary<string, string>? commandOutputFields = null;
+        string? orchestrationConversationId = null;
+        var orchestrationSecondCommandId = _options.AiOrchestrationSecondCommandId;
         foreach (var item in cases)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -123,10 +126,31 @@ public sealed class BlackboxScenarioExecutor
                 continue;
             }
             var request = item.BuildRequest(_options);
+            if (string.Equals(item.CaseId, "A1-P016-ORCHESTRATION", StringComparison.Ordinal) &&
+                !string.IsNullOrWhiteSpace(orchestrationSecondCommandId))
+            {
+                request = request with
+                {
+                    JsonBody = request.JsonBody?.Replace("__SECOND_COMMAND_ID__", orchestrationSecondCommandId, StringComparison.Ordinal)
+                };
+            }
+            if (request.Path.Contains("<conversation_id>", StringComparison.Ordinal))
+            {
+                if (string.IsNullOrWhiteSpace(orchestrationConversationId))
+                {
+                    var blocked = new BlackboxValidationResult(BlackboxRunState.BLOCKED, "CONVERSATION_ID_NOT_AVAILABLE", "AI 响应未提供可验证的 conversation_id；未发送会话查询。", []);
+                    outcomes.Add(blocked);
+                    await AddStepAsync(run, item, blocked, response: null, durationMs: 0, cancellationToken).ConfigureAwait(false);
+                    continue;
+                }
+                request = request with { Path = request.Path.Replace("<conversation_id>", Uri.EscapeDataString(orchestrationConversationId), StringComparison.Ordinal) };
+            }
             var stopwatch = Stopwatch.StartNew();
             var response = await _transport.SendAsync(request, cancellationToken).ConfigureAwait(false);
             stopwatch.Stop();
             run.TargetAccessed = true;
+            if (string.Equals(item.CaseId, "A1-P016-ORCHESTRATION", StringComparison.Ordinal))
+                TryExtractConversationId(response.Body, out orchestrationConversationId);
             var validation = BlackboxResponseValidator.Validate(
                 item.CaseId,
                 response,
@@ -136,11 +160,31 @@ public sealed class BlackboxScenarioExecutor
                 _options.ExpectedSetupSha256,
                 _options.ExpectedUpdateSizeBytes,
                 _options.ExpectedUpdateSha256,
-                commandOutputFields);
+                commandOutputFields,
+                orchestrationSecondCommandId,
+                _options.ExpectedSkillPackageSizeBytes,
+                _options.ExpectedSkillPackageSha256,
+                _options.ExpectedSkillPackageFileName,
+                _options.ExpectedSkillPackageContentType,
+                orchestrationConversationId);
             if (validation.State == BlackboxRunState.PASSED &&
                 string.Equals(item.CaseId, "E3-P011-REGISTRY", StringComparison.Ordinal) &&
                 BlackboxResponseValidator.TryGetReadOnlyCommandOutputFields(response, out var registeredOutputFields))
                 commandOutputFields = registeredOutputFields;
+            if (validation.State == BlackboxRunState.PASSED &&
+                string.Equals(run.ScenarioId, BlackboxScenarioIds.AiCommandOrchestration, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(item.CaseId, "E3-P011-REGISTRY", StringComparison.Ordinal) &&
+                string.IsNullOrWhiteSpace(orchestrationSecondCommandId))
+            {
+                if (!BlackboxResponseValidator.TryGetApprovedSecondCommandId(response, out orchestrationSecondCommandId))
+                {
+                    validation = new BlackboxValidationResult(
+                        BlackboxRunState.BLOCKED,
+                        "SECOND_READONLY_COMMAND_NOT_APPROVED",
+                        "Registry 中没有满足 online、registered、non-destructive、object schema 且无必填输入的第二只读 Command；未发送 AI 请求。",
+                        validation.Assertions);
+                }
+            }
             outcomes.Add(validation);
             await AddStepAsync(run, item, validation, response, stopwatch.ElapsedMilliseconds, cancellationToken).ConfigureAwait(false);
         }
@@ -158,8 +202,27 @@ public sealed class BlackboxScenarioExecutor
             var id when id == BlackboxScenarioIds.ExecutorReadOnly => BlackboxCaseCatalog.ExecutorReadOnlyCases,
             var id when id == BlackboxScenarioIds.CommandReadOnly => BlackboxCaseCatalog.CommandReadOnlyCases,
             var id when id == BlackboxScenarioIds.SseNegative => BlackboxCaseCatalog.SseNegativeCases,
+            var id when id == BlackboxScenarioIds.AiCommandOrchestration => BlackboxCaseCatalog.AiCommandOrchestrationCases,
+            var id when id == BlackboxScenarioIds.RevitCommandSkillPackage => BlackboxCaseCatalog.RevitCommandSkillPackageCases,
             _ => null
         };
+
+    private static bool TryExtractConversationId(string body, out string? conversationId)
+    {
+        for (var pass = 0; pass < 3; pass++)
+        {
+            var normalized = body.Replace("\\\\\"", "\"", StringComparison.Ordinal);
+            if (string.Equals(normalized, body, StringComparison.Ordinal)) break;
+            body = normalized;
+        }
+        var match = Regex.Match(body ?? string.Empty, "(?i)[\\\"']?(?:conversation_id|conversationId)[\\\"']?\\s*[:=]\\s*[\\\"']?(?<id>[A-Za-z0-9._:-]{1,128})");
+        if (!match.Success)
+            match = Regex.Match(body ?? string.Empty, "(?i)[\\\"']?conversation[\\\"']?\\s*[:=]\\s*\\{[^{}]{0,400}?[\\\"']?id[\\\"']?\\s*[:=]\\s*[\\\"']?(?<id>[A-Za-z0-9._:-]{1,128})");
+        if (!match.Success)
+            match = Regex.Match(body ?? string.Empty, "(?i)conversation.{0,160}?(?<id>[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})");
+        conversationId = match.Success ? match.Groups["id"].Value : null;
+        return match.Success;
+    }
 
     private async Task<BlackboxExecutionOutcome> BlockAsync(
         BlackboxRunResult run,
@@ -264,15 +327,21 @@ public sealed class BlackboxScenarioExecutor
                 ? "RELEASE"
             : string.Equals(scenarioId, BlackboxScenarioIds.CommandReadOnly, StringComparison.OrdinalIgnoreCase)
                 ? "COMMAND"
-                : string.Equals(scenarioId, BlackboxScenarioIds.SseNegative, StringComparison.OrdinalIgnoreCase)
-                    ? "SSE"
-                    : "FOUNDATION";
+            : string.Equals(scenarioId, BlackboxScenarioIds.SseNegative, StringComparison.OrdinalIgnoreCase)
+                ? "SSE"
+            : string.Equals(scenarioId, BlackboxScenarioIds.AiCommandOrchestration, StringComparison.OrdinalIgnoreCase)
+                ? "AI_COMMAND"
+            : string.Equals(scenarioId, BlackboxScenarioIds.RevitCommandSkillPackage, StringComparison.OrdinalIgnoreCase)
+                ? "SKILL_PACKAGE"
+                : "FOUNDATION";
         var label = isSuite ? "主线 suite" : codePrefix switch
         {
             "EXECUTOR" => "Executor",
             "RELEASE" => "Release",
             "COMMAND" => "Command",
             "SSE" => "SSE",
+            "AI_COMMAND" => "AI Command",
+            "SKILL_PACKAGE" => "Skill package",
             _ => "Foundation"
         };
         if (outcomes.Any(item => item.State == BlackboxRunState.ERROR))
@@ -293,6 +362,10 @@ public sealed class BlackboxScenarioExecutor
                 ? (BlackboxRunState.PASSED, "COMMAND_V3_ALL_PASSED", "Executor/Registry 前置和固定只读执行均满足契约。")
                 : string.Equals(scenarioId, BlackboxScenarioIds.SseNegative, StringComparison.OrdinalIgnoreCase)
                     ? (BlackboxRunState.PASSED, "SSE_NEGATIVE_ALL_PASSED", "SSE OPTIONS、空请求和非法 JSON 均安全终止。")
+                : string.Equals(scenarioId, BlackboxScenarioIds.AiCommandOrchestration, StringComparison.OrdinalIgnoreCase)
+                    ? (BlackboxRunState.PASSED, "AI_COMMAND_ORCHESTRATION_ALL_PASSED", "AI 对话成功串行编排两个只读 Command。")
+                : string.Equals(scenarioId, BlackboxScenarioIds.RevitCommandSkillPackage, StringComparison.OrdinalIgnoreCase)
+                    ? (BlackboxRunState.PASSED, "SKILL_PACKAGE_ALL_PASSED", "Revit 命令开发技能包下载接口满足固定 ZIP 契约。")
                     : (BlackboxRunState.PASSED, "FOUNDATION_V3_ALL_PASSED", "P0-01～P0-05 全部满足正式服务器 Foundation v3 契约。");
     }
 }

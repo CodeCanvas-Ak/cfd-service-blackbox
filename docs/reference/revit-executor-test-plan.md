@@ -647,6 +647,14 @@ curl.exe --noproxy "*" -i -X OPTIONS "$BASE/api/chat/stream"
 - 不在报告中保留完整内容；
 - DELETE 不纳入首轮。
 
+### P0-18 AI 命令编排自动化
+
+黑盒 Runner 的 `service.blackbox.ai-command-orchestration.v1` 使用固定测试消息验证 Agent 依次产生两次只读工具调用、两次命令结果、assistant 文本和 terminal，并使用返回的 `conversation_id` 查询会话列表和消息。两个 Command 必须来自已批准的 online/registered/non-destructive Registry；第二个 Command 未登记时场景保持 `BLOCKED`。请求串行、零自动重试，证据仅保存事件顺序、计数、耗时和脱敏指纹。
+
+### P0-20 Revit 命令开发技能包下载
+
+黑盒 Runner 仅验证产品方登记的 canonical GET URL。响应必须非空、为有效 ZIP（或登记的固定类型）、文件名和 Content-Type 匹配，并可选校验大小/SHA-256；其他方法返回 405。缺少固定 URL 或 metadata 时不发送请求并返回 `SKILL_PACKAGE_METADATA_NOT_CONFIGURED`。该检查不执行 Skill 安装或 Command 开发。
+
 ## 15. 第八阶段：退出、恢复和更新失败
 
 ### 15.1 正常退出

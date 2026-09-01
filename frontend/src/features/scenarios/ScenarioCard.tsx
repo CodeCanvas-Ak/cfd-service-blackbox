@@ -24,7 +24,7 @@ export function ScenarioCard({ scenario, activeRunId, latest, onRun, pendingScen
   const label = pending ? "正在创建运行…" : creatingRun ? "等待运行创建" : activeRunId ? "等待当前运行完成" : enabled ? "运行此场景" : "当前不可运行";
 
   return <article className="scenario-card">
-    <div className="scenario-top"><h3>{presentation.title}</h3></div>
+    <div className="scenario-top"><h3>{presentation.title}</h3>{presentation.badge ? <span className="scenario-badge">{presentation.badge}</span> : null}</div>
     <p className="scenario-description">{presentation.description}</p>
     <p className="scenario-latest-meta">{latest ? `最近运行：${getStateLabel(latest.state)} · ${formatDateTime(latest.started_at_utc)}` : "尚未有运行记录"}</p>
     <div className="scenario-action-row">

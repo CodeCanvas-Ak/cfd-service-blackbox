@@ -36,9 +36,12 @@ internal sealed class AcceptanceBatchStore
             using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
             PersistenceSchema.IsLegacyUnversioned(document.RootElement);
             var loaded = document.RootElement.Deserialize<AcceptanceBatchPersistentState>(JsonOptions);
-            if (loaded is null || !IsValidState(loaded))
+            if (loaded is null)
                 throw new InvalidDataException("Acceptance batch state is invalid.");
             RetireCurrentMultiDeviceTracks(loaded);
+            AddMissingCurrentTracks(loaded);
+            if (!IsValidState(loaded))
+                throw new InvalidDataException("Acceptance batch state is invalid.");
             loaded.SchemaVersion = PersistenceSchema.CurrentVersion;
             _state = loaded;
         }
@@ -297,6 +300,46 @@ internal sealed class AcceptanceBatchStore
             batch.Tracks.RemoveAll(track =>
                 string.Equals(track.TrackId, AcceptanceTrackIds.MultiDevice, StringComparison.Ordinal));
         }
+    }
+
+    private static void AddMissingCurrentTracks(AcceptanceBatchPersistentState state)
+    {
+        foreach (var batch in state.Batches.Where(batch =>
+                     batch.SchemaVersion == AcceptanceContract.CurrentSchemaVersion))
+        {
+            var existing = batch.Tracks
+                .Select(track => track.TrackId)
+                .ToHashSet(StringComparer.Ordinal);
+            foreach (var definition in AcceptanceTrackCatalog.Current)
+            {
+                if (!existing.Add(definition.TrackId)) continue;
+                var track = new AcceptanceTrack
+                {
+                    TrackId = definition.TrackId,
+                    Title = definition.Title,
+                    Description = definition.Description,
+                    RequirementIds = definition.RequirementIds,
+                    AllowedStatuses = definition.AllowedStatuses,
+                    Kind = definition.Kind,
+                    ScenarioId = definition.ScenarioId,
+                    Status = definition.Kind == AcceptanceTrackKinds.Automated
+                        ? AcceptanceTrackStatuses.NotLinked
+                        : AcceptanceTrackStatuses.NotReviewed
+                };
+                var desiredIndex = TrackOrderIndex(definition.TrackId);
+                var insertionIndex = batch.Tracks.FindIndex(existingTrack =>
+                    TrackOrderIndex(existingTrack.TrackId) > desiredIndex);
+                if (insertionIndex < 0) batch.Tracks.Add(track);
+                else batch.Tracks.Insert(insertionIndex, track);
+            }
+        }
+    }
+
+    private static int TrackOrderIndex(string trackId)
+    {
+        for (var index = 0; index < AcceptanceTrackIds.All.Count; index++)
+            if (string.Equals(AcceptanceTrackIds.All[index], trackId, StringComparison.Ordinal)) return index;
+        return int.MaxValue;
     }
 
     private static bool IsShortFingerprint(string value) =>

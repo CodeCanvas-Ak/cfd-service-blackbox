@@ -93,6 +93,8 @@ public static class AcceptanceTrackIds
     public const string MultiDevice = "multi_device";
     public const string ExitRestart = "exit_restart";
     public const string AiSession = "ai_session";
+    public const string AiCommandOrchestration = "ai_command_orchestration";
+    public const string SkillPackage = "skill_package";
     public const string P0P1Closure = "p0_p1_closure";
 
     public const string LegacyClientRevit = "client_revit";
@@ -104,7 +106,9 @@ public static class AcceptanceTrackIds
             [Release] = BlackboxScenarioIds.ReleaseContract,
             [Executor] = BlackboxScenarioIds.ExecutorReadOnly,
             [Command] = BlackboxScenarioIds.CommandReadOnly,
-            [Sse] = BlackboxScenarioIds.SseNegative
+            [Sse] = BlackboxScenarioIds.SseNegative,
+            [AiCommandOrchestration] = BlackboxScenarioIds.AiCommandOrchestration,
+            [SkillPackage] = BlackboxScenarioIds.RevitCommandSkillPackage
         };
 
     public static IReadOnlyList<string> Manual { get; } =
@@ -123,7 +127,7 @@ public static class AcceptanceTrackIds
         ];
 
     public static IReadOnlyList<string> All { get; } =
-        [Foundation, Release, Executor, Command, Sse, .. Manual];
+        [Foundation, Release, Executor, Command, Sse, AiCommandOrchestration, SkillPackage, .. Manual];
 
     public static IReadOnlyDictionary<string, string> LegacyAutomatedScenarioIds { get; } =
         new Dictionary<string, string>(StringComparer.Ordinal)
@@ -169,6 +173,8 @@ public static class AcceptanceTrackCatalog
         Automated(AcceptanceTrackIds.Executor, "Executor 与 Registry", "验证 Executor 2.0.6 状态以及固定 Registry 约束。", BlackboxScenarioIds.ExecutorReadOnly, "P0-10", "P0-11"),
         Automated(AcceptanceTrackIds.Command, "只读 Command", "关联固定 GetCurrentDocumentInfoCommand 自动化证据。", BlackboxScenarioIds.CommandReadOnly, "P0-12"),
         Automated(AcceptanceTrackIds.Sse, "SSE 安全负例", "仅关联 OPTIONS、空对象和非法 JSON 安全负例。", BlackboxScenarioIds.SseNegative, "P0-14", "P0-15"),
+        Automated(AcceptanceTrackIds.AiCommandOrchestration, "AI → Command 编排", "验证对话中按顺序调用两个只读 Revit Command 并形成终态。", BlackboxScenarioIds.AiCommandOrchestration, "P0-18"),
+        Automated(AcceptanceTrackIds.SkillPackage, "Revit 命令开发技能包", "验证固定 canonical 接口返回非空 ZIP 技能包。", BlackboxScenarioIds.RevitCommandSkillPackage, "P0-20"),
         Manual(AcceptanceTrackIds.ReleaseDeployment, "发布与部署复核", "复核黑盒测试机可验证的 2.0.6 最终制品、release metadata、安装结果与外部部署行为；executor_source_commit 与 release_commit 仅作为提供方声明的 provenance 保留，测试机未独立验证。", "P0-06", "P0-07", "P0-08", "P0-09"),
         Manual(AcceptanceTrackIds.CleanInstallEnrollment, "干净安装与首次连接", "复核 Revit 2019 上的 2.0.6 干净安装、enrollment 与首次连接。"),
         Manual(AcceptanceTrackIds.LegacyBootstrap, "旧版本 Bootstrap", "复核受代理影响的旧版本通过 canonical 2.0.6 Setup 完成 bootstrap；可经受控复核标记不适用。"),
@@ -312,6 +318,32 @@ public sealed class AcceptanceAiSessionSummary
     public bool ConversationPersisted { get; set; }
 }
 
+public sealed class AcceptanceAiCommandOrchestrationSummary
+{
+    [JsonPropertyName("http_status")] public int HttpStatus { get; set; }
+    [JsonPropertyName("content_type")] public string ContentType { get; set; } = string.Empty;
+    [JsonPropertyName("event_order")] public IReadOnlyList<string> EventOrder { get; set; } = [];
+    [JsonPropertyName("tool_event_count")] public int ToolEventCount { get; set; }
+    [JsonPropertyName("command_result_count")] public int CommandResultCount { get; set; }
+    [JsonPropertyName("retry_event_count")] public int RetryEventCount { get; set; }
+    [JsonPropertyName("first_business_event_ms")] public long FirstBusinessEventMs { get; set; }
+    [JsonPropertyName("terminal_event")] public string TerminalEvent { get; set; } = string.Empty;
+    [JsonPropertyName("terminal_event_ms")] public long TerminalEventMs { get; set; }
+    [JsonPropertyName("conversation_persisted")] public bool ConversationPersisted { get; set; }
+    [JsonPropertyName("command_id_fingerprints")] public IReadOnlyList<string>? CommandIdFingerprints { get; set; }
+}
+
+public sealed class AcceptanceSkillPackageSummary
+{
+    [JsonPropertyName("http_status")] public int HttpStatus { get; set; }
+    [JsonPropertyName("content_type")] public string ContentType { get; set; } = string.Empty;
+    [JsonPropertyName("response_bytes")] public long ResponseBytes { get; set; }
+    [JsonPropertyName("file_name")] public string? FileName { get; set; }
+    [JsonPropertyName("is_zip")] public bool IsZip { get; set; }
+    [JsonPropertyName("size_verified")] public bool? SizeVerified { get; set; }
+    [JsonPropertyName("hash_verified")] public bool? HashVerified { get; set; }
+}
+
 public sealed class AcceptanceTrack
 {
     [JsonPropertyName("track_id")]
@@ -364,6 +396,12 @@ public sealed class AcceptanceTrack
 
     [JsonPropertyName("ai_session_summary")]
     public AcceptanceAiSessionSummary? AiSessionSummary { get; set; }
+
+    [JsonPropertyName("ai_command_orchestration_summary")]
+    public AcceptanceAiCommandOrchestrationSummary? AiCommandOrchestrationSummary { get; set; }
+
+    [JsonPropertyName("skill_package_summary")]
+    public AcceptanceSkillPackageSummary? SkillPackageSummary { get; set; }
 }
 
 public sealed class AcceptanceBatch

@@ -48,6 +48,19 @@ export interface BlackboxScenario {
   [key: string]: unknown;
 }
 
+/** Versioned scenario identifiers exposed by the current catalog. */
+export const BlackboxScenarioIds = {
+  AiCommandOrchestration: "service.blackbox.ai-command-orchestration.v1",
+  RevitCommandSkillPackage: "service.blackbox.revit-command-skill-package.v1",
+} as const;
+
+export type BlackboxScenarioId = typeof BlackboxScenarioIds[keyof typeof BlackboxScenarioIds];
+
+export const AcceptanceTrackIds = {
+  AiCommandOrchestration: "ai_command_orchestration",
+  SkillPackage: "skill_package",
+} as const;
+
 export interface BlackboxAssertion {
   name?: string;
   passed?: boolean;
@@ -246,6 +259,32 @@ export interface AcceptanceAiSessionSummary {
   conversation_persisted: boolean;
 }
 
+/** Redacted protocol metrics emitted by the automated AI-command orchestration track. */
+export interface AcceptanceAiCommandOrchestrationSummary {
+  http_status: number;
+  content_type: string;
+  event_order: string[];
+  tool_event_count: number;
+  command_result_count: number;
+  retry_event_count: number;
+  first_business_event_ms: number;
+  terminal_event: "done" | "error";
+  terminal_event_ms: number;
+  conversation_persisted: boolean;
+  command_id_fingerprints?: string[];
+}
+
+/** Redacted download-contract metrics emitted by the skill package track. */
+export interface AcceptanceSkillPackageSummary {
+  http_status: number;
+  content_type: string;
+  response_bytes: number;
+  file_name?: string | null;
+  is_zip: boolean;
+  size_verified?: boolean;
+  hash_verified?: boolean | null;
+}
+
 export interface AcceptanceTrack {
   track_id: string;
   kind: "AUTOMATED" | "MANUAL" | string;
@@ -264,6 +303,8 @@ export interface AcceptanceTrack {
   internal_defect_reference?: string | null;
   risk_authorization_reference_fingerprint?: string | null;
   ai_session_summary?: AcceptanceAiSessionSummary | null;
+  ai_command_orchestration_summary?: AcceptanceAiCommandOrchestrationSummary | null;
+  skill_package_summary?: AcceptanceSkillPackageSummary | null;
 }
 
 export interface AcceptanceBatch {

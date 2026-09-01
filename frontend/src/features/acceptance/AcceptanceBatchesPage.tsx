@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { AlertTriangle, CheckCircle2, ClipboardCheck } from "lucide-react";
-import type { AcceptanceAiSessionSummary, AcceptanceAttributionCategory, AcceptanceBatch, AcceptanceBatchCreateRequest, AcceptanceManualStatus, AcceptanceTrack, AcceptanceTrackUpdateRequest, BlackboxRun } from "../../api/types";
+import type { AcceptanceAiCommandOrchestrationSummary, AcceptanceAiSessionSummary, AcceptanceAttributionCategory, AcceptanceBatch, AcceptanceBatchCreateRequest, AcceptanceManualStatus, AcceptanceSkillPackageSummary, AcceptanceTrack, AcceptanceTrackUpdateRequest, BlackboxRun } from "../../api/types";
 import { EmptyState } from "../../components/EmptyState";
 import { ErrorState } from "../../components/ErrorState";
 import { LoadingState } from "../../components/LoadingState";
@@ -54,6 +54,8 @@ const automatedTrackCopy: Record<string, { title: string; description: string }>
   executor: { title: "客户端连接检查", description: "确认 Revit 客户端版本正确，并已完成只读命令登记。" },
   command: { title: "Revit 信息读取检查", description: "确认系统只执行已登记的只读信息查询。" },
   sse: { title: "异常请求安全检查", description: "确认空请求和格式错误请求会被安全拒绝。" },
+  ai_command_orchestration: { title: "AI 命令编排检查", description: "确认 AI 会话按登记顺序编排两个只读 Revit 命令，并完成会话持久化。" },
+  skill_package: { title: "Revit 命令开发技能包检查", description: "确认固定下载接口返回符合契约的非空技能包。" },
 };
 
 const completedManualStatuses = new Set(["PASSED", "NOT_APPLICABLE", "DEFERRED_BY_DESIGN", "RISK_ACCEPTED"]);
@@ -126,6 +128,35 @@ function AiSessionSummary({ summary }: { summary: AcceptanceAiSessionSummary }) 
       <div><dt>Terminal</dt><dd>{summary.terminal_event} · {formatMetricDuration(summary.terminal_event_ms)}</dd></div>
       <div><dt>Tool / Retry</dt><dd>{summary.tool_event_count} / {summary.retry_event_count}</dd></div>
       <div><dt>会话与消息</dt><dd>{summary.conversation_persisted ? "已确认持久化" : "未确认持久化"}</dd></div>
+    </dl>
+  </section>;
+}
+
+function AiCommandOrchestrationSummary({ summary }: { summary: AcceptanceAiCommandOrchestrationSummary }) {
+  return <section className="acceptance-ai-summary" aria-label="AI 命令编排脱敏指标">
+    <div className="acceptance-ai-summary-heading"><strong>编排请求指标</strong><span>仅保存事件顺序、计数、耗时和持久化布尔值</span></div>
+    <dl>
+      <div><dt>HTTP / SSE</dt><dd>{summary.http_status} · {summary.content_type}</dd></div>
+      <div><dt>事件顺序</dt><dd className="monospace">{summary.event_order.join(" → ") || "—"}</dd></div>
+      <div><dt>Tool / Command 结果</dt><dd>{summary.tool_event_count} / {summary.command_result_count}</dd></div>
+      <div><dt>首业务事件</dt><dd>{formatMetricDuration(summary.first_business_event_ms)}</dd></div>
+      <div><dt>Terminal</dt><dd>{summary.terminal_event} · {formatMetricDuration(summary.terminal_event_ms)}</dd></div>
+      <div><dt>Retry / 会话</dt><dd>{summary.retry_event_count} / {summary.conversation_persisted ? "已确认持久化" : "未确认持久化"}</dd></div>
+      {summary.command_id_fingerprints?.length ? <div><dt>命令身份指纹</dt><dd className="monospace">{summary.command_id_fingerprints.join(" / ")}</dd></div> : null}
+    </dl>
+  </section>;
+}
+
+function SkillPackageSummary({ summary }: { summary: AcceptanceSkillPackageSummary }) {
+  return <section className="acceptance-ai-summary" aria-label="Revit 技能包下载脱敏指标">
+    <div className="acceptance-ai-summary-heading"><strong>技能包下载指标</strong><span>仅保存响应元数据，不保存完整包内容</span></div>
+    <dl>
+      <div><dt>HTTP / Content-Type</dt><dd>{summary.http_status} · {summary.content_type}</dd></div>
+      <div><dt>响应大小</dt><dd>{summary.response_bytes.toLocaleString("zh-CN")} bytes</dd></div>
+      <div><dt>ZIP 格式</dt><dd>{summary.is_zip ? "已确认" : "未确认"}</dd></div>
+      {summary.file_name ? <div><dt>文件名</dt><dd className="monospace">{summary.file_name}</dd></div> : null}
+      {summary.size_verified !== undefined ? <div><dt>大小契约</dt><dd>{summary.size_verified ? "已匹配" : "不匹配"}</dd></div> : null}
+      {summary.hash_verified !== undefined && summary.hash_verified !== null ? <div><dt>SHA-256 契约</dt><dd>{summary.hash_verified ? "已匹配" : "不匹配"}</dd></div> : null}
     </dl>
   </section>;
 }
@@ -245,6 +276,8 @@ function AutomatedTrackCard({ batch, track, runs, onUpdate }: { batch: Acceptanc
       <dl className="acceptance-review-summary acceptance-technical-summary"><div><dt>技术名称</dt><dd>{track.title || "—"}</dd></div><div><dt>检查类型编号</dt><dd className="monospace">{track.scenario_id || "未返回"}</dd></div><div><dt>记录编号</dt><dd className="monospace">{track.run_id || "尚未关联"}</dd></div><div><dt>验收要求</dt><dd>{track.requirement_ids.join(" / ") || "—"}</dd></div></dl>
       {!batch.read_only ? <div className="acceptance-link-controls"><label htmlFor={`eligible-run-input-${track.track_id}`}>关联检查记录</label><input id={`eligible-run-input-${track.track_id}`} list={`eligible-runs-${track.track_id}`} maxLength={128} placeholder="选择候选记录或输入完整编号" value={runId} disabled={submitting} onChange={(event) => setRunId(event.target.value)} /><datalist id={`eligible-runs-${track.track_id}`}>{candidates.map((run) => <option key={run.run_id} value={run.run_id}>{formatDateTime(run.started_at_utc)} · {getStateLabel(run.state)}</option>)}</datalist><button type="button" className="button-quiet" disabled={!runId || submitting} onClick={() => void submit()}>{submitting ? "关联中…" : "保存关联"}</button><p className="acceptance-field-note">服务端会复核记录类型、最终状态、证据完整性、授权时间和测试环境。</p></div> : null}
       {batch.read_only ? <dl className="acceptance-review-summary"><div><dt>问题归因</dt><dd>{attributionOptions.find((option) => option.value === track.attribution_category)?.label || "—"}</dd></div><div><dt>内部缺陷</dt><dd>{track.internal_defect_reference || "—"}</dd></div></dl> : <div className="acceptance-attribution-controls"><label>问题归因（可选）<select value={attribution} disabled={submitting} onChange={(event) => { setAttribution(event.target.value as AcceptanceAttributionCategory | ""); if (!event.target.value) setDefect(""); }}><option value="">未归因</option>{attributionOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label><label>内部缺陷引用（可选）<input disabled={!attribution || submitting} pattern="internal-defect:[A-Za-z0-9][A-Za-z0-9._-]{0,63}" placeholder="internal-defect:CFD-123" value={defect} onChange={(event) => setDefect(event.target.value)} /></label></div>}
+      {track.track_id === "ai_command_orchestration" && track.ai_command_orchestration_summary ? <AiCommandOrchestrationSummary summary={track.ai_command_orchestration_summary} /> : null}
+      {track.track_id === "skill_package" && track.skill_package_summary ? <SkillPackageSummary summary={track.skill_package_summary} /> : null}
       {!batch.read_only && !candidates.length ? <p className="acceptance-field-note">当前没有可选择的已校验记录，也可以输入较早记录的完整编号。</p> : null}
       {error ? <p className="acceptance-form-error" role="alert">{error}</p> : null}
     </details>

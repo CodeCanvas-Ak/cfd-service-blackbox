@@ -161,6 +161,12 @@ public sealed class OperationalSnapshot
     [JsonPropertyName("error_count")]
     public long ErrorCount { get; init; }
 
+    [JsonPropertyName("availability_probe_count")]
+    public long AvailabilityProbeCount { get; init; }
+
+    [JsonPropertyName("availability_probe_failure_count")]
+    public long AvailabilityProbeFailureCount { get; init; }
+
     [JsonPropertyName("formal_target_verified")]
     public bool FormalTargetVerified => false;
 
@@ -256,7 +262,9 @@ public sealed class OperationalHealthService(
             StepCompletedCount = counters.StepCompletedCount,
             StepErrorCount = counters.StepErrorCount,
             OperationalErrorCount = counters.OperationalErrorCount,
-            ErrorCount = counters.ErrorCount
+            ErrorCount = counters.ErrorCount,
+            AvailabilityProbeCount = counters.AvailabilityProbeCount,
+            AvailabilityProbeFailureCount = counters.AvailabilityProbeFailureCount
         };
     }
 }

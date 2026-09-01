@@ -9,6 +9,8 @@ public static class BlackboxScheduleConstants
 {
     public const string ScheduleId = "weekday-foundation-v2";
     public const string PlanId = "weekday.foundation.v2";
+    public const string HourlyScheduleId = "hourly-foundation-v1";
+    public const string HourlyPlanId = "hourly.foundation.v1";
     public const string LegacyScheduleId = "weekday-foundation-v1";
     public const string LegacyPlanId = "weekday.foundation.v1";
     public const string TimeZone = "Asia/Shanghai";
@@ -43,7 +45,8 @@ public sealed record BlackboxSchedulePlan(
     string PlanId,
     IReadOnlyList<string> ScenarioIds,
     bool StopOnNonPassed = true,
-    int RetryCount = 0);
+    int RetryCount = 0,
+    int IntervalMinutes = 0);
 
 public static class BlackboxScheduleCatalog
 {
@@ -51,6 +54,12 @@ public static class BlackboxScheduleCatalog
         BlackboxScheduleConstants.ScheduleId,
         BlackboxScheduleConstants.PlanId,
         [BlackboxScenarioIds.Foundation]);
+
+    private static readonly BlackboxSchedulePlan HourlyFoundation = new(
+        BlackboxScheduleConstants.HourlyScheduleId,
+        BlackboxScheduleConstants.HourlyPlanId,
+        [BlackboxScenarioIds.Foundation],
+        IntervalMinutes: 60);
 
     private static readonly BlackboxSchedulePlan LegacyFoundation = new(
         BlackboxScheduleConstants.LegacyScheduleId,
@@ -62,6 +71,7 @@ public static class BlackboxScheduleCatalog
 
     public static BlackboxSchedulePlan? Find(string? planId) =>
         string.Equals(planId, Foundation.PlanId, StringComparison.OrdinalIgnoreCase) ? Foundation :
+        string.Equals(planId, HourlyFoundation.PlanId, StringComparison.OrdinalIgnoreCase) ? HourlyFoundation :
         string.Equals(planId, LegacyFoundation.PlanId, StringComparison.OrdinalIgnoreCase) ? LegacyFoundation :
         null;
 }

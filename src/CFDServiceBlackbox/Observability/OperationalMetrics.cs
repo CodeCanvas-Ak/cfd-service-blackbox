@@ -11,7 +11,9 @@ public sealed record OperationalCounterSnapshot(
     long RunErrorCount,
     long StepCompletedCount,
     long StepErrorCount,
-    long OperationalErrorCount)
+    long OperationalErrorCount,
+    long AvailabilityProbeCount,
+    long AvailabilityProbeFailureCount)
 {
     public long ErrorCount => RequestErrorCount + RunErrorCount + StepErrorCount + OperationalErrorCount;
 }
@@ -27,6 +29,8 @@ public sealed class OperationalMetrics
     private long _stepCompletedCount;
     private long _stepErrorCount;
     private long _operationalErrorCount;
+    private long _availabilityProbeCount;
+    private long _availabilityProbeFailureCount;
 
     public OperationalCounterSnapshot Snapshot() => new(
         Interlocked.Read(ref _requestCount),
@@ -37,7 +41,9 @@ public sealed class OperationalMetrics
         Interlocked.Read(ref _runErrorCount),
         Interlocked.Read(ref _stepCompletedCount),
         Interlocked.Read(ref _stepErrorCount),
-        Interlocked.Read(ref _operationalErrorCount));
+        Interlocked.Read(ref _operationalErrorCount),
+        Interlocked.Read(ref _availabilityProbeCount),
+        Interlocked.Read(ref _availabilityProbeFailureCount));
 
     public OperationalCounterSnapshot RecordRequest(int statusCode)
     {
@@ -66,4 +72,10 @@ public sealed class OperationalMetrics
     }
 
     public void RecordOperationalError() => Interlocked.Increment(ref _operationalErrorCount);
+
+    public void RecordAvailabilityProbe(bool ready)
+    {
+        Interlocked.Increment(ref _availabilityProbeCount);
+        if (!ready) Interlocked.Increment(ref _availabilityProbeFailureCount);
+    }
 }

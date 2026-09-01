@@ -229,7 +229,7 @@ public sealed class BlackboxScheduleTests
         await WithSchedulerAsync(
             options,
             Beijing("2026-08-24 09:00"),
-            async (scheduler, runs, _, clock) =>
+            async (scheduler, runs, root, clock) =>
             {
                 clock.SetUtcNow(Beijing("2026-08-24 10:00"));
                 await scheduler.TickAsync();
@@ -248,7 +248,7 @@ public sealed class BlackboxScheduleTests
         await WithSchedulerAsync(
             options,
             Beijing("2026-08-23 09:00"),
-            async (scheduler, runs, _, clock) =>
+            async (scheduler, runs, root, clock) =>
             {
                 clock.SetUtcNow(Beijing("2026-08-23 10:00")); // Sunday
                 await scheduler.TickAsync();
@@ -280,6 +280,81 @@ public sealed class BlackboxScheduleTests
                 await scheduler.TickAsync();
 
                 Assert.Equal(1, runs.StartCount);
+            });
+    }
+
+    [Fact]
+    public async Task Hourly_plan_starts_each_hourly_occurrence_without_duplicate_runs()
+    {
+        var options = EnabledOptions();
+        options.SchedulePlanId = BlackboxScheduleConstants.HourlyPlanId;
+        options.ScheduleTimeLocal = "10:00";
+        await WithSchedulerAsync(
+            options,
+            Beijing("2026-08-24 09:00"),
+            async (scheduler, runs, root, clock) =>
+            {
+                clock.SetUtcNow(Beijing("2026-08-24 10:00"));
+                await scheduler.TickAsync();
+                Assert.Equal(1, runs.StartCount);
+                Assert.Equal(BlackboxScheduleConstants.HourlyScheduleId, runs.LastStartContext?.ScheduleId);
+
+                runs.CompleteScheduledRun(BlackboxRunState.PASSED);
+                clock.SetUtcNow(Beijing("2026-08-24 11:00"));
+                await scheduler.TickAsync();
+                await scheduler.TickAsync();
+
+                Assert.Equal(2, runs.StartCount);
+                Assert.All(runs.StartedScenarioIds, id => Assert.Equal(BlackboxScenarioIds.Foundation, id));
+                var ledgerPath = Path.Combine(root, "runtime", "blackbox-runs", "schedules", "ledger-v2.jsonl");
+                Assert.All(await File.ReadAllLinesAsync(ledgerPath), line =>
+                {
+                    using var entry = JsonDocument.Parse(line);
+                    Assert.Equal(BlackboxScheduleConstants.HourlyScheduleId, entry.RootElement.GetProperty("schedule_id").GetString());
+                });
+            });
+    }
+
+    [Fact]
+    public async Task Hourly_plan_does_not_backfill_a_missed_hour()
+    {
+        var options = EnabledOptions();
+        options.SchedulePlanId = BlackboxScheduleConstants.HourlyPlanId;
+        options.ScheduleTimeLocal = "10:00";
+        await WithSchedulerAsync(
+            options,
+            Beijing("2026-08-24 09:00"),
+            async (scheduler, runs, _, clock) =>
+            {
+                clock.SetUtcNow(Beijing("2026-08-24 10:03"));
+                await scheduler.TickAsync();
+                Assert.Equal(0, runs.StartCount);
+                Assert.Equal("MISSED_DOWNTIME", (await scheduler.ListAsync()).Single().LastTrigger?.Status);
+
+                clock.SetUtcNow(Beijing("2026-08-24 11:00"));
+                await scheduler.TickAsync();
+                Assert.Equal(1, runs.StartCount);
+            });
+    }
+
+    [Fact]
+    public async Task Hourly_plan_is_disabled_by_default()
+    {
+        var options = new BlackboxOptions
+        {
+            SchedulePlanId = BlackboxScheduleConstants.HourlyPlanId,
+            BlackboxEnabled = true,
+            TargetServiceBaseUrl = BlackboxOptions.ApprovedTargetUrl,
+            TestDeviceId = "scheduled-test-device"
+        };
+        await WithSchedulerAsync(
+            options,
+            Beijing("2026-08-24 10:00"),
+            async (scheduler, runs, _, _) =>
+            {
+                await scheduler.TickAsync();
+                Assert.Equal(0, runs.StartCount);
+                Assert.Equal("DISABLED", (await scheduler.ListAsync()).Single().State);
             });
     }
 

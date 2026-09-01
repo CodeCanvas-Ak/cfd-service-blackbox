@@ -305,6 +305,65 @@ public sealed class BlackboxExecutionTests
     }
 
     [Fact]
+    public async Task Ai_command_orchestration_runs_registry_chat_and_persistence_in_order()
+    {
+        var testRoot = NewTempRoot();
+        try
+        {
+            var options = EnabledOptions();
+            options.AllowExecutorObservation = true;
+            options.AllowAiCommandOrchestration = true;
+            options.AiOrchestrationSecondCommandId = "revit.command.1";
+            options.Normalize();
+            const string conversationId = "conv-test-01";
+            var transport = new FakeBlackboxTransport(request => request.Path switch
+            {
+                var path when path.StartsWith("/api/status/", StringComparison.Ordinal) => ExecutorResponseFor(request),
+                "/api/capabilities/list" => RegistryResponse(),
+                "/api/chat/stream" => new BlackboxResponse(true, 200, "text/event-stream", 512,
+                    string.Join("\n", new[]
+                    {
+                        "event:message",
+                        $"data:{{\"type\":\"ai_plan\",\"steps\":[1,2]}}",
+                        "",
+                        "event:message",
+                        $"data:{{\"tool\":\"command/run\",\"arguments\":{{\"command_id\":\"{BlackboxScenarioIds.ReadOnlyCommandId}\",\"args\":{{}}}},\"status\":\"completed\"}}",
+                        "",
+                        "event:message",
+                        "data:{\"tool\":\"command/run\",\"arguments\":{\"command_id\":\"revit.command.1\",\"args\":{}},\"status\":\"completed\"}",
+                        "",
+                        "event:assistant",
+                        "data:text",
+                        "",
+                        "event:conversation_id",
+                        $"data:{{\"conversation_id\":\"{conversationId}\"}}",
+                        "",
+                        "event:done",
+                        "data:{}",
+                        ""
+                    })
+                    ),
+                "/api/conversations" => TestResponses.Json(200, $"{{\"conversations\":[{{\"conversation_id\":\"{conversationId}\"}}]}}"),
+                $"/api/conversations/{conversationId}/messages" => TestResponses.Json(200, $"{{\"conversation_id\":\"{conversationId}\",\"messages\":[{{\"role\":\"user\"}},{{\"role\":\"assistant\"}}]}}"),
+                _ => TestResponses.Json(500, "{\"error\":\"unexpected\"}")
+            });
+            var store = new BlackboxEvidenceStore(testRoot);
+            await store.InitializeAsync();
+            var executor = new BlackboxScenarioExecutor(options, store, transport);
+
+            var run = NewRun(BlackboxScenarioIds.AiCommandOrchestration);
+            var outcome = await executor.ExecuteAsync(run);
+
+            Assert.Equal(BlackboxRunState.PASSED, outcome.State);
+            Assert.Equal(new[] { "/api/status/device-for-test", "/api/capabilities/list", "/api/chat/stream", "/api/conversations", $"/api/conversations/{conversationId}/messages" }, transport.Requests.Select(item => item.Path).ToArray());
+        }
+        finally
+        {
+            TryDelete(testRoot);
+        }
+    }
+
+    [Fact]
     public async Task Sse_negative_v2_sends_no_prompt_and_uses_fixed_api_headers()
     {
         var testRoot = NewTempRoot();
@@ -552,7 +611,8 @@ public sealed class BlackboxExecutionTests
             name = $"Command {index}", software = "Revit", availability = "online",
             plugin_name = $"Copilot.Plugin{index % 9}", plugin_display_name = $"Plugin {index % 9}",
             plugin_version = "2.0.6", plugin_is_built_in = true, registration_status = "registered",
-            tier = "best", is_destructive = false, input_schema = new { },
+            tier = "best", is_destructive = false,
+            input_schema = new { type = "object", properties = new { }, required = Array.Empty<string>() },
             output_schema = new
             {
                 type = "object",

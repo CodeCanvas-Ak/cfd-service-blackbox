@@ -3,6 +3,124 @@ namespace CFDServiceBlackbox.Tests;
 public sealed class BlackboxResponseValidatorTests
 {
     [Fact]
+    public void New_scenarios_are_registered_and_skill_package_defaults_fail_closed()
+    {
+        Assert.Contains(BlackboxScenarioIds.AiCommandOrchestration, BlackboxCaseCatalog.Scenarios.Select(s => s.Id));
+        Assert.Contains(BlackboxScenarioIds.RevitCommandSkillPackage, BlackboxCaseCatalog.Scenarios.Select(s => s.Id));
+        var options = new BlackboxOptions();
+        options.Normalize();
+        Assert.False(options.HasSkillPackageMetadata);
+        Assert.Equal("SKILL_PACKAGE_METADATA_NOT_CONFIGURED", options.SkillPackageBlockedReason);
+    }
+
+    [Fact]
+    public void Skill_package_validator_checks_zip_size_hash_and_filename()
+    {
+        var hash = new string('a', 64);
+        var response = new BlackboxResponse(true, 200, "application/zip", 12, string.Empty,
+            ContentDispositionAttachment: true, ContentDispositionFileName: "Revit-Command-Skill.zip",
+            ArtifactMarkerValid: true, ArtifactSha256: hash);
+        var result = BlackboxResponseValidator.Validate("R2-P020-SKILL-PACKAGE", response,
+            expectedSkillPackageSizeBytes: 12, expectedSkillPackageSha256: hash,
+            expectedSkillPackageFileName: "Revit-Command-Skill.zip", expectedSkillPackageContentType: "application/zip");
+        Assert.Equal(BlackboxRunState.PASSED, result.State);
+    }
+
+    [Fact]
+    public void Ai_orchestration_validator_requires_exact_two_ordered_calls()
+    {
+        var body = "event:message\ndata:{\"type\":\"ai_plan\",\"steps\":[1,2]}\n\n" +
+                   "event:message\ndata:{\"tool\":\"command/run\",\"arguments\":{\"command_id\":\"revit.Copilot.Context.GetCurrentDocumentInfoCommand\",\"args\":{}},\"status\":\"completed\"}\n\n" +
+                   "event:message\ndata:{\"tool\":\"command/run\",\"arguments\":{\"command_id\":\"revit.Copilot.Context.GetCurrentViewInfoCommand\",\"args\":{}},\"status\":\"completed\"}\n\n" +
+                   "event:assistant\ndata:{\"text\":\"summary\"}\n\n" + "event:conversation_id\ndata:{\"conversation_id\":\"conv-test-01\"}\n\n" + "event:done\ndata:{}\n";
+        var response = new BlackboxResponse(true, 200, "text/event-stream", body.Length, body);
+        var result = BlackboxResponseValidator.Validate("A1-P016-ORCHESTRATION", response,
+            expectedSecondCommandId: "revit.Copilot.Context.GetCurrentViewInfoCommand");
+        Assert.Equal(BlackboxRunState.PASSED, result.State);
+    }
+
+    [Fact]
+    public void Ai_orchestration_rejects_retry_and_unknown_events()
+    {
+        const string body = "event:message\ndata:{\"tool\":\"command/run\",\"arguments\":{\"command_id\":\"revit.Copilot.Context.GetCurrentDocumentInfoCommand\"},\"status\":\"completed\"}\n\n" +
+                            "event:retry\ndata:{}\n\n" +
+                            "event:message\ndata:{\"tool\":\"command/run\",\"arguments\":{\"command_id\":\"revit.Copilot.Context.GetCurrentViewInfoCommand\"},\"status\":\"completed\"}\n\n" +
+                            "event:assistant\ndata:{\"text\":\"summary\"}\n\n" +
+                            "event:conversation_id\ndata:{\"conversation_id\":\"conv-test-01\"}\n\n" +
+                            "event:done\ndata:{}\n";
+        var result = BlackboxResponseValidator.Validate(
+            "A1-P016-ORCHESTRATION",
+            new BlackboxResponse(true, 200, "text/event-stream", body.Length, body),
+            expectedSecondCommandId: "revit.Copilot.Context.GetCurrentViewInfoCommand");
+
+        Assert.Equal(BlackboxRunState.FAILED, result.State);
+        Assert.Contains(result.Assertions, assertion => assertion.Name == "retry_absent" && !assertion.Passed);
+        Assert.Contains(result.Assertions, assertion => assertion.Name == "retry_absent" && !assertion.Passed);
+    }
+
+    [Fact]
+    public void Ai_orchestration_accepts_event_named_command_run_with_nested_result()
+    {
+        const string body = "event:ai_plan\ndata:{\"steps\":[\"command/run\"]}\n\n" +
+            "event:command/run\ndata:{\"result\":{\"command_id\":\"revit.Copilot.Context.GetCurrentDocumentInfoCommand\",\"status\":\"completed\"}}\n\n" +
+            "event:command/run\ndata:{\"result\":{\"command_id\":\"revit.Copilot.Context.GetCurrentViewInfoCommand\",\"status\":\"completed\"}}\n\n" +
+            "event:assistant\ndata:{\"role\":\"assistant\",\"text\":\"summary\"}\n\n" +
+            "event:done\ndata:{\"conversation_id\":\"conv-real-01\"}\n";
+
+        var result = BlackboxResponseValidator.Validate("A1-P016-ORCHESTRATION",
+            new BlackboxResponse(true, 200, "text/event-stream", body.Length, body),
+            expectedSecondCommandId: "revit.Copilot.Context.GetCurrentViewInfoCommand");
+
+        Assert.True(result.State == BlackboxRunState.PASSED, string.Join(",", result.Assertions.Select(item => $"{item.Name}={item.Passed}")));
+        Assert.Contains(result.Assertions, assertion => assertion.Name == "exactly_two_command_run_calls" && assertion.Passed);
+        Assert.Contains(result.Assertions, assertion => assertion.Name == "command_run_completed_results" && assertion.Passed);
+    }
+
+    [Fact]
+    public void Ai_orchestration_accepts_product_run_command_envelope_and_text_events()
+    {
+        const string body = "event:ai_plan\ndata:{\"ok\":true,\"endpoint\":\"command/ai_plan\",\"result\":{\"commands\":[{\"command_id\":\"revit.Copilot.Context.GetCurrentDocumentInfoCommand\"},{\"command_id\":\"revit.Copilot.Context.GetCurrentViewInfoCommand\"}]}}\n\n" +
+            "event:run_command\ndata:{\"ok\":true,\"endpoint\":\"command/run\",\"result\":{\"status\":\"completed\",\"content\":[{\"command_id\":\"revit.Copilot.Context.GetCurrentDocumentInfoCommand\"}]}}\n\n" +
+            "event:run_command\ndata:{\"ok\":true,\"endpoint\":\"command/run\",\"result\":{\"status\":\"completed\",\"content\":[{\"command_id\":\"revit.Copilot.Context.GetCurrentViewInfoCommand\"}]}}\n\n" +
+            "event:text\ndata:{\"text\":\"完成\"}\n\n" +
+            "event:done\ndata:{\"conversation\":{\"id\":\"conv-product-01\"}}\n";
+
+        var result = BlackboxResponseValidator.Validate("A1-P016-ORCHESTRATION",
+            new BlackboxResponse(true, 200, "text/event-stream", body.Length, body),
+            expectedSecondCommandId: "revit.Copilot.Context.GetCurrentViewInfoCommand");
+
+        Assert.Equal(BlackboxRunState.PASSED, result.State);
+    }
+
+    [Fact]
+    public void Ai_orchestration_rejects_third_command_run()
+    {
+        const string body = "event:message\ndata:{\"tool\":\"command/run\",\"arguments\":{\"command_id\":\"revit.Copilot.Context.GetCurrentDocumentInfoCommand\"},\"status\":\"completed\"}\n\n" +
+            "event:message\ndata:{\"tool\":\"command/run\",\"arguments\":{\"command_id\":\"revit.Copilot.Context.GetCurrentViewInfoCommand\"},\"status\":\"completed\"}\n\n" +
+            "event:message\ndata:{\"tool\":\"command/run\",\"arguments\":{\"command_id\":\"revit.Copilot.Context.GetViewVisibleCategoriesCommand\"},\"status\":\"completed\"}\n\n" +
+            "event:assistant\ndata:{\"text\":\"summary\"}\n\n" +
+            "event:done\ndata:{\"conversation_id\":\"conv-real-02\"}\n";
+
+        var result = BlackboxResponseValidator.Validate("A1-P016-ORCHESTRATION",
+            new BlackboxResponse(true, 200, "text/event-stream", body.Length, body),
+            expectedSecondCommandId: "revit.Copilot.Context.GetCurrentViewInfoCommand");
+
+        Assert.Equal(BlackboxRunState.FAILED, result.State);
+        Assert.Contains(result.Assertions, assertion => assertion.Name == "exactly_two_command_run_calls" && !assertion.Passed);
+    }
+
+    [Fact]
+    public void Registry_rejects_second_command_with_required_input_or_non_object_output()
+    {
+        var body = "{\"ok\":true,\"total\":2,\"commands\":[" +
+                   "{\"command_id\":\"revit.Copilot.Context.GetCurrentDocumentInfoCommand\",\"name\":\"Document\",\"software\":\"Revit\",\"availability\":\"online\",\"plugin_name\":\"p\",\"plugin_display_name\":\"p\",\"plugin_version\":\"1\",\"plugin_is_built_in\":true,\"registration_status\":\"registered\",\"is_destructive\":false,\"input_schema\":{\"type\":\"object\"},\"output_schema\":{\"type\":\"object\",\"properties\":{\"document_title\":{\"type\":\"string\"},\"revit_version\":{\"type\":\"string\"},\"active_view\":{\"type\":\"string\"}},\"required\":[\"document_title\",\"revit_version\",\"active_view\"]}}," +
+                   "{\"command_id\":\"revit.command.1\",\"name\":\"Write\",\"software\":\"Revit\",\"availability\":\"online\",\"plugin_name\":\"p\",\"plugin_display_name\":\"p\",\"plugin_version\":\"1\",\"plugin_is_built_in\":true,\"registration_status\":\"registered\",\"is_destructive\":false,\"input_schema\":{\"type\":\"object\",\"required\":[\"id\"]},\"output_schema\":{\"type\":\"string\"}}]}";
+        var result = BlackboxResponseValidator.Validate("E3-P011-REGISTRY", TestResponses.Json(200, body), expectedSecondCommandId: "revit.command.1");
+
+        Assert.Equal(BlackboxRunState.FAILED, result.State);
+        Assert.Contains(result.Assertions, assertion => assertion.Name == "second_readonly_command_approved" && !assertion.Passed);
+    }
+    [Fact]
     public void Formal_server_fixture_set_passes_registered_contracts()
     {
         var responses = new Dictionary<string, BlackboxResponse>

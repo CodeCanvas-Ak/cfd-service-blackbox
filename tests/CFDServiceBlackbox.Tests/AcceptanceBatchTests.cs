@@ -168,6 +168,36 @@ public sealed class AcceptanceBatchTests
     }
 
     [Fact]
+    public async Task Current_v2_batch_missing_new_automated_tracks_loads_with_unlinked_tracks()
+    {
+        await WithServiceAsync(async (service, store, runs, clock) =>
+        {
+            var created = (await service.CreateAsync(ValidCreateRequest())).Batch!;
+            var statePath = Path.Combine(store.RootDirectory, "acceptance-batches", "state.json");
+            var root = JsonNode.Parse(await File.ReadAllTextAsync(statePath))!.AsObject();
+            var tracks = root["batches"]![0]!["tracks"]!.AsArray();
+            for (var index = tracks.Count - 1; index >= 0; index--)
+            {
+                if (tracks[index]?["track_id"]?.GetValue<string>() is AcceptanceTrackIds.AiCommandOrchestration or AcceptanceTrackIds.SkillPackage)
+                    tracks.RemoveAt(index);
+            }
+            var previousState = root.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+            await File.WriteAllTextAsync(statePath, previousState);
+
+            var restarted = new AcceptanceBatchService(store, runs, clock);
+            await restarted.InitializeAsync();
+            var migrated = await restarted.GetAsync(created.BatchId);
+
+            Assert.Equal(AcceptanceTrackIds.All, migrated!.Tracks.Select(track => track.TrackId));
+            Assert.Equal(AcceptanceTrackStatuses.NotLinked,
+                migrated.Tracks.Single(track => track.TrackId == AcceptanceTrackIds.AiCommandOrchestration).Status);
+            Assert.Equal(AcceptanceTrackStatuses.NotLinked,
+                migrated.Tracks.Single(track => track.TrackId == AcceptanceTrackIds.SkillPackage).Status);
+            Assert.Equal(previousState, await File.ReadAllTextAsync(statePath));
+        });
+    }
+
+    [Fact]
     public async Task Future_acceptance_state_schema_fails_closed_without_overwriting_source()
     {
         await WithServiceAsync(async (_, store, runs, clock) =>

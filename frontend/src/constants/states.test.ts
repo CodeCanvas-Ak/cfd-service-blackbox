@@ -8,6 +8,8 @@ describe("state helpers", () => {
     expect(getStateLabel("future_state")).toBe("状态未知");
     expect(getBlockedReasonLabel("BLACKBOX_NOT_ENABLED")).toContain("目标访问开关");
     expect(getBlockedReasonLabel("SSE_NEGATIVE_TESTS_NOT_ENABLED")).toContain("SSE");
+    expect(getBlockedReasonLabel("SECOND_READONLY_COMMAND_NOT_APPROVED")).toContain("第二个只读");
+    expect(getBlockedReasonLabel("SKILL_PACKAGE_METADATA_NOT_CONFIGURED")).toContain("技能包");
     expect(getBlockedReasonLabel("PRECONDITION_NOT_PASSED")).toContain("前置检查");
   });
   it("identifies terminal states and formats duration", () => {

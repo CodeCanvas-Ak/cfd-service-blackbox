@@ -72,7 +72,7 @@ git diff --check
 | API 版本或机器合同 | `/api/v1` 与 legacy alias 同处理器、Location、严格未知字段、OpenAPI/Schema/Registry、构建后的 React 资产、Recording Transport 零目标请求 | API_COMPATIBILITY、REPO_MAP、handoff |
 | 历史分页/索引 | 稳定 cursor 不重不漏、筛选绑定、坏索引回退且原证据字节不变、终态缓存/锁释放、1,000/10,000 容量基准 | BLACKBOX、HISTORY_CAPACITY、handoff |
 | 健康、日志或本机身份 | liveness/readiness/metrics、结构化脱敏日志与 correlation、能力过期/恶意 Origin、第二实例写盘前退出、通知禁用和目标重试 0 | ARCHITECTURE、RUNBOOK、THREAT_MODEL、handoff |
-| 验收批次 | schema v2 固定 5 自动+12 人工/外部轨道、legacy v1 冻结、新状态/风险例外、自动 run 完整性/授权窗/冻结环境校验、读取时重新校验；受控人工证据脚本的固定布尔键、拒绝秘密/自由文本、忽略目录与原子写；`READY_FOR_OWNER_REVIEW` 不映射为 PASS | README、BLACKBOX、REPO_MAP、handoff |
+| 验收批次 | schema v2 固定 7 自动+11 人工/外部轨道（共 18 条，含 AI→Command 编排和技能包下载）、legacy v1 冻结、新状态/风险例外、自动 run 完整性/授权窗/冻结环境校验、读取时重新校验；受控人工证据脚本的固定布尔键、拒绝秘密/自由文本、忽略目录与原子写；`READY_FOR_OWNER_REVIEW` 不映射为 PASS | README、BLACKBOX、REPO_MAP、handoff |
 | 调度配置、计划或台账 | 默认零请求、受限字段保存不执行、固定计划/场景 allowlist、授权有效期、时区/窗口、单次触发、防重复、无排队/重试/补跑、非 PASS/坏证据暂停、重启恢复 | README、BLACKBOX、TESTING、REPO_MAP、handoff |
 | React 前端 | typecheck、lint、Vitest、build；桌面网页端 hash 模块导航、单模块显示、刷新和浏览器历史；Playwright 只用模拟 API 或默认阻断态 | 不把页面测试写成现场 PASS |
 | 回归趋势与基线对比 | 同场景终态筛选、默认上一次/切换旧基线、步骤新增异常与恢复、耗时差、证据完整性、单记录空态、浏览器流程 | 历史趋势不外推为当前现场 PASS |
@@ -109,7 +109,7 @@ git diff --check
 
 后续阶段中可离线执行的更新安全部分由 `scripts/Test-UpdateRollbackFixture.ps1` 覆盖：脚本在 `%TEMP%` 合成 2.0.6→2.0.7 的更新生命周期，并验证五个提交阶段故障、八个 payload/路径/摘要/运行状态变异、transient 清理及旧文件和用户数据保留。输出固定标记 `field_acceptance=NOT_EXECUTED`，不能替代真实代理、安装器、Revit、WebSocket 或正式服务器验收。
 
-人工轨道使用 `scripts/New-ManualAcceptanceEvidence.ps1` 写入受控记录。参数为 `-BatchId`、`-TrackId`、`-Status`、`-ReviewerAlias`、`-ObservedAtUtc` 和 PowerShell hashtable `-Checklist`；脚本必须只接受 schema v2 的 12 条人工轨道及目录允许状态，并按轨道拒绝缺失、额外或非布尔检查项。它不接收自由文本和秘密字段，只原子写入已忽略的 `runtime/manual-evidence/<batch_id>/`，成功时只输出 `controlled-evidence:<slug>`。`scripts/Test-ManualAcceptanceEvidence.ps1` 至少覆盖每条轨道的合法固定键、非法轨道/状态/批次/UTC、路径逃逸、秘密样式或额外键、非布尔值和输出不泄露；测试使用唯一批次目录，结束时只清理自己创建的记录。记录生成成功不等于该轨道通过，也不替代批次 API 对状态、时间窗和证据引用的校验。
+人工轨道使用 `scripts/New-ManualAcceptanceEvidence.ps1` 写入受控记录。参数为 `-BatchId`、`-TrackId`、`-Status`、`-ReviewerAlias`、`-ObservedAtUtc` 和 PowerShell hashtable `-Checklist`；脚本必须只接受 schema v2 的 11 条人工轨道及目录允许状态，并按轨道拒绝缺失、额外或非布尔检查项。它不接收自由文本和秘密字段，只原子写入已忽略的 `runtime/manual-evidence/<batch_id>/`，成功时只输出 `controlled-evidence:<slug>`。`scripts/Test-ManualAcceptanceEvidence.ps1` 至少覆盖每条轨道的合法固定键、非法轨道/状态/批次/UTC、路径逃逸、秘密样式或额外键、非布尔值和输出不泄露；测试使用唯一批次目录，结束时只清理自己创建的记录。记录生成成功不等于该轨道通过，也不替代批次 API 对状态、时间窗和证据引用的校验。
 
 前一阶段出现 Sev-0/Sev-1、未知终态或证据归属不明时，立即停止，不进入下一阶段。
 
@@ -131,7 +131,7 @@ git diff --check
 
 ### 受控定时计划
 
-定时回归只能使用代码登记的 `weekday.foundation.v2` 调度轻量 `service.blackbox.foundation.v3`。旧 v1 计划和 ledger 只读保留为 `LEGACY_CONTRACT_DISABLED`，启用状态和授权不得继承。初始配置是在 `Asia/Shanghai` 的周一至周五 `10:00`；开放窗口只是一项时间门禁，不是长期或单次测试授权。
+定时回归只能使用代码登记的两个轻量计划：`weekday.foundation.v2`（工作日每日 `10:00` 基线）或 `hourly.foundation.v1`（以配置时间为锚点、固定每 `60` 分钟）。旧 v1 计划和 ledger 只读保留为 `LEGACY_CONTRACT_DISABLED`，启用状态和授权不得继承。计划均使用 `Asia/Shanghai`，开放窗口只是一项时间门禁，不是长期或单次测试授权。
 
 离线测试必须用可控时钟和假执行入口覆盖：
 
@@ -144,12 +144,14 @@ git diff --check
 - 自动重试始终为 0，对同一个 `run_id` 的只读轮询不算重试；
 - 被调度 run 的任一非 `PASSED` 终态，或 `final.commit` 缺失、篡改、SHA/ID 不一致，都会进入 `SUSPENDED` 并给出复核原因；
 - 重启能恢复 `runtime_root/schedules/` 下的状态和 occurrence 台账，但不会重复发送请求；
-- `GET /api/schedules` 仅返回脱敏摘要；`PUT /api/schedules/weekday-foundation-v2` 只接受完整的 `enabled`、单个 `scenario_id`、`weekdays`、`time_local`，拒绝未知字段、场景数组和非 allowlist 场景；
+- `GET /api/schedules` 仅返回脱敏摘要；`PUT /api/schedules/{scheduleId}` 对已登记计划只接受完整的 `enabled`、单个 `scenario_id`、`weekdays`、`time_local`，拒绝未知字段、场景数组和非 allowlist 场景；
 - 保存计划不调用 `TickAsync` / `StartAsync`，不创建 `run_id`、claim occurrence 或写启动台账，且不会补跑保存时已经到时的 occurrence；写盘失败保持旧配置；
 - 当前 `allowed_scenario_ids` 只有 Foundation，Executor、Command、SSE 和主线 suite 不得继承 Foundation 的长期调度授权；
 - ProofBoard 分开显示调度 trigger 和 run 状态，不把 `SKIPPED` 写成 `BLOCKED`，不把局部 PASS 汇总成系统 PASS。
 
 所有调度测试都使用固定场景和假 Transport，不使用真实设备身份，也不访问正式目标。现场观察若获授权，仍以实际创建的唯一 `run_id` 和完整 `final.commit` 为证据；调度台账本身不能证明场景 PASS。
+
+本机可用性监控独立于正式目标调度：`local_availability_monitor_enabled=false` 时不启动探测；启用后默认每 `15` 分钟读取本机 liveness/readiness/status，写入独立的 `availability-monitor` 摘要，不创建 `run_id`、不访问正式目标、不写业务 PASS。它用于进程、证据目录和调度状态的运维观察，不替代 Foundation 或完整切流验收。
 
 ### 客户端和 Revit
 
@@ -177,7 +179,9 @@ git diff --check
 
 - 只执行 OPTIONS、空对象和非法 JSON，不发送 Prompt。
 - 空请求不得创建正常会话或无限等待；非法 JSON 不得泄露内部堆栈、Token 或 Credential。
-- 正常 SSE、模型回复和工具调用属于另行授权的 AI 验收，不在本方案内。
+- 普通无工具正常 SSE 仍由 `ai_session` 外部轨道复核；固定工具调用自动化统一走 `service.blackbox.ai-command-orchestration.v1`，不接受任意 Prompt 或 Command。
+- `service.blackbox.ai-command-orchestration.v1` 是独立自动轨道：只发送固定测试消息，要求两个已登记只读 Command 串行完成，并验证 conversation/message 持久化；它不能替代独立 Revit Oracle。
+- `service.blackbox.revit-command-skill-package.v1` 只验证受控 canonical GET 下载的非空 ZIP 元数据；未配置固定路径或 metadata 时必须阻断，不探测未知 URL、不安装 Skill。
 
 ## 9. 证据和问题等级
 

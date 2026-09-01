@@ -40,6 +40,8 @@ public static class BlackboxScenarioIds
     public const string CommandReadOnly = "service.blackbox.command-readonly.v3";
     public const string AcceptanceSuite = "service.blackbox.acceptance-suite.v2";
     public const string SseNegative = "service.blackbox.sse-negative.v2";
+    public const string AiCommandOrchestration = "service.blackbox.ai-command-orchestration.v1";
+    public const string RevitCommandSkillPackage = "service.blackbox.revit-command-skill-package.v1";
     public const string ContractId = "revit-executor-formal-2.0.6";
     public const string ReadOnlyCommandId = "revit.Copilot.Context.GetCurrentDocumentInfoCommand";
 }

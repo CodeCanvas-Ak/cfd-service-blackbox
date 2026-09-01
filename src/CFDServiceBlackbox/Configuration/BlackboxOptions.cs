@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Globalization;
+using CFDServiceBlackbox.Models;
 
 namespace CFDServiceBlackbox.Configuration;
 
@@ -19,6 +20,14 @@ public sealed class BlackboxOptions
     public bool AllowExecutorObservation { get; set; }
     public bool AllowCommandTests { get; set; }
     public bool AllowSseNegativeTests { get; set; }
+    public bool AllowAiCommandOrchestration { get; set; }
+    public string? AiOrchestrationSecondCommandId { get; set; }
+    public string? SkillPackagePath { get; set; }
+    public string? ExpectedSkillPackageFileName { get; set; }
+    public string? ExpectedSkillPackageContentType { get; set; }
+    public long? ExpectedSkillPackageSizeBytes { get; set; }
+    public string? ExpectedSkillPackageSha256 { get; set; }
+    public bool RequireSkillPackageZip { get; set; } = true;
     public string ExpectedRevitVersion { get; set; } = "2019";
     public string ExpectedExecutorVersion { get; set; } = "2.0.6";
     public long? ExpectedSetupSizeBytes { get; set; }
@@ -38,6 +47,10 @@ public sealed class BlackboxOptions
     public string? ScheduleAuthorizationReference { get; set; }
     public DateTimeOffset? ScheduleAuthorizedFromUtc { get; set; }
     public DateTimeOffset? ScheduleAuthorizedUntilUtc { get; set; }
+    // Local-only availability observation is deliberately opt-in. It never
+    // enables black-box target access and does not create runs or PASS results.
+    public bool LocalAvailabilityMonitorEnabled { get; set; }
+    public int LocalAvailabilityMonitorIntervalSeconds { get; set; } = 15 * 60;
     public bool IsScheduleConfigurationValid { get; private set; } = true;
     public bool IsScheduleWindowConfigurationValid { get; private set; } = true;
 
@@ -103,6 +116,42 @@ public sealed class BlackboxOptions
         }
     }
 
+    public bool HasAiCommandOrchestrationAccess =>
+        HasFoundationAccess && AllowExecutorObservation && AllowAiCommandOrchestration;
+
+    public string? AiCommandOrchestrationBlockedReason
+    {
+        get
+        {
+            var foundationReason = FoundationBlockedReason;
+            if (foundationReason is not null) return foundationReason;
+            if (!AllowAiCommandOrchestration) return "AI_COMMAND_ORCHESTRATION_NOT_ENABLED";
+            if (!AllowExecutorObservation) return "EXECUTOR_OBSERVATION_NOT_ENABLED";
+            return null;
+        }
+    }
+
+    public bool HasSkillPackageMetadata =>
+        IsRegisteredPath(SkillPackagePath) &&
+        !string.IsNullOrWhiteSpace(ExpectedSkillPackageFileName) &&
+        !string.IsNullOrWhiteSpace(ExpectedSkillPackageContentType) &&
+        (ExpectedSkillPackageSizeBytes is null or > 0) &&
+        (ExpectedSkillPackageSha256 is null || IsSha256(ExpectedSkillPackageSha256));
+
+    public bool HasSkillPackageAccess => HasFoundationAccess && HasSkillPackageMetadata;
+    public string? SkillPackageBlockedReason => HasSkillPackageMetadata ? null : "SKILL_PACKAGE_METADATA_NOT_CONFIGURED";
+
+    private static bool IsRegisteredPath(string? path) =>
+        !string.IsNullOrWhiteSpace(path) && path.StartsWith("/", StringComparison.Ordinal) &&
+        !path.StartsWith("//", StringComparison.Ordinal) && !path.Contains("..", StringComparison.Ordinal) &&
+        !path.Contains('\\') && !path.Contains("://", StringComparison.Ordinal) &&
+        !path.Contains("?", StringComparison.Ordinal) && !path.Contains("#", StringComparison.Ordinal);
+
+    private static bool IsApprovedSecondCommandId(string? commandId) =>
+        !string.IsNullOrWhiteSpace(commandId) && commandId.Length <= 200 &&
+        !string.Equals(commandId, BlackboxScenarioIds.ReadOnlyCommandId, StringComparison.Ordinal) &&
+        !commandId.Any(char.IsControl);
+
     public void Normalize()
     {
         ServerUrl = IsApprovedLoopbackServerUrl(ServerUrl)
@@ -112,6 +161,7 @@ public sealed class BlackboxOptions
         RequestTimeoutSeconds = Math.Clamp(RequestTimeoutSeconds, 1, 300);
         AgentStateTimeoutSeconds = Math.Clamp(AgentStateTimeoutSeconds, 1, 300);
         MaxResponseBytes = Math.Clamp(MaxResponseBytes, 1024, 20 * 1024 * 1024);
+        LocalAvailabilityMonitorIntervalSeconds = Math.Clamp(LocalAvailabilityMonitorIntervalSeconds, 60, 24 * 60 * 60);
         RuntimeRoot = string.IsNullOrWhiteSpace(RuntimeRoot)
             ? DefaultRuntimeRoot
             : RuntimeRoot.Trim();
@@ -121,6 +171,13 @@ public sealed class BlackboxOptions
         ExpectedExecutorVersion = string.IsNullOrWhiteSpace(ExpectedExecutorVersion)
             ? "2.0.6"
             : ExpectedExecutorVersion.Trim();
+        AiOrchestrationSecondCommandId = string.IsNullOrWhiteSpace(AiOrchestrationSecondCommandId)
+            ? null : AiOrchestrationSecondCommandId.Trim();
+        SkillPackagePath = string.IsNullOrWhiteSpace(SkillPackagePath) ? null : SkillPackagePath.Trim();
+        ExpectedSkillPackageFileName = string.IsNullOrWhiteSpace(ExpectedSkillPackageFileName) ? null : ExpectedSkillPackageFileName.Trim();
+        ExpectedSkillPackageContentType = string.IsNullOrWhiteSpace(ExpectedSkillPackageContentType) ? null : ExpectedSkillPackageContentType.Trim();
+        ExpectedSkillPackageSha256 = NormalizeSha256(ExpectedSkillPackageSha256);
+        if (ExpectedSkillPackageSizeBytes <= 0) ExpectedSkillPackageSizeBytes = null;
         ExpectedSetupSha256 = NormalizeSha256(ExpectedSetupSha256);
         ExpectedUpdateSha256 = NormalizeSha256(ExpectedUpdateSha256);
         if (ExpectedSetupSizeBytes <= 0) ExpectedSetupSizeBytes = null;
@@ -287,6 +344,14 @@ public sealed class BlackboxOptions
                 case "allow_executor_observation": options.AllowExecutorObservation = ReadBool(property.Value, options.AllowExecutorObservation); break;
                 case "allow_command_tests": options.AllowCommandTests = ReadBool(property.Value, options.AllowCommandTests); break;
                 case "allow_sse_negative_tests": options.AllowSseNegativeTests = ReadBool(property.Value, options.AllowSseNegativeTests); break;
+                case "allow_ai_command_orchestration": options.AllowAiCommandOrchestration = ReadBool(property.Value, options.AllowAiCommandOrchestration); break;
+                case "ai_orchestration_second_command_id": options.AiOrchestrationSecondCommandId = property.Value.ValueKind == JsonValueKind.Null ? null : property.Value.ToString(); break;
+                case "skill_package_path": options.SkillPackagePath = property.Value.ValueKind == JsonValueKind.Null ? null : property.Value.ToString(); break;
+                case "expected_skill_package_file_name": options.ExpectedSkillPackageFileName = property.Value.ValueKind == JsonValueKind.Null ? null : property.Value.ToString(); break;
+                case "expected_skill_package_content_type": options.ExpectedSkillPackageContentType = property.Value.ValueKind == JsonValueKind.Null ? null : property.Value.ToString(); break;
+                case "expected_skill_package_size_bytes": options.ExpectedSkillPackageSizeBytes = ReadLong(property.Value, options.ExpectedSkillPackageSizeBytes); break;
+                case "expected_skill_package_sha256": options.ExpectedSkillPackageSha256 = property.Value.ValueKind == JsonValueKind.Null ? null : property.Value.ToString(); break;
+                case "require_skill_package_zip": options.RequireSkillPackageZip = ReadBool(property.Value, options.RequireSkillPackageZip); break;
                 case "expected_revit_version": options.ExpectedRevitVersion = property.Value.ToString(); break;
                 case "expected_executor_version": options.ExpectedExecutorVersion = property.Value.ToString(); break;
                 case "expected_setup_size_bytes": options.ExpectedSetupSizeBytes = ReadLong(property.Value, options.ExpectedSetupSizeBytes); break;
@@ -306,6 +371,8 @@ public sealed class BlackboxOptions
                 case "schedule_authorization_reference": options.ScheduleAuthorizationReference = property.Value.ValueKind == JsonValueKind.Null ? null : property.Value.ToString(); break;
                 case "schedule_authorized_from_utc": options.ScheduleAuthorizedFromUtc = ReadDateTimeOffset(property.Value, options.ScheduleAuthorizedFromUtc); break;
                 case "schedule_authorized_until_utc": options.ScheduleAuthorizedUntilUtc = ReadDateTimeOffset(property.Value, options.ScheduleAuthorizedUntilUtc); break;
+                case "local_availability_monitor_enabled": options.LocalAvailabilityMonitorEnabled = ReadBool(property.Value, options.LocalAvailabilityMonitorEnabled); break;
+                case "local_availability_monitor_interval_seconds": options.LocalAvailabilityMonitorIntervalSeconds = ReadInt(property.Value, options.LocalAvailabilityMonitorIntervalSeconds); break;
             }
         }
     }

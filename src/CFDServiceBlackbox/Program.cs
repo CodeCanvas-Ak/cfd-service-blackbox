@@ -105,9 +105,13 @@ builder.Services.AddSingleton<LocalWriteCapabilityService>();
 builder.Services.AddSingleton<OperationalMetrics>();
 builder.Services.AddSingleton<IRuntimeDiskProbe, RuntimeDiskProbe>();
 builder.Services.AddSingleton<OperationalHealthService>();
+builder.Services.AddSingleton<ILocalAvailabilitySnapshotStore>(_ =>
+    new LocalAvailabilitySnapshotStore(options.RuntimeRoot));
+builder.Services.AddSingleton<LocalAvailabilityMonitorService>();
 builder.Services.AddSingleton<IAcceptanceBatchService, AcceptanceBatchService>();
 builder.Services.AddSingleton<IBlackboxScheduleService, BlackboxScheduleService>();
 builder.Services.AddHostedService<BlackboxScheduleWorker>();
+builder.Services.AddHostedService<LocalAvailabilityMonitorWorker>();
 builder.Services.ConfigureHttpJsonOptions(json =>
     json.SerializerOptions.UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow);
 
@@ -195,7 +199,13 @@ app.MapGet("/api/status", (IBlackboxRunManager runs, BlackboxOptions cfg) =>
         release_metadata_configured = cfg.HasReleaseMetadata,
         allow_executor_observation = cfg.AllowExecutorObservation,
         allow_command_tests = cfg.AllowCommandTests,
-        allow_sse_negative_tests = cfg.AllowSseNegativeTests
+        allow_sse_negative_tests = cfg.AllowSseNegativeTests,
+        allow_ai_command_orchestration = cfg.AllowAiCommandOrchestration,
+        ai_command_orchestration_enabled = cfg.HasAiCommandOrchestrationAccess,
+        ai_command_orchestration_blocked_reason = cfg.AiCommandOrchestrationBlockedReason,
+        skill_package_metadata_configured = cfg.HasSkillPackageMetadata,
+        skill_package_enabled = cfg.HasSkillPackageAccess,
+        skill_package_blocked_reason = cfg.SkillPackageBlockedReason
     }));
 
 app.MapGet("/health/live", () => Results.Ok(new
@@ -244,8 +254,12 @@ app.MapGet("/api/scenarios", (IBlackboxRunManager runs, BlackboxOptions cfg) =>
             ? cfg.HasExecutorObservationAccess
             : string.Equals(scenario.Id, BlackboxScenarioIds.CommandReadOnly, StringComparison.OrdinalIgnoreCase)
                 ? cfg.HasReadOnlyAccess
-                : string.Equals(scenario.Id, BlackboxScenarioIds.SseNegative, StringComparison.OrdinalIgnoreCase)
+            : string.Equals(scenario.Id, BlackboxScenarioIds.SseNegative, StringComparison.OrdinalIgnoreCase)
                     ? cfg.HasSseNegativeAccess
+                    : string.Equals(scenario.Id, BlackboxScenarioIds.AiCommandOrchestration, StringComparison.OrdinalIgnoreCase)
+                        ? cfg.HasAiCommandOrchestrationAccess
+                    : string.Equals(scenario.Id, BlackboxScenarioIds.RevitCommandSkillPackage, StringComparison.OrdinalIgnoreCase)
+                        ? cfg.HasSkillPackageAccess
                     : cfg.HasFoundationAccess,
         blocked_reason = string.Equals(scenario.Id, BlackboxScenarioIds.AcceptanceSuite, StringComparison.OrdinalIgnoreCase)
             ? cfg.ReadOnlyBlockedReason ?? (!cfg.HasReleaseMetadata ? "RELEASE_METADATA_NOT_CONFIGURED" : null)
@@ -257,6 +271,10 @@ app.MapGet("/api/scenarios", (IBlackboxRunManager runs, BlackboxOptions cfg) =>
                 ? cfg.ReadOnlyBlockedReason
                 : string.Equals(scenario.Id, BlackboxScenarioIds.SseNegative, StringComparison.OrdinalIgnoreCase)
                     ? cfg.SseNegativeBlockedReason
+                : string.Equals(scenario.Id, BlackboxScenarioIds.AiCommandOrchestration, StringComparison.OrdinalIgnoreCase)
+                    ? cfg.AiCommandOrchestrationBlockedReason
+                : string.Equals(scenario.Id, BlackboxScenarioIds.RevitCommandSkillPackage, StringComparison.OrdinalIgnoreCase)
+                    ? cfg.FoundationBlockedReason ?? cfg.SkillPackageBlockedReason
                     : cfg.FoundationBlockedReason
     })));
 
