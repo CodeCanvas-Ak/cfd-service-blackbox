@@ -104,6 +104,24 @@ public sealed class BlackboxOptionsTests
         Assert.Null(options.FoundationBlockedReason);
     }
 
+    [Theory]
+    [InlineData("revit.Copilot.Context.GetCurrentViewInfoCommand", "revit.Copilot.Context.GetCurrentViewInfoCommand")]
+    [InlineData(" revit.command_2:test ", "revit.command_2:test")]
+    [InlineData("revit.command\"injected", null)]
+    [InlineData("revit.command\\injected", null)]
+    [InlineData("revit command", null)]
+    [InlineData("revit.Copilot.Context.GetCurrentDocumentInfoCommand", null)]
+    public void Second_orchestration_command_id_is_normalized_to_a_safe_distinct_id(
+        string value,
+        string? expected)
+    {
+        var options = new BlackboxOptions { AiOrchestrationSecondCommandId = value };
+
+        options.Normalize();
+
+        Assert.Equal(expected, options.AiOrchestrationSecondCommandId);
+    }
+
     [Fact]
     public void Explicit_empty_target_does_not_fall_back_to_an_allowed_target()
     {
