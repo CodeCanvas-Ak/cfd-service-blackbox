@@ -127,8 +127,8 @@ $catalog = Read-RequiredFile 'src/CFDServiceBlackbox/Execution/BlackboxCaseCatal
 if (([regex]::Matches($catalog, 'new\("F3-P\d{3}-')).Count -ne 9) {
     Fail 'Foundation v3 scenario must contain exactly nine registered fixed cases'
 }
-if (([regex]::Matches($catalog, '(?m)^\s*Scenario\(BlackboxScenarioIds\.')).Count -ne 6) {
-    Fail 'scenario catalog must contain exactly six registered 2.0.6 scenarios'
+if (([regex]::Matches($catalog, '(?m)^\s*Scenario\(BlackboxScenarioIds\.')).Count -ne 8) {
+    Fail 'scenario catalog must contain exactly eight registered 2.0.6 scenarios'
 }
 Assert-Contains $catalog 'AcceptanceSuiteCases \{ get; \} =\s*\[\.\. FoundationCases, \.\. ReleaseContractCases, \.\. CommandReadOnlyCases\]' 'acceptance suite must contain Foundation, Release, and Command with immediate Executor prechecks'
 Assert-Contains $catalog '\[BlackboxScenarioIds\.Foundation, BlackboxScenarioIds\.ReleaseContract, BlackboxScenarioIds\.ExecutorReadOnly, BlackboxScenarioIds\.CommandReadOnly\]' 'acceptance suite must identify the four mainline scenario groups'
@@ -137,8 +137,12 @@ Assert-Contains $catalog 'ReadOnlyCommandId' 'Command execution must keep the fi
 Assert-Contains $catalog '/api/blackbox/unknown' 'Foundation v3 must include the fixed JSON 404 case'
 Assert-Contains $catalog '/static/updates/revit/production/2\.0\.6/' 'Release contract must include the static update bypass rejection'
 Assert-Contains $catalog '/api/update/check\?software=revit&amp;current_version=2\.0\.5&amp;channel=production|/api/update/check\?software=revit&current_version=2\.0\.5&channel=production' 'Release contract must include the production update check'
-if ($catalog -match '请只回复|/api/conversations|AllowBrowserTests|AllowAiTests') {
-    Fail 'Prompt, conversation, browser, or AI execution controls remain active'
+Assert-Contains $catalog 'AiCommandOrchestrationCases' 'fixed AI-to-Command orchestration scenario is missing'
+Assert-Contains $catalog '"/api/conversations"' 'fixed AI orchestration conversation persistence check is missing'
+Assert-Contains $catalog '"/api/conversations/<conversation_id>/messages"' 'fixed AI orchestration message persistence check is missing'
+Assert-Contains $catalog 'ArtifactKind: BlackboxArtifactKind\.SkillPackageZip' 'skill package scenario must keep streaming ZIP validation'
+if ($catalog -match '请只回复|AllowBrowserTests|AllowAiTests') {
+    Fail 'obsolete free-form Prompt, browser, or AI execution controls remain active'
 }
 $models = Read-RequiredFile 'src/CFDServiceBlackbox/Models/BlackboxModels.cs'
 Assert-Contains $models 'HistoricalFoundationV1 = "service\.blackbox\.foundation\.v1"' 'historical Foundation v1 evidence id must remain identifiable'
@@ -153,6 +157,8 @@ Assert-Contains $models 'ExecutorReadOnly = "service\.blackbox\.executor-readonl
 Assert-Contains $models 'CommandReadOnly = "service\.blackbox\.command-readonly\.v3"' 'registered Command read-only v3 scenario id is missing'
 Assert-Contains $models 'AcceptanceSuite = "service\.blackbox\.acceptance-suite\.v2"' 'registered acceptance suite v2 scenario id is missing'
 Assert-Contains $models 'SseNegative = "service\.blackbox\.sse-negative\.v2"' 'registered SSE negative v2 scenario id is missing'
+Assert-Contains $models 'AiCommandOrchestration = "service\.blackbox\.ai-command-orchestration\.v1"' 'registered AI-to-Command orchestration v1 scenario id is missing'
+Assert-Contains $models 'RevitCommandSkillPackage = "service\.blackbox\.revit-command-skill-package\.v1"' 'registered Revit Command skill package v1 scenario id is missing'
 
 $scheduleModels = Read-RequiredFile 'src/CFDServiceBlackbox/Scheduling/BlackboxScheduleModels.cs'
 $scheduleService = Read-RequiredFile 'src/CFDServiceBlackbox/Scheduling/BlackboxScheduleService.cs'
