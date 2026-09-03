@@ -132,6 +132,8 @@ git diff --check
 
 场景 Registry 当前共 11 个版本化场景。主线 suite 仍固定覆盖 Foundation v3、Release v1、Executor v3 和 Command v3 原 46 项；Command 场景复用紧邻的 Executor 前置，不先额外运行独立 Executor 场景。Agent/Command surface、Command concurrency 和 AI v2 不会隐式进入 suite，验收批次也仍保留原 7 条自动化 + 11 条人工/外部轨道。case 数量和 requirement 映射来自后端目录；SSE 继续单独运行和授权。
 
+ProofBoard 的“运行全部检查”不修改上述 suite：前端先提交一次 `acceptance-suite.v2`，再按 Registry 顺序串行提交其余已启用场景，每个场景使用独立 `run_id`。首个非 `PASSED`、异常或未知结果会停止后续提交；页面聚合只是操作视图，不构成单一 run、单一证据提交或完整业务 PASS。
+
 原因确认、契约或实现修复、离线回归和新的明确授权都完成后，才能在新的测试时点创建新的唯一 run。该规则不是自动重试。
 
 ## 8. 人工与协议轨道
