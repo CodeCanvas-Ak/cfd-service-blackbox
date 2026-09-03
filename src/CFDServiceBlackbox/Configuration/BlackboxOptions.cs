@@ -10,6 +10,10 @@ public sealed class BlackboxOptions
     public const string ApprovedTargetUrl = "http://XZA000766616.lhwork.net";
     public const string DefaultRuntimeRoot = "runtime/blackbox-runs";
     public const int MaxTestDeviceIdLength = 128;
+    public const string CanonicalSkillPackagePath = "/revit-command-template.zip";
+    public const string CanonicalSkillPackageFileName = "revit-command-template.zip";
+    public const string CanonicalSkillPackageContentType = "application/zip";
+    public const long CanonicalSkillPackageSizeBytes = 20160;
 
     public string ServerUrl { get; set; } = DefaultServerUrl;
     public bool BlackboxEnabled { get; set; }
@@ -132,11 +136,11 @@ public sealed class BlackboxOptions
     }
 
     public bool HasSkillPackageMetadata =>
-        IsRegisteredPath(SkillPackagePath) &&
-        !string.IsNullOrWhiteSpace(ExpectedSkillPackageFileName) &&
-        !string.IsNullOrWhiteSpace(ExpectedSkillPackageContentType) &&
-        (ExpectedSkillPackageSizeBytes is null or > 0) &&
-        (ExpectedSkillPackageSha256 is null || IsSha256(ExpectedSkillPackageSha256));
+        string.Equals(SkillPackagePath, CanonicalSkillPackagePath, StringComparison.Ordinal) &&
+        string.Equals(ExpectedSkillPackageFileName, CanonicalSkillPackageFileName, StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(ExpectedSkillPackageContentType, CanonicalSkillPackageContentType, StringComparison.OrdinalIgnoreCase) &&
+        ExpectedSkillPackageSizeBytes == CanonicalSkillPackageSizeBytes &&
+        IsSha256(ExpectedSkillPackageSha256);
 
     public bool HasSkillPackageAccess => HasFoundationAccess && HasSkillPackageMetadata;
     public string? SkillPackageBlockedReason => HasSkillPackageMetadata ? null : "SKILL_PACKAGE_METADATA_NOT_CONFIGURED";

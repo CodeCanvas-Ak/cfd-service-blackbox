@@ -1,6 +1,6 @@
 # 下一会话交接
 
-更新时间：2026-09-01（Asia/Shanghai）。
+更新时间：2026-09-03（Asia/Shanghai）。
 
 ## 0. 当前结论
 
@@ -41,14 +41,18 @@
 
 ## 2. 当前实现与本地工程状态
 
+- 已按改版 `revit-executor-test-plan1.md` 新增 Agent/Command surface、同设备 Command concurrency 和 AI 会话恢复 v2，当前 Registry 共 11 个场景；原 `acceptance-suite.v2` 46 项和 schema v2 的 7 自动 + 11 人工/外部轨道均未扩写或迁移。
+- `monitor-suite-v1` 固定执行 Foundation、Release 下载合同、Agent/Command surface、Executor/Registry、Command concurrency、AI v2、技能包七个场景。脚本会与 `/api/monitor-profiles` 逐字段核对，使用受限 Header 将子 run 标为 `MONITOR` 并关联本次 profile/请求编号；摘要仍只写六个脱敏字段到独立目录，不是业务 PASS。
+- WebSocket 固定探测脚本只允许批准的两个主机和 `/ws/executor/`、`/ws/client/`；认证文件仅允许位于忽略的 `runtime/websocket-auth/`，发送/接收有超时，认证成功还必须观察协议版本。仅完成假传输自测，未执行现场认证、重连或重复会话探测。
+- 技能包场景固定 `/revit-command-template.zip`、20160 字节、文件名/类型/摘要、非空模板与说明、四项安全头、canonical 405 和旧 alias 全方法 404；只在内存检查 ZIP。
 - 当前唯一 worktree 分支为 `codex/complete-revit-manual-acceptance`；原 `codex/user-facing-acceptance-ui` 的两个提交已纯快进整合，独立 worktree 与冗余本地分支均已删除。远程 PR/push 暂缓，本轮继续以本地功能和验收闭环为先。
 - `scripts/Set-LocalTestDeviceIdentity.ps1` 只接受固定 per-user 身份路径和仓库根本地配置路径，校验身份格式后原子替换 `test_device_id`，stdout 只返回状态常量。
-- ProofBoard 验收批次页直接从后端 `tracks` 计算人工轨道完成/剩余数量，显示 AI 会话、AI→Command 编排、技能包、Command Oracle、退出重启里程碑及下一条待处理轨道；AI 详情展示 HTTP/SSE、text 数、首事件与 terminal 耗时、terminal、tool/retry 数和会话持久化，编排与技能包详情只展示脱敏计数/布尔结论，不保存 Key、Prompt、回复正文或完整包摘要。没有新增第二套前端状态源。
-- 定时自动化现支持两个固定 Foundation 计划：工作日每日基线 `weekday.foundation.v2` 和经授权的一小时观察 `hourly.foundation.v1`；两者均默认关闭、串行、零重试、失败暂停且不补跑。另有默认关闭的本机可用性监控，启用后每 15 分钟写入与黑盒证据分离的脱敏摘要，不访问正式目标、不创建 run。
+- ProofBoard 不再把“验收批次”作为日常主导航；它改为“证据索引”内按需展开的“人工验收材料”，旧 `#acceptance` 书签转到 `#evidence`。工作区仍直接从后端 `tracks` 计算完成/剩余数量，保留原有证据重校验、授权窗和冻结环境契约，没有新增第二套状态源。
+- 定时自动化已改为单一固定 `automated-suite-v1` / `automated-suite.v1`，只运行 `service.blackbox.acceptance-suite.v2` 的 46 项自动主线。支持 `DAILY`、`WEEKDAYS`、`HOURLY_WEEKDAYS` 三种 cadence、最长 7 天独立授权、最近 occurrence 查询、授权撤销和终态证据复核后恢复；仍串行、零重试、无队列、无补跑、非 PASS/坏证据暂停。旧 Foundation v2/v1 计划和 ledger 只读冻结，不继承开关或授权；15 分钟本机可用性监控仍是独立的默认关闭观察链路。
 - 用户界面默认使用业务名称和用户文案；当前六类自动检查统一显示为“完整自动检查、基础连接检查、安装与更新检查、Revit 客户端连接检查、Revit 信息读取检查、异常请求处理检查”。`S2-P014-OPTIONS` 等检查项编号、场景编号、run ID、观察代码和批次契约只保留在按需展开的技术信息中。
-- 质量总览、场景目录、定时计划、回归对比和验收批次已删除重复的契约/切流边界说明，默认层只保留当前对象、状态、动作和下一步；证据字段、授权门禁、运行契约及后端请求未改变。
+- 质量总览、场景目录、定时计划、回归对比和人工验收材料已删除重复的契约/切流边界说明，默认层只保留当前对象、状态、动作和下一步；证据字段、授权门禁和运行契约仍保留。
 - 原 `cfd-service-blackbox-user-ui` worktree 与分支已在本轮前快进整合并删除；`git worktree list` 只剩当前 checkout，无需再保留或清理独立 worktree。
-- 本轮从仓库根受控重启确认属于本项目的 43120 监听；当前 `/api/status` 为 `READY / online`、无活动运行，`/api/scenarios` 返回 8 个场景。新 AI→Command 与技能包场景在默认本地配置下均为 `enabled=false`，阻断原因为 `AI_COMMAND_ORCHESTRATION_NOT_ENABLED` 与 `SKILL_PACKAGE_METADATA_NOT_CONFIGURED`；未访问正式目标。
+- 43120 仍由本项目 Debug 构建 PID 38000 监听；本轮未停止、重启或读取该服务。它仍是改动前进程，不能用来宣称本轮新增 API/场景的运行证明。本次没有访问正式目标、没有创建新 `run_id`。
 - 用户决定暂不处理远程 push/PR/merge，以本地功能实现和验收闭环优先；不得据此直推受保护 `main`。
 - `docs/reference/revit-executor-test-plan.md` 已整理为单一 Revit 2019 范围，修正阶段编号，并明确 `/api/user/settings`、`/api/chat/stop` 与会话 DELETE 仅为接口目录项，不扩展为本轮固定自动轨道。
 
@@ -57,8 +61,8 @@
 - 人工证据脚本自测：11 条固定人工轨道、AI 固定脱敏摘要及 fail-closed 输入通过；
 - 干净安装 fixture：4 个合成 payload，5 个 fail-closed 变异通过，`field_acceptance=NOT_EXECUTED`；
 - 更新/回滚 fixture：5 个提交失败点、10 个安全变异及 2.0.6→2.0.7 离线门禁通过，`field_acceptance=NOT_EXECUTED`；
-- 前端：typecheck、lint、111/111 Vitest、production build、10/10 Playwright 通过；
-- .NET：restore、Release build 与 221/221 tests 通过；NuGet 漏洞数据源本轮不可达，产生 1 个 `NU1900` 警告，未将其误报为依赖安全已验证；
+- 前端：typecheck、lint、113/113 Vitest、production build、10/10 Playwright 通过；
+- .NET：Release build 0 警告/错误，全量 253/253 tests 通过；监测与 WebSocket 离线自测均在 PowerShell 7 和 Windows PowerShell 5.1 通过；未访问正式目标；
 - 仓库卫生与 `git diff --check` 通过。
 
 ## 4. 仍未完成的轨道

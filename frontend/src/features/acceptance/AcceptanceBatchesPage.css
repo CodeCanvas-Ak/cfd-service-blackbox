@@ -1,5 +1,21 @@
 .acceptance-page-heading { align-items: flex-end; }
 .acceptance-page-heading p { max-width: 72ch; margin: 7px 0 0; color: var(--muted); font-size: 11px; }
+.acceptance-evidence-panel { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line); }
+.acceptance-materials-workspace { margin-top: 12px; border: 1px solid var(--line); border-radius: 9px; background: #fff; }
+.acceptance-materials-workspace > summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 15px; cursor: pointer; }
+.acceptance-materials-workspace > summary:hover { background: #f8fafc; }
+.acceptance-materials-workspace > summary:active { background: #f1f5f7; }
+.acceptance-materials-workspace > summary > span:first-child { display: grid; gap: 4px; min-width: 0; }
+.acceptance-materials-workspace > summary strong { color: var(--ink); font-size: 12px; overflow-wrap: anywhere; }
+.acceptance-materials-workspace > summary small { color: var(--subtle); font-size: 9px; line-height: 1.4; }
+.acceptance-materials-body { padding: 0 15px 15px; border-top: 1px solid var(--line); }
+.acceptance-materials-empty { margin-top: 12px; padding: 14px; border: 1px solid var(--line); border-radius: 9px; background: #fff; }
+.acceptance-materials-empty > .button-quiet { display: block; margin: 10px 0 0 auto; }
+.acceptance-automated-evidence { margin-top: 14px; padding: 0 13px 13px; border: 1px solid var(--line); border-radius: 8px; background: #f8fafc; }
+.acceptance-automated-evidence > summary { padding-top: 12px; color: var(--ink); font-size: 10px; font-weight: 700; cursor: pointer; }
+.acceptance-automated-evidence > summary:hover { color: #294f68; }
+.acceptance-automated-evidence > summary:active { color: #1f3d51; }
+.acceptance-automated-evidence > p { margin: 8px 0 10px; color: var(--subtle); font-size: 9px; line-height: 1.45; }
 .acceptance-primary { min-height: 36px; padding: 8px 13px; border: 1px solid #315e7b; border-radius: 6px; color: #fff; background: #315e7b; font-size: 11px; font-weight: 700; cursor: pointer; }
 .acceptance-primary:hover { background: #284f69; }
 .acceptance-primary:active { background: #203f54; }
@@ -86,6 +102,7 @@
 .module-page > .acceptance-page { margin-top: 0; }
 
 @media (max-width: 820px) {
+  .acceptance-materials-workspace > summary { align-items: flex-start; }
   .acceptance-progress-heading { flex-direction: column; }
   .acceptance-milestones { grid-template-columns: 1fr; }
   .acceptance-ai-summary dl, .acceptance-ai-form-grid, .acceptance-meta, .acceptance-track-grid { grid-template-columns: 1fr; }

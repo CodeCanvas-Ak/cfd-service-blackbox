@@ -20,6 +20,7 @@ public static class BlackboxCaseCatalog
     public const string CanonicalSetupPath = "/downloads/revit/2.0.6/CopilotForDesign-Setup.exe";
     public const string CompatibleDownloadPagePath = "/downloads/revit/production-next/";
     public const string CompatibleSetupPath = "/downloads/revit/production-next/2.0.6/CopilotForDesign-ProductionNext-Setup.exe";
+    public const string CompatibleOtherSetupPath = "/downloads/revit/production-next/2.0.6/other.exe";
     public const string CanonicalUpdatePath = "/downloads/revit/updates/production/2.0.6/CopilotForDesign-Update.zip";
 
     private static BlackboxRequest Get(string path, BlackboxOptions options, BlackboxAuthority authority = BlackboxAuthority.ApprovedFqdn) =>
@@ -68,6 +69,28 @@ public static class BlackboxCaseCatalog
             o => o.AllowCommandTests, "COMMAND_TESTS_NOT_ENABLED", "未启用固定只读 Command 测试权限。", true)
     ];
 
+    public static IReadOnlyList<BlackboxCase> CommandConcurrencyCases { get; } =
+    [
+        new("CC1-PRE-STATUS", HttpMethod.Get, "/api/status/<TEST_DEVICE_ID>", "并发探测前 Executor 状态",
+            o => new BlackboxRequest(HttpMethod.Get, $"/api/status/{Uri.EscapeDataString(o.TestDeviceId ?? string.Empty)}", null, true,
+                o.RequestTimeoutSeconds, IncludeFloatingClientHeader: true),
+            o => o.AllowExecutorObservation, "EXECUTOR_OBSERVATION_NOT_ENABLED", "未启用 Executor 只读观察权限。"),
+        new("CC1-PRE-REGISTRY", HttpMethod.Post, "/api/capabilities/list", "并发探测前冻结两个只读 Command",
+            o => new BlackboxRequest(HttpMethod.Post, "/api/capabilities/list", """{"software":"Revit"}""", true,
+                o.RequestTimeoutSeconds, IncludeFloatingClientHeader: true),
+            o => o.AllowExecutorObservation, "EXECUTOR_OBSERVATION_NOT_ENABLED", "未启用 Executor 只读观察权限。"),
+        new("CC1-FIRST", HttpMethod.Post, "/api/commands/execute", "并发探测第一个固定只读 Command",
+            o => new BlackboxRequest(HttpMethod.Post, "/api/commands/execute",
+                $"{{\"command_id\":\"{BlackboxScenarioIds.ReadOnlyCommandId}\",\"args\":{{}}}}", true,
+                Math.Max(o.RequestTimeoutSeconds, 90), IncludeFloatingClientHeader: true),
+            o => o.AllowCommandTests, "COMMAND_TESTS_NOT_ENABLED", "未启用固定只读 Command 测试权限。", true),
+        new("CC1-SECOND", HttpMethod.Post, "/api/commands/execute", "并发探测第二个已批准只读 Command",
+            o => new BlackboxRequest(HttpMethod.Post, "/api/commands/execute",
+                $"{{\"command_id\":\"{o.AiOrchestrationSecondCommandId ?? "__SECOND_COMMAND_ID__"}\",\"args\":{{}}}}", true,
+                Math.Max(o.RequestTimeoutSeconds, 90), IncludeFloatingClientHeader: true),
+            o => o.AllowCommandTests, "SECOND_READONLY_COMMAND_NOT_APPROVED", "未登记第二个只读 Command；未发送并发请求。", true)
+    ];
+
     public static IReadOnlyList<BlackboxCase> SseNegativeCases { get; } =
     [
         new("S2-P014-OPTIONS", HttpMethod.Options, "/api/chat/stream", "SSE OPTIONS 预检",
@@ -102,7 +125,52 @@ public static class BlackboxCaseCatalog
             "SECOND_READONLY_COMMAND_NOT_APPROVED", "未登记第二个满足条件的只读 Command；未查询消息。", true)
     ];
 
+    public static IReadOnlyList<BlackboxCase> AiCommandOrchestrationManagedCases { get; } =
+    [
+        .. ExecutorReadOnlyCases,
+        new("A2-P017-CONVERSATIONS-BEFORE", HttpMethod.Get, "/api/conversations", "记录 AI 编排前会话集合",
+            o => new BlackboxRequest(HttpMethod.Get, "/api/conversations", null, true, o.RequestTimeoutSeconds, IncludeFloatingClientHeader: true),
+            o => o.AllowAiCommandOrchestration,
+            "AI_COMMAND_ORCHESTRATION_NOT_ENABLED", "未启用 AI Command 编排；未查询会话。", true),
+        new("A2-P016-ORCHESTRATION", HttpMethod.Post, "/api/chat/stream", "AI 对话串行编排两个只读 Command",
+            o => new BlackboxRequest(HttpMethod.Post, "/api/chat/stream",
+                $"{{\"message\":\"仅按以下顺序执行两个只读 Revit Command：第一步 {BlackboxScenarioIds.ReadOnlyCommandId}，第二步 {o.AiOrchestrationSecondCommandId ?? "__SECOND_COMMAND_ID__"}。两个命令均使用空对象参数。不得调用第三个 Revit Command，不得修改模型。完成后简要总结文档和活动视图信息。\",\"command_ids\":[\"{BlackboxScenarioIds.ReadOnlyCommandId}\",\"{o.AiOrchestrationSecondCommandId ?? "__SECOND_COMMAND_ID__"}\"]}}",
+                true, Math.Max(o.RequestTimeoutSeconds, 120), IncludeFloatingClientHeader: true),
+            o => o.AllowAiCommandOrchestration,
+            "SECOND_READONLY_COMMAND_NOT_APPROVED", "未登记第二个满足条件的只读 Command；本轮未发送 AI 请求。", true),
+        new("A2-P017-CONVERSATIONS-AFTER", HttpMethod.Get, "/api/conversations", "绑定 AI 编排产生的唯一会话",
+            o => new BlackboxRequest(HttpMethod.Get, "/api/conversations", null, true, o.RequestTimeoutSeconds, IncludeFloatingClientHeader: true),
+            o => o.AllowAiCommandOrchestration,
+            "AI_COMMAND_ORCHESTRATION_NOT_ENABLED", "未启用 AI Command 编排；未查询会话。", true),
+        new("A2-P018-MESSAGES", HttpMethod.Get, "/api/conversations/<conversation_id>/messages", "AI 编排消息持久化",
+            o => new BlackboxRequest(HttpMethod.Get, "/api/conversations/<conversation_id>/messages", null, true, o.RequestTimeoutSeconds, IncludeFloatingClientHeader: true),
+            o => o.AllowAiCommandOrchestration,
+            "AI_COMMAND_ORCHESTRATION_NOT_ENABLED", "未启用 AI Command 编排；未查询消息。", true)
+    ];
+
     public static IReadOnlyList<BlackboxCase> RevitCommandSkillPackageCases { get; } = BuildSkillPackageCases();
+
+    public static IReadOnlyList<BlackboxCase> AgentCommandSurfaceCases { get; } =
+    [
+        new("ACS1-INVALID-JSON", HttpMethod.Post, "/api/agent/action", "Agent action 非法 JSON 安全失败",
+            o => new BlackboxRequest(HttpMethod.Post, "/api/agent/action", "{bad-json", true, o.RequestTimeoutSeconds),
+            o => o.AllowExecutorObservation && o.AllowCommandTests, "COMMAND_TESTS_NOT_ENABLED", "未启用 Executor/Command 只读测试权限；本轮未访问目标服务。"),
+        new("ACS1-COMMAND-LIST", HttpMethod.Post, "/api/agent/action", "查询固定 Revit Command 列表",
+            o => new BlackboxRequest(HttpMethod.Post, "/api/agent/action",
+                """{"endpoint":"command/list","params":{"software":"Revit"}}""", true, o.RequestTimeoutSeconds),
+            o => o.AllowExecutorObservation && o.AllowCommandTests, "COMMAND_TESTS_NOT_ENABLED", "未启用 Executor/Command 只读测试权限；本轮未访问目标服务。"),
+        new("ACS1-COMMAND-SCHEMA", HttpMethod.Post, "/api/agent/action", "查询固定只读 Command schema",
+            o => new BlackboxRequest(HttpMethod.Post, "/api/agent/action",
+                $"{{\"endpoint\":\"command/schema\",\"params\":{{\"command_id\":\"{BlackboxScenarioIds.ReadOnlyCommandId}\"}}}}", true,
+                o.RequestTimeoutSeconds),
+            o => o.AllowExecutorObservation && o.AllowCommandTests, "COMMAND_TESTS_NOT_ENABLED", "未启用 Executor/Command 只读测试权限；本轮未访问目标服务。"),
+        new("ACS1-COMPAT-PAGE-POST", HttpMethod.Post, CompatibleDownloadPagePath, "兼容下载页拒绝 POST",
+            o => new BlackboxRequest(HttpMethod.Post, CompatibleDownloadPagePath, null, false, o.RequestTimeoutSeconds, CaptureBody: false),
+            o => o.AllowExecutorObservation && o.AllowCommandTests, "COMMAND_TESTS_NOT_ENABLED", "未启用 Executor/Command 只读测试权限；本轮未访问目标服务。"),
+        new("ACS1-COMPAT-OTHER-FILE-404", HttpMethod.Get, CompatibleOtherSetupPath, "兼容 Setup 路径拒绝未知文件名",
+            o => Get(CompatibleOtherSetupPath, o),
+            o => o.AllowExecutorObservation && o.AllowCommandTests, "COMMAND_TESTS_NOT_ENABLED", "未启用 Executor/Command 只读测试权限；本轮未访问目标服务。")
+    ];
 
     public static IReadOnlyList<BlackboxCase> AcceptanceSuiteCases { get; } =
         [.. FoundationCases, .. ReleaseContractCases, .. CommandReadOnlyCases];
@@ -126,15 +194,26 @@ public static class BlackboxCaseCatalog
         Scenario(BlackboxScenarioIds.CommandReadOnly, "固定只读 Command v3 验收", "Executor/Registry 前置与固定只读执行",
             "只允许登记的 GetCurrentDocumentInfoCommand；业务值由独立 Revit Oracle 判定。", CommandReadOnlyCases,
             ["P0-10","P0-11","P0-12"], "COMMAND_V3_FIXED_READ_ONLY"),
+        Scenario(BlackboxScenarioIds.CommandConcurrency, "同设备只读 Command 串行隔离 v1", "近同时提交两个已批准只读 Command",
+            "两个请求并发发出以观察产品侧同设备串行化；分别校验独立 request_id、终态和结果，不覆盖原 46 项主线。", CommandConcurrencyCases,
+            ["PLAN1-6.4.6"], "COMMAND_CONCURRENCY_FIXED_READ_ONLY"),
         Scenario(BlackboxScenarioIds.SseNegative, "SSE 安全负例 v2", "OPTIONS、空请求与非法 JSON",
             "不发送真实 Prompt，不创建正常 AI 请求。", SseNegativeCases,
             ["P0-14","P0-15"], "SSE_NEGATIVE_NO_PROMPT"),
         Scenario(BlackboxScenarioIds.AiCommandOrchestration, "AI → Command 编排 v1", "对话中串行调用两个只读 Revit Command",
             "验证固定 AI 对话请求产生两次 tool_call、命令结果、assistant 文本和 terminal 事件；第二个命令未登记时安全阻断。", AiCommandOrchestrationCases,
             ["P0-18"], "AI_COMMAND_ORCHESTRATION_V1"),
+        Scenario(BlackboxScenarioIds.AiCommandOrchestrationManaged, "AI → Command 编排与会话绑定 v2", "对话前后差集绑定唯一会话",
+            "先冻结会话列表，再执行固定两 Command 编排；SSE 不含 conversation_id 时只接受唯一新增会话，不猜测旧记录。", AiCommandOrchestrationManagedCases,
+            ["PLAN1-6.4.2", "PLAN1-6.4.3"], "AI_COMMAND_ORCHESTRATION_V2"),
         Scenario(BlackboxScenarioIds.RevitCommandSkillPackage, "Revit 命令开发技能包 v1", "固定接口下载非空 ZIP 技能包",
             "只验证已登记 canonical GET 接口的响应头、非空 ZIP 标记、大小和摘要，不执行安装。", RevitCommandSkillPackageCases,
-            ["P0-20"], "SKILL_PACKAGE_V1_STREAMING_READ_ONLY")
+            ["P0-20"], "SKILL_PACKAGE_V1_STREAMING_READ_ONLY"),
+        Scenario(BlackboxScenarioIds.AgentCommandSurface, "Agent/Command 外部接口 v1", "固定 Agent action 与兼容下载拒绝面",
+            "验证非法 JSON、Command 列表与 schema，以及兼容下载路径的方法和文件名拒绝；不接受任意 endpoint、Command ID 或请求体。",
+            AgentCommandSurfaceCases,
+            ["PLAN1-6.1.3", "PLAN1-6.2.4", "PLAN1-6.4.1", "PLAN1-6.4.4"],
+            "AGENT_COMMAND_SURFACE_V1_FIXED_READ_ONLY")
     ];
 
     private static IReadOnlyList<BlackboxCase> BuildReleaseCases()
@@ -193,18 +272,26 @@ public static class BlackboxCaseCatalog
 
     private static IReadOnlyList<BlackboxCase> BuildSkillPackageCases()
     {
+        const string legacyPath = "/static/revit-command-template.zip";
         var cases = new List<BlackboxCase>
         {
-            new("R2-P020-SKILL-PACKAGE", HttpMethod.Get, "/<registered-skill-package-path>", "Revit 命令开发技能包下载接口",
-                o => new BlackboxRequest(HttpMethod.Get, o.SkillPackagePath ?? "/", null, false,
+            new("R2-P020-SKILL-PACKAGE", HttpMethod.Get, BlackboxOptions.CanonicalSkillPackagePath, "Revit 命令开发技能包下载接口",
+                o => new BlackboxRequest(HttpMethod.Get, BlackboxOptions.CanonicalSkillPackagePath, null, false,
                     o.RequestTimeoutSeconds, CaptureBody: false, ArtifactKind: BlackboxArtifactKind.SkillPackageZip),
-                o => o.HasSkillPackageMetadata, "SKILL_PACKAGE_METADATA_NOT_CONFIGURED", "未登记技能包 canonical 路径、文件名或 Content-Type；本轮未访问目标服务。")
+                o => o.HasSkillPackageMetadata, "SKILL_PACKAGE_METADATA_NOT_CONFIGURED", "未登记固定技能包路径、文件名、20160 字节长度、Content-Type 或 SHA-256；本轮未访问目标服务。")
         };
         foreach (var method in new[] { HttpMethod.Head, HttpMethod.Post, HttpMethod.Put, HttpMethod.Patch, HttpMethod.Delete, HttpMethod.Options })
         {
             var captured = method;
-            cases.Add(new BlackboxCase($"R2-P020-METHOD-{method.Method}", captured, "/<registered-skill-package-path>", $"技能包拒绝 {method.Method}",
-                o => new BlackboxRequest(captured, o.SkillPackagePath ?? "/", null, false, o.RequestTimeoutSeconds, CaptureBody: false),
+            cases.Add(new BlackboxCase($"R2-P020-METHOD-{method.Method}", captured, BlackboxOptions.CanonicalSkillPackagePath, $"技能包拒绝 {method.Method}",
+                o => new BlackboxRequest(captured, BlackboxOptions.CanonicalSkillPackagePath, null, false, o.RequestTimeoutSeconds, CaptureBody: false),
+                o => o.HasSkillPackageMetadata, "SKILL_PACKAGE_METADATA_NOT_CONFIGURED", "未登记技能包 metadata；本轮未访问目标服务。"));
+        }
+        foreach (var method in new[] { HttpMethod.Get, HttpMethod.Head, HttpMethod.Post, HttpMethod.Put, HttpMethod.Patch, HttpMethod.Delete, HttpMethod.Options })
+        {
+            var captured = method;
+            cases.Add(new BlackboxCase($"R2-P020-LEGACY-{method.Method}", captured, legacyPath, $"旧技能包别名拒绝 {method.Method}",
+                o => new BlackboxRequest(captured, legacyPath, null, false, o.RequestTimeoutSeconds, CaptureBody: false),
                 o => o.HasSkillPackageMetadata, "SKILL_PACKAGE_METADATA_NOT_CONFIGURED", "未登记技能包 metadata；本轮未访问目标服务。"));
         }
         return cases;

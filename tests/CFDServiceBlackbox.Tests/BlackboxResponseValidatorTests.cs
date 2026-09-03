@@ -19,7 +19,10 @@ public sealed class BlackboxResponseValidatorTests
         var hash = new string('a', 64);
         var response = new BlackboxResponse(true, 200, "application/zip", 12, string.Empty,
             ContentDispositionAttachment: true, ContentDispositionFileName: "Revit-Command-Skill.zip",
-            ArtifactMarkerValid: true, ArtifactSha256: hash);
+            HasNoSniff: true, HasNoReferrer: true, HasNoIndex: true, HasNoStore: true,
+            DeclaredContentLength: 12, ArtifactMarkerValid: true, ZipReadable: true,
+            ZipEntriesSafe: true, ZipContainsTemplate: true, ZipContainsReadme: true,
+            ArtifactSha256: hash);
         var result = BlackboxResponseValidator.Validate("R2-P020-SKILL-PACKAGE", response,
             expectedSkillPackageSizeBytes: 12, expectedSkillPackageSha256: hash,
             expectedSkillPackageFileName: "Revit-Command-Skill.zip", expectedSkillPackageContentType: "application/zip");
@@ -302,6 +305,20 @@ public sealed class BlackboxResponseValidatorTests
         Assert.Equal(
             BlackboxRunState.ERROR,
             BlackboxResponseValidator.Validate("legacy-case", TestResponses.Html(200)).State);
+    }
+
+    [Fact]
+    public void Conversation_messages_require_structured_user_and_assistant_roles()
+    {
+        var misleading = TestResponses.Json(200,
+            "{\"messages\":[{\"text\":\"user and assistant are words, not roles\"}]}");
+        var structured = TestResponses.Json(200,
+            "{\"messages\":[{\"role\":\"user\"},{\"role\":\"assistant\"}]}");
+
+        Assert.Equal(BlackboxRunState.FAILED,
+            BlackboxResponseValidator.Validate("A2-P018-MESSAGES", misleading, expectedConversationId: "conv-new").State);
+        Assert.Equal(BlackboxRunState.PASSED,
+            BlackboxResponseValidator.Validate("A2-P018-MESSAGES", structured, expectedConversationId: "conv-new").State);
     }
 
     private static BlackboxResponse StatusResponse() =>

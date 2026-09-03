@@ -24,15 +24,9 @@
   "agent_state_timeout_seconds": 3,
   "max_response_bytes": 2097152,
   "runtime_root": "runtime/blackbox-runs",
-  "scheduler_enabled": false,
-  "schedule_plan_id": "weekday.foundation.v2",
   "schedule_time_local": "10:00",
   "schedule_window_start_local": "09:00",
   "schedule_window_end_local": "18:00",
-  "schedule_weekdays": [1, 2, 3, 4, 5],
-  "schedule_authorization_reference": null,
-  "schedule_authorized_from_utc": null,
-  "schedule_authorized_until_utc": null,
   "local_availability_monitor_enabled": false,
   "local_availability_monitor_interval_seconds": 900
 }

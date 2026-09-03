@@ -10,7 +10,10 @@ const hookMocks = vi.hoisted(() => ({
   createRun: vi.fn(),
   activeRun: vi.fn(),
   schedules: vi.fn(),
+  scheduleOccurrences: vi.fn(),
   updateSchedule: vi.fn(),
+  revokeScheduleAuthorization: vi.fn(),
+  resumeSchedule: vi.fn(),
   acceptanceBatches: vi.fn(),
   createAcceptanceBatch: vi.fn(),
   updateAcceptanceTrack: vi.fn(),
@@ -20,7 +23,7 @@ vi.mock("./hooks/useBlackboxStatus", () => ({ useBlackboxStatus: hookMocks.statu
 vi.mock("./hooks/useScenarios", () => ({ useScenarios: hookMocks.scenarios }));
 vi.mock("./hooks/useRuns", () => ({ useRuns: hookMocks.runs, useRunHistory: hookMocks.runHistory, useCreateRun: hookMocks.createRun }));
 vi.mock("./hooks/useActiveRunPolling", () => ({ useActiveRunPolling: hookMocks.activeRun }));
-vi.mock("./features/schedules/useSchedules", () => ({ useSchedules: hookMocks.schedules, useUpdateSchedule: hookMocks.updateSchedule }));
+vi.mock("./features/schedules/useSchedules", () => ({ useSchedules: hookMocks.schedules, useScheduleOccurrences: hookMocks.scheduleOccurrences, useUpdateSchedule: hookMocks.updateSchedule, useRevokeScheduleAuthorization: hookMocks.revokeScheduleAuthorization, useResumeSchedule: hookMocks.resumeSchedule }));
 vi.mock("./features/acceptance/useAcceptanceBatches", () => ({ useAcceptanceBatches: hookMocks.acceptanceBatches, useCreateAcceptanceBatch: hookMocks.createAcceptanceBatch, useUpdateAcceptanceTrack: hookMocks.updateAcceptanceTrack }));
 
 const queryResult = (data: unknown) => ({
@@ -49,7 +52,10 @@ beforeEach(() => {
   hookMocks.createRun.mockReturnValue({ isPending: false, mutateAsync: vi.fn() });
   hookMocks.activeRun.mockReturnValue(queryResult(undefined));
   hookMocks.schedules.mockReturnValue(queryResult({ schedules: [] }));
+  hookMocks.scheduleOccurrences.mockReturnValue(queryResult({ occurrences: [] }));
   hookMocks.updateSchedule.mockReturnValue({ isPending: false, variables: undefined, mutateAsync: vi.fn() });
+  hookMocks.revokeScheduleAuthorization.mockReturnValue({ isPending: false, variables: undefined, mutateAsync: vi.fn() });
+  hookMocks.resumeSchedule.mockReturnValue({ isPending: false, variables: undefined, mutateAsync: vi.fn() });
   hookMocks.acceptanceBatches.mockReturnValue(queryResult({ batches: [] }));
   hookMocks.createAcceptanceBatch.mockReturnValue({ mutateAsync: vi.fn() });
   hookMocks.updateAcceptanceTrack.mockReturnValue({ mutateAsync: vi.fn() });
@@ -156,6 +162,7 @@ describe("ProofBoard enhancement regressions", () => {
     render(<App />);
 
     expect(screen.getByRole("heading", { name: "质量总览" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "验收批次" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "回归趋势与基线对比" })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("link", { name: "回归对比" }));
@@ -168,6 +175,16 @@ describe("ProofBoard enhancement regressions", () => {
     fireEvent(window, new HashChangeEvent("hashchange"));
     expect(window.location.hash).toBe("#overview");
     expect(screen.getByRole("heading", { name: "质量总览" })).toBeInTheDocument();
+  });
+
+  it("redirects the retired acceptance hash to the evidence index", () => {
+    window.history.replaceState(null, "", "/#acceptance");
+
+    render(<App />);
+
+    expect(window.location.hash).toBe("#evidence");
+    expect(screen.getByRole("heading", { name: "证据索引" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "人工验收材料" })).toBeInTheDocument();
   });
 
   it("does not publish a successful refresh timestamp when one query reports an error", async () => {

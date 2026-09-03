@@ -342,6 +342,8 @@ public sealed class BlackboxRunManager : IBlackboxRunManager, IAsyncDisposable
                 ExpectedRevitVersion = source.Provenance.ExpectedRevitVersion,
                 ExpectedExecutorVersion = source.Provenance.ExpectedExecutorVersion,
                 ScheduleId = source.Provenance.ScheduleId,
+                MonitorProfileId = source.Provenance.MonitorProfileId,
+                MonitorRequestId = source.Provenance.MonitorRequestId,
                 AuthorizationReferenceFingerprint = source.Provenance.AuthorizationReferenceFingerprint,
                 AuthorizedFromUtc = source.Provenance.AuthorizedFromUtc,
                 AuthorizedUntilUtc = source.Provenance.AuthorizedUntilUtc

@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Serialization;
+using System.IO.Compression;
 using CFDServiceBlackbox.Configuration;
 
 namespace CFDServiceBlackbox.Transport;
@@ -48,9 +49,15 @@ public sealed record BlackboxResponse(
     bool HasNoReferrer = false,
     bool HasImmutableCache = false,
     bool HasNoIndex = false,
+    bool HasNoStore = false,
+    long? DeclaredContentLength = null,
     IReadOnlyList<string>? AllowMethods = null,
     bool? SameApprovedEntry = null,
     bool ArtifactMarkerValid = false,
+    bool ZipReadable = false,
+    bool ZipEntriesSafe = false,
+    bool ZipContainsTemplate = false,
+    bool ZipContainsReadme = false,
     [property: JsonIgnore] string? ArtifactSha256 = null)
 {
     public bool IsTimeout => string.Equals(FailureCode, "TARGET_TIMEOUT", StringComparison.Ordinal);
@@ -136,6 +143,19 @@ public sealed class HttpBlackboxTransport : IBlackboxTransport
                 message,
                 HttpCompletionOption.ResponseHeadersRead,
                 timeout.Token).ConfigureAwait(false);
+            var contentType = NormalizeContentType(response.Content.Headers.ContentType);
+            var declaredContentLength = response.Content.Headers.ContentLength;
+            var contentDispositionAttachment = response.Content.Headers.ContentDisposition?.DispositionType
+                ?.Equals("attachment", StringComparison.OrdinalIgnoreCase) == true;
+            var contentDispositionFileName = NormalizeFileName(
+                response.Content.Headers.ContentDisposition?.FileNameStar ??
+                response.Content.Headers.ContentDisposition?.FileName);
+            var hasNoSniff = HeaderContains(response, "X-Content-Type-Options", "nosniff");
+            var hasNoReferrer = HeaderContains(response, "Referrer-Policy", "no-referrer");
+            var hasImmutableCache = HeaderContains(response, "Cache-Control", "immutable");
+            var hasNoIndex = HeaderContains(response, "X-Robots-Tag", "noindex");
+            var hasNoStore = HeaderContains(response, "Cache-Control", "no-store");
+            var allowMethods = ReadAllowMethods(response);
             var body = await ReadBodyWithLimitAsync(
                 response,
                 _options.MaxResponseBytes,
@@ -144,7 +164,7 @@ public sealed class HttpBlackboxTransport : IBlackboxTransport
                 request.ArtifactKind).ConfigureAwait(false);
             var observedBytes = body.Bytes;
             if (observedBytes == 0 &&
-                response.Content.Headers.ContentLength is long declaredLength &&
+                declaredContentLength is long declaredLength &&
                 declaredLength > 0)
             {
                 observedBytes = declaredLength;
@@ -152,22 +172,25 @@ public sealed class HttpBlackboxTransport : IBlackboxTransport
             return new BlackboxResponse(
                 true,
                 (int)response.StatusCode,
-                NormalizeContentType(response.Content.Headers.ContentType),
+                contentType,
                 observedBytes,
                 body.Text,
                 BodyTruncated: body.Truncated,
-                ContentDispositionAttachment: response.Content.Headers.ContentDisposition?.DispositionType
-                    ?.Equals("attachment", StringComparison.OrdinalIgnoreCase) == true,
-                ContentDispositionFileName: NormalizeFileName(
-                    response.Content.Headers.ContentDisposition?.FileNameStar ??
-                    response.Content.Headers.ContentDisposition?.FileName),
-                HasNoSniff: HeaderContains(response, "X-Content-Type-Options", "nosniff"),
-                HasNoReferrer: HeaderContains(response, "Referrer-Policy", "no-referrer"),
-                HasImmutableCache: HeaderContains(response, "Cache-Control", "immutable"),
-                HasNoIndex: HeaderContains(response, "X-Robots-Tag", "noindex"),
-                AllowMethods: ReadAllowMethods(response),
+                ContentDispositionAttachment: contentDispositionAttachment,
+                ContentDispositionFileName: contentDispositionFileName,
+                HasNoSniff: hasNoSniff,
+                HasNoReferrer: hasNoReferrer,
+                HasImmutableCache: hasImmutableCache,
+                HasNoIndex: hasNoIndex,
+                HasNoStore: hasNoStore,
+                DeclaredContentLength: declaredContentLength,
+                AllowMethods: allowMethods,
                 SameApprovedEntry: sameApprovedEntry,
                 ArtifactMarkerValid: ArtifactMarkerValid(body.Prefix, request.ArtifactKind),
+                ZipReadable: body.ZipInspection.Readable,
+                ZipEntriesSafe: body.ZipInspection.EntriesSafe,
+                ZipContainsTemplate: body.ZipInspection.ContainsTemplate,
+                ZipContainsReadme: body.ZipInspection.ContainsReadme,
                 ArtifactSha256: body.Sha256);
         }
         catch (OperationCanceledException) when (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
@@ -258,7 +281,7 @@ public sealed class HttpBlackboxTransport : IBlackboxTransport
             .Distinct(StringComparer.Ordinal)
             .ToArray();
 
-    private static async Task<(long Bytes, string Text, bool Truncated, byte[] Prefix, string? Sha256)> ReadBodyWithLimitAsync(
+    private static async Task<(long Bytes, string Text, bool Truncated, byte[] Prefix, string? Sha256, ZipInspection ZipInspection)> ReadBodyWithLimitAsync(
         HttpResponseMessage response,
         int maxBytes,
         CancellationToken cancellationToken,
@@ -268,15 +291,17 @@ public sealed class HttpBlackboxTransport : IBlackboxTransport
         const long ArtifactHardLimitBytes = 512L * 1024 * 1024;
         var isArtifact = artifactKind != BlackboxArtifactKind.None;
         if (isArtifact && response.Content.Headers.ContentLength is > ArtifactHardLimitBytes)
-            return (response.Content.Headers.ContentLength.Value, string.Empty, true, [], null);
+            return (response.Content.Headers.ContentLength.Value, string.Empty, true, [], null, default);
         if (!captureBody && !isArtifact && response.Content.Headers.ContentLength is long declaredLength)
-            return (declaredLength, string.Empty, false, [], null);
+            return (declaredLength, string.Empty, false, [], null, default);
 
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
         await using var memory = captureBody ? new MemoryStream() : null;
         using var hash = isArtifact ? IncrementalHash.CreateHash(HashAlgorithmName.SHA256) : null;
-        var prefix = new byte[4];
+        const int ArtifactProbeLimitBytes = 1024 * 1024;
+        var prefix = new byte[ArtifactProbeLimitBytes];
         var prefixLength = 0;
+        using var skillPackageBytes = artifactKind == BlackboxArtifactKind.SkillPackageZip ? new MemoryStream() : null;
         var buffer = new byte[8192];
         var truncated = false;
         long observedBytes = 0;
@@ -294,6 +319,8 @@ public sealed class HttpBlackboxTransport : IBlackboxTransport
                     Array.Copy(buffer, 0, prefix, prefixLength, prefixCopy);
                     prefixLength += prefixCopy;
                 }
+                if (skillPackageBytes is not null && skillPackageBytes.Length + read <= ArtifactProbeLimitBytes)
+                    skillPackageBytes.Write(buffer, 0, read);
                 if (observedBytes > ArtifactHardLimitBytes)
                 {
                     truncated = true;
@@ -327,7 +354,8 @@ public sealed class HttpBlackboxTransport : IBlackboxTransport
                 string.Empty,
                 truncated,
                 prefix[..prefixLength],
-                isArtifact && !truncated ? Convert.ToHexString(hash!.GetHashAndReset()).ToLowerInvariant() : null);
+                isArtifact && !truncated ? Convert.ToHexString(hash!.GetHashAndReset()).ToLowerInvariant() : null,
+                InspectZip(skillPackageBytes?.ToArray()));
         }
 
         var bytes = memory!.ToArray();
@@ -336,19 +364,60 @@ public sealed class HttpBlackboxTransport : IBlackboxTransport
             Encoding.UTF8.GetString(bytes),
             truncated,
             prefix[..prefixLength],
-            isArtifact && !truncated ? Convert.ToHexString(hash!.GetHashAndReset()).ToLowerInvariant() : null);
+            isArtifact && !truncated ? Convert.ToHexString(hash!.GetHashAndReset()).ToLowerInvariant() : null,
+            InspectZip(skillPackageBytes?.ToArray()));
     }
 
     private static bool ArtifactMarkerValid(byte[] prefix, BlackboxArtifactKind kind) => kind switch
     {
         BlackboxArtifactKind.None => false,
-        BlackboxArtifactKind.SetupExecutable => prefix.Length >= 2 && prefix[0] == (byte)'M' && prefix[1] == (byte)'Z',
+        BlackboxArtifactKind.SetupExecutable => IsPortableExecutable(prefix),
         BlackboxArtifactKind.UpdateZip => prefix.Length >= 4 && prefix[0] == (byte)'P' && prefix[1] == (byte)'K' &&
             prefix[2] is 3 or 5 or 7 && prefix[3] is 4 or 6 or 8,
         BlackboxArtifactKind.SkillPackageZip => prefix.Length >= 4 && prefix[0] == (byte)'P' && prefix[1] == (byte)'K' &&
             prefix[2] is 3 or 5 or 7 && prefix[3] is 4 or 6 or 8,
         _ => false
     };
+
+    private static bool IsPortableExecutable(byte[] prefix)
+    {
+        if (prefix.Length < 0x40 || prefix[0] != (byte)'M' || prefix[1] != (byte)'Z') return false;
+        var peOffset = BitConverter.ToInt32(prefix, 0x3c);
+        return peOffset >= 0x40 && peOffset <= prefix.Length - 4 &&
+               prefix[peOffset] == (byte)'P' && prefix[peOffset + 1] == (byte)'E' &&
+               prefix[peOffset + 2] == 0 && prefix[peOffset + 3] == 0;
+    }
+
+    private static ZipInspection InspectZip(byte[]? bytes)
+    {
+        if (bytes is not { Length: > 0 }) return default;
+        try
+        {
+            using var stream = new MemoryStream(bytes, writable: false);
+            using var archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: false);
+            var entries = archive.Entries
+                .Select(entry => new { Entry = entry, Name = entry.FullName.Replace('\\', '/') })
+                .ToArray();
+            var names = entries.Select(item => item.Name).ToArray();
+            var entriesSafe = names.Length > 0 && names.All(name =>
+                !string.IsNullOrWhiteSpace(name) && !name.StartsWith('/') &&
+                !name.Split('/').Any(part => part == ".."));
+            var containsReadme = entries.Any(item => item.Entry.Length > 0 &&
+                (Path.GetFileName(item.Name).StartsWith("README", StringComparison.OrdinalIgnoreCase) ||
+                 item.Name.Contains("使用说明", StringComparison.OrdinalIgnoreCase)));
+            var containsTemplate = entries.Any(item => item.Entry.Length > 0 &&
+                (item.Name.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase) ||
+                 item.Name.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) ||
+                 item.Name.Contains("template", StringComparison.OrdinalIgnoreCase)));
+            return new ZipInspection(true, entriesSafe, containsTemplate, containsReadme);
+        }
+        catch (InvalidDataException)
+        {
+            return default;
+        }
+    }
+
+    private readonly record struct ZipInspection(bool Readable, bool EntriesSafe, bool ContainsTemplate, bool ContainsReadme);
 
     private static BlackboxResponse Failure(string code, string type) =>
         new(false, null, null, 0, string.Empty, code, type);

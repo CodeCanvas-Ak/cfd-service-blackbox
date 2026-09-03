@@ -1,6 +1,6 @@
 # CFD Service Blackbox Agent 指南
 
-本目录是从 `cfd-proof-runner` 抽离出的独立本机服务黑盒测试项目，也是 Revit Executor 正式服务器切流验收中的自动化与证据组件。先保护本机现场，再按事实类型路由到权威文档。易变状态只写入 [`docs/NEXT_SESSION_HANDOFF.md`](./docs/NEXT_SESSION_HANDOFF.md)。
+本目录是独立的本机服务黑盒测试项目，也是 Revit Executor 正式服务器切流验收中的自动化与证据组件。先保护本机现场，再按事实类型路由到权威文档。易变状态只写入 [`docs/NEXT_SESSION_HANDOFF.md`](./docs/NEXT_SESSION_HANDOFF.md)。
 
 项目为企业内部私有、专有软件，必须遵守 [`LICENSE`](./LICENSE)、企业政策和适用的保密及知识产权协议。不得上传到公共服务、个人仓库、个人网盘或未经企业批准的服务。
 

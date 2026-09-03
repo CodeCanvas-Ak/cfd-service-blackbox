@@ -16,7 +16,7 @@ import { ScenarioRunSummary } from "./features/runs/ScenarioRunSummary";
 import { RunComparisonPanel } from "./features/runs/RunComparisonPanel";
 import { StepResult } from "./features/runs/StepResult";
 import { ScheduleStatus } from "./features/schedules/ScheduleStatus";
-import { useSchedules, useUpdateSchedule } from "./features/schedules/useSchedules";
+import { useResumeSchedule, useRevokeScheduleAuthorization, useScheduleOccurrences, useSchedules, useUpdateSchedule } from "./features/schedules/useSchedules";
 import { AcceptanceBatchesPage } from "./features/acceptance/AcceptanceBatchesPage";
 import { useAcceptanceBatches, useCreateAcceptanceBatch, useUpdateAcceptanceTrack } from "./features/acceptance/useAcceptanceBatches";
 import { useBlackboxStatus } from "./hooks/useBlackboxStatus";
@@ -24,13 +24,16 @@ import { useScenarios } from "./hooks/useScenarios";
 import { useRuns, useRunHistory, useCreateRun } from "./hooks/useRuns";
 import { useActiveRunPolling } from "./hooks/useActiveRunPolling";
 import { blockedReasonLabels, countStepStates, formatDateTime, formatDuration, getStateLabel, isTerminalState, sortRuns } from "./constants/states";
+import { AutomatedSuiteScheduleId } from "./api/types";
+import { blackboxApi } from "./api/blackboxApi";
 
 const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 2_000 } } });
-const dashboardSections = ["overview", "comparison", "acceptance", "schedules", "scenarios", "runs", "evidence"] as const;
+const dashboardSections = ["overview", "scenarios", "schedules", "runs", "comparison", "evidence"] as const;
 type DashboardSection = (typeof dashboardSections)[number];
 
 function sectionFromHash(): DashboardSection {
   const candidate = window.location.hash.replace(/^#/, "");
+  if (candidate === "acceptance") return "evidence";
   return dashboardSections.includes(candidate as DashboardSection) ? candidate as DashboardSection : "overview";
 }
 
@@ -40,14 +43,18 @@ function HistoryWarnings({ warnings }: { warnings?: BlackboxHistoryWarning[] }) 
 }
 
 function Dashboard() {
+  const [activeSection, setActiveSection] = useState<DashboardSection>(sectionFromHash);
   const status = useBlackboxStatus();
   const scenarios = useScenarios();
   const runsQuery = useRuns();
-  const schedules = useSchedules();
+  const schedules = useSchedules(activeSection === "schedules");
+  const scheduleOccurrences = useScheduleOccurrences(AutomatedSuiteScheduleId, activeSection === "schedules");
   const acceptanceBatches = useAcceptanceBatches();
   const createAcceptanceBatch = useCreateAcceptanceBatch();
   const updateAcceptanceTrack = useUpdateAcceptanceTrack();
   const updateSchedule = useUpdateSchedule();
+  const revokeScheduleAuthorization = useRevokeScheduleAuthorization();
+  const resumeSchedule = useResumeSchedule();
   const createRun = useCreateRun();
   const queryClient = useQueryClient();
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
@@ -59,7 +66,6 @@ function Dashboard() {
   const [startedTo, setStartedTo] = useState("");
   const [pendingScenarioId, setPendingScenarioId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [activeSection, setActiveSection] = useState<DashboardSection>(sectionFromHash);
   const [refreshedAt, setRefreshedAt] = useState<string | null>(null);
   const activeId = status.data?.active_run_id;
   const activeQuery = useActiveRunPolling(activeId);
@@ -97,11 +103,16 @@ function Dashboard() {
   useEffect(() => { if (activeQuery.data && isTerminalState(activeQuery.data.state)) { void queryClient.invalidateQueries({ queryKey: ["blackbox", "runs"] }); void queryClient.invalidateQueries({ queryKey: ["blackbox", "status"] }); void queryClient.invalidateQueries({ queryKey: ["blackbox", "schedules"] }); } }, [activeQuery.data, queryClient]);
   useEffect(() => {
     const syncSection = () => {
+      const legacyAcceptanceHash = window.location.hash === "#acceptance";
       const section = sectionFromHash();
       const expectedHash = `#${section}`;
       if (window.location.hash !== expectedHash) window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}${expectedHash}`);
       setActiveSection(section);
-      window.scrollTo({ top: 0, behavior: "auto" });
+      if (legacyAcceptanceHash) window.requestAnimationFrame(() => {
+        const materials = document.getElementById("acceptance-materials");
+        if (typeof materials?.scrollIntoView === "function") materials.scrollIntoView({ block: "start", behavior: "auto" });
+      });
+      else window.scrollTo({ top: 0, behavior: "auto" });
     };
     syncSection();
     window.addEventListener("hashchange", syncSection);
@@ -111,6 +122,12 @@ function Dashboard() {
 
   const refresh = async () => { setActionError(null); const results = await Promise.allSettled([status.refetch(), scenarios.refetch(), runsQuery.refetch(), historyQuery.refetch(), schedules.refetch(), acceptanceBatches.refetch()]); if (results.some((result) => result.status === "rejected" || result.value.isError)) setActionError("最新数据读取失败，请稍后重试。"); else setRefreshedAt(new Date().toLocaleTimeString("zh-CN", { hour12: false })); };
   const runScenario = (id: string) => { if (activeId || pendingScenarioId || createRun.isPending) return; setActionError(null); setPendingScenarioId(id); void createRun.mutateAsync({ scenario_id: id }).then((run) => { setSelectedRunSnapshot(run); setSelectedRunId(run.run_id); }).catch((error: unknown) => setActionError(error instanceof Error ? error.message : "创建运行失败，请稍后重试。")).finally(() => setPendingScenarioId(null)); };
+  const viewRun = (runId: string) => {
+    const loaded = historyRuns.find((run) => run.run_id === runId) || runs.find((run) => run.run_id === runId) || (activeQuery.data?.run_id === runId ? activeQuery.data : null);
+    if (loaded) { setSelectedRunSnapshot(loaded); setSelectedRunId(runId); return; }
+    setActionError(null);
+    void blackboxApi.getRun(runId).then((run) => { setSelectedRunSnapshot(run); setSelectedRunId(runId); }).catch((reason: unknown) => setActionError(reason instanceof Error ? reason.message : "运行结果读取失败，请稍后重试。"));
+  };
   const clearFilters = () => { setScenarioFilter("ALL"); setStateFilter("ALL"); setSearch(""); setStartedFrom(""); setStartedTo(""); };
   const passedCount = counts.PASSED || 0;
   const attentionCount = Math.max((latest?.steps?.length || 0) - passedCount, 0);
@@ -135,11 +152,8 @@ function Dashboard() {
     <div className="module-page" hidden={activeSection !== "comparison"}>
     <RunComparisonPanel runs={runs} scenarios={scenarioItems} loading={runsQuery.isLoading && !runsQuery.data} refreshing={runsQuery.isFetching && Boolean(runsQuery.data)} error={runsQuery.error} onRetry={() => void runsQuery.refetch()} />
     </div>
-    <div className="module-page" hidden={activeSection !== "acceptance"}>
-    <AcceptanceBatchesPage batches={acceptanceBatches.data?.batches} runs={runs} loading={acceptanceBatches.isLoading && !acceptanceBatches.data} refreshing={acceptanceBatches.isFetching && Boolean(acceptanceBatches.data)} error={acceptanceBatches.error} onRetry={() => void acceptanceBatches.refetch()} onCreate={(request) => createAcceptanceBatch.mutateAsync(request)} onUpdateTrack={(batchId, trackId, request) => updateAcceptanceTrack.mutateAsync({ batchId, trackId, request })} />
-    </div>
     <div className="module-page" hidden={activeSection !== "schedules"}>
-    <ScheduleStatus schedules={schedules.data?.schedules} scenarios={scenarioItems} loading={schedules.isLoading} error={schedules.error} onRetry={() => void schedules.refetch()} savingScheduleId={updateSchedule.isPending ? updateSchedule.variables?.scheduleId : null} onSave={(scheduleId, request) => updateSchedule.mutateAsync({ scheduleId, request })} />
+    <ScheduleStatus schedules={schedules.data?.schedules} scenarios={scenarioItems} occurrences={scheduleOccurrences.data?.occurrences} occurrencesLoading={scheduleOccurrences.isLoading} occurrencesError={scheduleOccurrences.error} loading={schedules.isLoading} error={schedules.error} visible={activeSection === "schedules"} onRetry={() => void schedules.refetch()} onRetryOccurrences={() => void scheduleOccurrences.refetch()} savingScheduleId={updateSchedule.isPending ? updateSchedule.variables?.scheduleId : null} revokingScheduleId={revokeScheduleAuthorization.isPending ? revokeScheduleAuthorization.variables : null} resumingScheduleId={resumeSchedule.isPending ? resumeSchedule.variables : null} onSave={(scheduleId, request) => updateSchedule.mutateAsync({ scheduleId, request })} onRevokeAuthorization={(scheduleId) => revokeScheduleAuthorization.mutateAsync(scheduleId)} onResume={(scheduleId) => resumeSchedule.mutateAsync(scheduleId)} onViewRun={viewRun} />
     </div>
     <div className="module-page" hidden={activeSection !== "scenarios"}>
     <section id="scenarios"><div className="section-heading section-heading-spaced"><div><span className="eyebrow">TEST CATALOG</span><h2>检查场景</h2></div></div>{scenarios.isLoading && !scenarios.data ? <LoadingState message="正在读取检查范围…" /> : scenarios.error && !scenarios.data ? <ErrorState message="检查场景读取失败。" onRetry={() => void scenarios.refetch()} /> : <>{scenarios.error && <div className="query-stale-warning" role="status">检查场景刷新失败，仍显示上次读取结果。<button type="button" className="button-quiet" onClick={() => void scenarios.refetch()}>重新读取</button></div>}{suiteScenario ? <AcceptanceSuitePanel scenario={suiteScenario} scenarios={scenarioItems} activeRun={activeRun} activeRunId={activeId} latest={latestByScenario.get(suiteScenario.id)} pendingScenarioId={pendingScenarioId} onRun={runScenario} onViewRun={setSelectedRunId} /> : null}<div className="scenario-list">{individualScenarioItems.map((scenario) => <ScenarioCard key={scenario.id} scenario={scenario} activeRunId={activeId} activeScenarioId={activeRun?.scenario_id} latest={latestByScenario.get(scenario.id)} onRun={runScenario} pendingScenarioId={pendingScenarioId} onViewActive={() => activeId && setSelectedRunId(activeId)} onViewLatest={setSelectedRunId} />)}</div></>}</section>
@@ -157,6 +171,7 @@ function Dashboard() {
     </div>
     <div className="module-page" hidden={activeSection !== "evidence"}>
     <section id="evidence" className="evidence-strip"><div><span className="eyebrow">EVIDENCE</span><h2>证据索引</h2><p>结果、事件和最终提交文件由本机黑盒服务管理；本页面不展示完整响应正文或秘密。</p></div><a className="secondary-link" href="/api/runs" target="_blank" rel="noreferrer">打开运行 API ↗</a></section>
+    <AcceptanceBatchesPage batches={acceptanceBatches.data?.batches} runs={runs} loading={acceptanceBatches.isLoading && !acceptanceBatches.data} refreshing={acceptanceBatches.isFetching && Boolean(acceptanceBatches.data)} error={acceptanceBatches.error} onRetry={() => void acceptanceBatches.refetch()} onCreate={(request) => createAcceptanceBatch.mutateAsync(request)} onUpdateTrack={(batchId, trackId, request) => updateAcceptanceTrack.mutateAsync({ batchId, trackId, request })} />
     </div>
     <RunDetailDialog run={selected} unknownRunId={unknownRunId} scenarios={scenarioItems} onClose={() => setSelectedRunId(null)} />
   </AppShell>;

@@ -80,7 +80,12 @@ public sealed class BackendContractV206Tests
     [Fact]
     public async Task Artifact_is_streamed_hashed_and_marker_checked_without_body_capture()
     {
-        var bytes = new byte[] { (byte)'M', (byte)'Z', 1, 2, 3, 4 };
+        var bytes = new byte[512];
+        bytes[0] = (byte)'M';
+        bytes[1] = (byte)'Z';
+        BitConverter.GetBytes(0x80).CopyTo(bytes, 0x3c);
+        bytes[0x80] = (byte)'P';
+        bytes[0x81] = (byte)'E';
         var expectedHash = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
         var handler = new RecordingHandler(_ =>
         {
