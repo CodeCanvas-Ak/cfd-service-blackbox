@@ -5,6 +5,9 @@ using CFDServiceBlackbox.Security;
 using CFDServiceBlackbox.Storage;
 using CFDServiceBlackbox.Transport;
 using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -93,19 +96,27 @@ public sealed class BlackboxScenarioExecutor
             return new BlackboxExecutionOutcome(BlackboxRunState.BLOCKED, code, message, code);
         }
 
+        if (string.Equals(run.ScenarioId, BlackboxScenarioIds.CommandConcurrency, StringComparison.OrdinalIgnoreCase))
+            return await ExecuteCommandConcurrencyAsync(run, cases, cancellationToken).ConfigureAwait(false);
+
         var outcomes = new List<BlackboxValidationResult>();
         IReadOnlyDictionary<string, string>? commandOutputFields = null;
         string? orchestrationConversationId = null;
+        var conversationsBefore = new HashSet<string>(StringComparer.Ordinal);
+        var conversationBindingInvalid = false;
         var orchestrationSecondCommandId = _options.AiOrchestrationSecondCommandId;
         foreach (var item in cases)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (outcomes.Any(outcome => outcome.State is BlackboxRunState.INCONCLUSIVE or BlackboxRunState.ERROR))
+            if (outcomes.Any(outcome => outcome.State is BlackboxRunState.FAILED or BlackboxRunState.INCONCLUSIVE or BlackboxRunState.ERROR))
             {
+                var unknown = outcomes.Any(outcome => outcome.State is BlackboxRunState.INCONCLUSIVE or BlackboxRunState.ERROR);
                 var blocked = new BlackboxValidationResult(
                     BlackboxRunState.BLOCKED,
-                    "PREVIOUS_RESULT_UNKNOWN",
-                    "前一步未形成明确终态；按零重试规则未发送后续请求。",
+                    unknown ? "PREVIOUS_RESULT_UNKNOWN" : "PREVIOUS_STAGE_NOT_PASSED",
+                    unknown
+                        ? "前一步未形成明确终态；按零重试规则未发送后续请求。"
+                        : "前一步失败；按阶段停止规则未发送后续请求。",
                     []);
                 outcomes.Add(blocked);
                 await AddStepAsync(run, item, blocked, response: null, durationMs: 0, cancellationToken).ConfigureAwait(false);
@@ -126,7 +137,8 @@ public sealed class BlackboxScenarioExecutor
                 continue;
             }
             var request = item.BuildRequest(_options);
-            if (string.Equals(item.CaseId, "A1-P016-ORCHESTRATION", StringComparison.Ordinal) &&
+            if ((string.Equals(item.CaseId, "A1-P016-ORCHESTRATION", StringComparison.Ordinal) ||
+                 string.Equals(item.CaseId, "A2-P016-ORCHESTRATION", StringComparison.Ordinal)) &&
                 !string.IsNullOrWhiteSpace(orchestrationSecondCommandId))
             {
                 request = request with
@@ -149,8 +161,26 @@ public sealed class BlackboxScenarioExecutor
             var response = await _transport.SendAsync(request, cancellationToken).ConfigureAwait(false);
             stopwatch.Stop();
             run.TargetAccessed = true;
-            if (string.Equals(item.CaseId, "A1-P016-ORCHESTRATION", StringComparison.Ordinal))
+            if (string.Equals(item.CaseId, "A2-P017-CONVERSATIONS-BEFORE", StringComparison.Ordinal))
+                conversationsBefore = ExtractConversationIds(response.Body);
+            if (string.Equals(item.CaseId, "A1-P016-ORCHESTRATION", StringComparison.Ordinal) ||
+                string.Equals(item.CaseId, "A2-P016-ORCHESTRATION", StringComparison.Ordinal))
                 TryExtractConversationId(response.Body, out orchestrationConversationId);
+            if (string.Equals(item.CaseId, "A2-P017-CONVERSATIONS-AFTER", StringComparison.Ordinal) &&
+                response.TransportSucceeded)
+            {
+                var conversationsAfter = ExtractConversationIds(response.Body);
+                var added = conversationsAfter.Except(conversationsBefore, StringComparer.Ordinal).ToArray();
+                if (string.IsNullOrWhiteSpace(orchestrationConversationId))
+                {
+                    if (added.Length == 1) orchestrationConversationId = added[0];
+                }
+                else if (conversationsBefore.Contains(orchestrationConversationId) ||
+                         !added.Contains(orchestrationConversationId, StringComparer.Ordinal))
+                {
+                    conversationBindingInvalid = true;
+                }
+            }
             var validation = BlackboxResponseValidator.Validate(
                 item.CaseId,
                 response,
@@ -167,12 +197,20 @@ public sealed class BlackboxScenarioExecutor
                 _options.ExpectedSkillPackageFileName,
                 _options.ExpectedSkillPackageContentType,
                 orchestrationConversationId);
+            if (conversationBindingInvalid &&
+                string.Equals(item.CaseId, "A2-P017-CONVERSATIONS-AFTER", StringComparison.Ordinal))
+                validation = new BlackboxValidationResult(
+                    BlackboxRunState.FAILED,
+                    "CONVERSATION_RECOVERY_NOT_UNIQUE",
+                    "AI 流中的会话标识不是本轮唯一新增会话；未查询旧会话消息。",
+                    validation.Assertions);
             if (validation.State == BlackboxRunState.PASSED &&
                 string.Equals(item.CaseId, "E3-P011-REGISTRY", StringComparison.Ordinal) &&
                 BlackboxResponseValidator.TryGetReadOnlyCommandOutputFields(response, out var registeredOutputFields))
                 commandOutputFields = registeredOutputFields;
             if (validation.State == BlackboxRunState.PASSED &&
-                string.Equals(run.ScenarioId, BlackboxScenarioIds.AiCommandOrchestration, StringComparison.OrdinalIgnoreCase) &&
+                (string.Equals(run.ScenarioId, BlackboxScenarioIds.AiCommandOrchestration, StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(run.ScenarioId, BlackboxScenarioIds.AiCommandOrchestrationManaged, StringComparison.OrdinalIgnoreCase)) &&
                 string.Equals(item.CaseId, "E3-P011-REGISTRY", StringComparison.Ordinal) &&
                 string.IsNullOrWhiteSpace(orchestrationSecondCommandId))
             {
@@ -201,11 +239,250 @@ public sealed class BlackboxScenarioExecutor
             var id when id == BlackboxScenarioIds.ReleaseContract => BlackboxCaseCatalog.ReleaseContractCases,
             var id when id == BlackboxScenarioIds.ExecutorReadOnly => BlackboxCaseCatalog.ExecutorReadOnlyCases,
             var id when id == BlackboxScenarioIds.CommandReadOnly => BlackboxCaseCatalog.CommandReadOnlyCases,
+            var id when id == BlackboxScenarioIds.CommandConcurrency => BlackboxCaseCatalog.CommandConcurrencyCases,
             var id when id == BlackboxScenarioIds.SseNegative => BlackboxCaseCatalog.SseNegativeCases,
             var id when id == BlackboxScenarioIds.AiCommandOrchestration => BlackboxCaseCatalog.AiCommandOrchestrationCases,
+            var id when id == BlackboxScenarioIds.AiCommandOrchestrationManaged => BlackboxCaseCatalog.AiCommandOrchestrationManagedCases,
             var id when id == BlackboxScenarioIds.RevitCommandSkillPackage => BlackboxCaseCatalog.RevitCommandSkillPackageCases,
+            var id when id == BlackboxScenarioIds.AgentCommandSurface => BlackboxCaseCatalog.AgentCommandSurfaceCases,
             _ => null
         };
+
+    private async Task<BlackboxExecutionOutcome> ExecuteCommandConcurrencyAsync(
+        BlackboxRunResult run,
+        IReadOnlyList<BlackboxCase> cases,
+        CancellationToken cancellationToken)
+    {
+        var outcomes = new List<BlackboxValidationResult>();
+        string? secondCommandId = _options.AiOrchestrationSecondCommandId;
+        for (var index = 0; index < 2; index++)
+        {
+            var item = cases[index];
+            var stopwatch = Stopwatch.StartNew();
+            var response = await _transport.SendAsync(item.BuildRequest(_options), cancellationToken).ConfigureAwait(false);
+            stopwatch.Stop();
+            run.TargetAccessed |= response.TransportSucceeded;
+            var validation = BlackboxResponseValidator.Validate(
+                item.CaseId, response, _options.ExpectedRevitVersion, _options.ExpectedExecutorVersion,
+                expectedSecondCommandId: secondCommandId);
+            if (validation.State == BlackboxRunState.PASSED && index == 1 && string.IsNullOrWhiteSpace(secondCommandId) &&
+                !BlackboxResponseValidator.TryGetApprovedSecondCommandId(response, out secondCommandId))
+                validation = new BlackboxValidationResult(BlackboxRunState.BLOCKED,
+                    "SECOND_READONLY_COMMAND_NOT_APPROVED",
+                    "Registry 中没有第二个满足 online、registered、non-destructive 且无必填输入的只读 Command；未发送并发请求。",
+                    validation.Assertions);
+            outcomes.Add(validation);
+            await AddStepAsync(run, item, validation, response, stopwatch.ElapsedMilliseconds, cancellationToken).ConfigureAwait(false);
+            if (validation.State != BlackboxRunState.PASSED)
+            {
+                foreach (var blockedItem in cases.Skip(index + 1))
+                {
+                    var blocked = new BlackboxValidationResult(BlackboxRunState.BLOCKED,
+                        validation.State is BlackboxRunState.INCONCLUSIVE or BlackboxRunState.ERROR
+                            ? "PREVIOUS_RESULT_UNKNOWN" : "COMMAND_PRECONDITION_NOT_PASSED",
+                        "并发探测前置检查未通过；未发送两个 Command 请求。", []);
+                    outcomes.Add(blocked);
+                    await AddStepAsync(run, blockedItem, blocked, null, 0, cancellationToken).ConfigureAwait(false);
+                }
+                return new BlackboxExecutionOutcome(validation.State,
+                    "COMMAND_CONCURRENCY_PRECONDITION_NOT_PASSED", "同设备并发探测前置检查未通过。",
+                    validation.State == BlackboxRunState.ERROR ? validation.Code : null);
+            }
+        }
+
+        var first = cases[2];
+        var second = cases[3];
+        var firstRequest = first.BuildRequest(_options);
+        var secondRequest = second.BuildRequest(_options) with
+        {
+            JsonBody = second.BuildRequest(_options).JsonBody?.Replace("__SECOND_COMMAND_ID__", secondCommandId!, StringComparison.Ordinal)
+        };
+        // Create both work items before releasing a single dispatch gate.  This
+        // preserves the intended "near simultaneous" client submission while
+        // keeping the transport strictly zero-retry.
+        var dispatchGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstTask = Task.Run(() => DispatchConcurrentCommandAsync(firstRequest, dispatchGate.Task, cancellationToken), CancellationToken.None);
+        var secondTask = Task.Run(() => DispatchConcurrentCommandAsync(secondRequest, dispatchGate.Task, cancellationToken), CancellationToken.None);
+        dispatchGate.TrySetResult();
+        var dispatches = await Task.WhenAll(firstTask, secondTask).ConfigureAwait(false);
+        var responses = dispatches.Select(dispatch => dispatch.Response).ToArray();
+        var items = new[] { first, second };
+        var validations = responses.Select((response, index) =>
+            BlackboxResponseValidator.Validate(items[index].CaseId, response)).ToArray();
+        var requestIds = responses.Select(response => TryReadRequestId(response.Body)).ToArray();
+
+        if (validations.All(value => value.State == BlackboxRunState.PASSED) &&
+            (requestIds.Any(string.IsNullOrWhiteSpace) || string.Equals(requestIds[0], requestIds[1], StringComparison.Ordinal)))
+            validations[1] = new BlackboxValidationResult(BlackboxRunState.FAILED,
+                "COMMAND_RESULTS_NOT_ISOLATED", "两个 Command 未返回独立 request_id，结果隔离校验失败。", validations[1].Assertions);
+
+        var resultFingerprints = responses.Select(response => TryReadResultContentFingerprint(response.Body)).ToArray();
+        if (!string.IsNullOrWhiteSpace(requestIds[0]) && !string.IsNullOrWhiteSpace(requestIds[1]) &&
+            !string.Equals(requestIds[0], requestIds[1], StringComparison.Ordinal) &&
+            !string.IsNullOrWhiteSpace(resultFingerprints[0]) &&
+            string.Equals(resultFingerprints[0], resultFingerprints[1], StringComparison.Ordinal))
+        {
+            validations[1] = WithConcurrencyFailure(
+                validations[1],
+                "COMMAND_RESULT_CONTENT_REUSED",
+                "两个不同 request_id 返回了完全相同的结果内容指纹，无法证明命令/结果隔离。",
+                "result_content_isolated");
+        }
+
+        var executionWindows = responses.Select(response => TryReadExecutionWindow(response.Body)).ToArray();
+        var timingAvailable = executionWindows.All(window => window is not null);
+        if (timingAvailable && ExecutionWindowsOverlap(executionWindows[0]!.Value, executionWindows[1]!.Value))
+        {
+            validations[1] = WithConcurrencyFailure(
+                validations[1],
+                "COMMAND_EXECUTION_WINDOWS_OVERLAP",
+                "服务端可靠执行时间字段显示同设备 Command 执行区间重叠。",
+                "same_device_execution_non_overlapping");
+        }
+
+        for (var index = 0; index < items.Length; index++)
+        {
+            var executionEvidence = new List<string>
+            {
+                "command_id_fingerprint=" + Fingerprint(ReadCommandId(items[index].BuildRequest(_options).JsonBody) ?? string.Empty),
+                "client_dispatch_started_at_utc=" + dispatches[index].StartedAtUtc.ToString("O"),
+                "client_completed_at_utc=" + dispatches[index].CompletedAtUtc.ToString("O"),
+                "execution_timing_available=" + timingAvailable.ToString().ToLowerInvariant()
+            };
+            if (executionWindows[index] is { } window)
+            {
+                executionEvidence.Add("execution_started_at_utc=" + window.StartedAtUtc.ToString("O"));
+                executionEvidence.Add("execution_completed_at_utc=" + window.CompletedAtUtc.ToString("O"));
+            }
+            validations[index] = validations[index] with
+            {
+                Evidence = (validations[index].Evidence ?? []).Concat(executionEvidence).ToArray()
+            };
+            outcomes.Add(validations[index]);
+            run.TargetAccessed |= responses[index].TransportSucceeded;
+            await AddStepAsync(run, items[index], validations[index], responses[index], dispatches[index].DurationMs,
+                cancellationToken, dispatches[index].StartedAtUtc, dispatches[index].CompletedAtUtc).ConfigureAwait(false);
+        }
+        var final = Summarize(outcomes, run.ScenarioId);
+        return new BlackboxExecutionOutcome(final.State, final.Code, final.Message,
+            final.State == BlackboxRunState.ERROR ? final.Code : null);
+    }
+
+    private static string? TryReadRequestId(string body)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(body);
+            return document.RootElement.TryGetProperty("request_id", out var requestId) && requestId.ValueKind == JsonValueKind.String
+                ? requestId.GetString() : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private async Task<ConcurrentCommandDispatch> DispatchConcurrentCommandAsync(
+        BlackboxRequest request,
+        Task dispatchGate,
+        CancellationToken cancellationToken)
+    {
+        await dispatchGate.ConfigureAwait(false);
+        var startedAtUtc = DateTimeOffset.UtcNow;
+        var stopwatch = Stopwatch.StartNew();
+        try
+        {
+            var response = await _transport.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            stopwatch.Stop();
+            return new ConcurrentCommandDispatch(response, startedAtUtc, DateTimeOffset.UtcNow, stopwatch.ElapsedMilliseconds);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            stopwatch.Stop();
+            return new ConcurrentCommandDispatch(
+                new BlackboxResponse(false, null, null, 0, string.Empty, "TRANSPORT_UNHANDLED_EXCEPTION", exception.GetType().Name),
+                startedAtUtc,
+                DateTimeOffset.UtcNow,
+                stopwatch.ElapsedMilliseconds);
+        }
+    }
+
+    private static BlackboxValidationResult WithConcurrencyFailure(
+        BlackboxValidationResult current,
+        string code,
+        string message,
+        string assertionName) =>
+        new(BlackboxRunState.FAILED, code, message,
+            current.Assertions.Concat([new BlackboxAssertionSummary { Name = assertionName, Passed = false }]).ToArray(),
+            current.Evidence);
+
+    private static string? TryReadResultContentFingerprint(string body)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(body);
+            if (!document.RootElement.TryGetProperty("result", out var result) ||
+                !result.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.Array)
+                return null;
+            return Fingerprint(content.GetRawText());
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static string? ReadCommandId(string? jsonBody)
+    {
+        if (string.IsNullOrWhiteSpace(jsonBody)) return null;
+        try
+        {
+            using var document = JsonDocument.Parse(jsonBody);
+            return document.RootElement.TryGetProperty("command_id", out var commandId) && commandId.ValueKind == JsonValueKind.String
+                ? commandId.GetString() : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static ExecutionWindow? TryReadExecutionWindow(string body)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(body);
+            var root = document.RootElement;
+            var result = root.TryGetProperty("result", out var nestedResult) && nestedResult.ValueKind == JsonValueKind.Object
+                ? nestedResult : root;
+            if (!result.TryGetProperty("execution_started_at_utc", out var started) ||
+                !result.TryGetProperty("completed_at_utc", out var completed) ||
+                started.ValueKind != JsonValueKind.String || completed.ValueKind != JsonValueKind.String ||
+                !DateTimeOffset.TryParse(started.GetString(), out var startedAtUtc) ||
+                !DateTimeOffset.TryParse(completed.GetString(), out var completedAtUtc) ||
+                completedAtUtc < startedAtUtc)
+                return null;
+            return new ExecutionWindow(startedAtUtc, completedAtUtc);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static bool ExecutionWindowsOverlap(ExecutionWindow first, ExecutionWindow second) =>
+        first.StartedAtUtc < second.CompletedAtUtc && second.StartedAtUtc < first.CompletedAtUtc;
+
+    private static string Fingerprint(string value) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant()[..12];
+
+    private readonly record struct ConcurrentCommandDispatch(
+        BlackboxResponse Response,
+        DateTimeOffset StartedAtUtc,
+        DateTimeOffset CompletedAtUtc,
+        long DurationMs);
+
+    private readonly record struct ExecutionWindow(DateTimeOffset StartedAtUtc, DateTimeOffset CompletedAtUtc);
 
     private static bool TryExtractConversationId(string body, out string? conversationId)
     {
@@ -222,6 +499,42 @@ public sealed class BlackboxScenarioExecutor
             match = Regex.Match(body ?? string.Empty, "(?i)conversation.{0,160}?(?<id>[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})");
         conversationId = match.Success ? match.Groups["id"].Value : null;
         return match.Success;
+    }
+
+    private static HashSet<string> ExtractConversationIds(string body)
+    {
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        try
+        {
+            using var document = JsonDocument.Parse(body);
+            Walk(document.RootElement, ids, false);
+        }
+        catch (JsonException)
+        {
+            foreach (Match match in Regex.Matches(body ?? string.Empty,
+                         "(?i)[\\\"']?(?:conversation_id|conversationId)[\\\"']?\\s*[:=]\\s*[\\\"']?(?<id>[A-Za-z0-9._:-]{1,128})"))
+                ids.Add(match.Groups["id"].Value);
+        }
+        return ids;
+
+        static void Walk(JsonElement value, HashSet<string> collected, bool conversationItem)
+        {
+            if (value.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var property in value.EnumerateObject())
+                {
+                    if ((property.NameEquals("conversation_id") || property.NameEquals("conversationId") ||
+                         conversationItem && property.NameEquals("id")) &&
+                        property.Value.ValueKind == JsonValueKind.String && property.Value.GetString() is { Length: > 0 } id && id.Length <= 128)
+                        collected.Add(id);
+                    else if ((property.NameEquals("conversations") || property.NameEquals("items")) && property.Value.ValueKind == JsonValueKind.Array)
+                        foreach (var item in property.Value.EnumerateArray()) Walk(item, collected, true);
+                    else Walk(property.Value, collected, false);
+                }
+            }
+            else if (value.ValueKind == JsonValueKind.Array)
+                foreach (var item in value.EnumerateArray()) Walk(item, collected, conversationItem);
+        }
     }
 
     private async Task<BlackboxExecutionOutcome> BlockAsync(
@@ -259,7 +572,9 @@ public sealed class BlackboxScenarioExecutor
         BlackboxValidationResult validation,
         BlackboxResponse? response,
         long? durationMs,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        DateTimeOffset? startedAtUtc = null,
+        DateTimeOffset? endedAtUtc = null)
     {
         var now = DateTimeOffset.UtcNow;
         var step = new BlackboxStepResult
@@ -267,8 +582,8 @@ public sealed class BlackboxScenarioExecutor
             StepId = item.CaseId.ToLowerInvariant(),
             CaseId = item.CaseId,
             State = validation.State,
-            StartedAtUtc = now,
-            EndedAtUtc = now,
+            StartedAtUtc = startedAtUtc ?? now,
+            EndedAtUtc = endedAtUtc ?? now,
             DurationMs = durationMs ?? 0,
             Method = item.Method.Method,
             Path = BlackboxRedactor.RedactPath(item.DisplayPath, _options.TestDeviceId),
@@ -327,21 +642,28 @@ public sealed class BlackboxScenarioExecutor
                 ? "RELEASE"
             : string.Equals(scenarioId, BlackboxScenarioIds.CommandReadOnly, StringComparison.OrdinalIgnoreCase)
                 ? "COMMAND"
+            : string.Equals(scenarioId, BlackboxScenarioIds.CommandConcurrency, StringComparison.OrdinalIgnoreCase)
+                ? "COMMAND_CONCURRENCY"
             : string.Equals(scenarioId, BlackboxScenarioIds.SseNegative, StringComparison.OrdinalIgnoreCase)
                 ? "SSE"
-            : string.Equals(scenarioId, BlackboxScenarioIds.AiCommandOrchestration, StringComparison.OrdinalIgnoreCase)
+            : string.Equals(scenarioId, BlackboxScenarioIds.AiCommandOrchestration, StringComparison.OrdinalIgnoreCase) ||
+              string.Equals(scenarioId, BlackboxScenarioIds.AiCommandOrchestrationManaged, StringComparison.OrdinalIgnoreCase)
                 ? "AI_COMMAND"
             : string.Equals(scenarioId, BlackboxScenarioIds.RevitCommandSkillPackage, StringComparison.OrdinalIgnoreCase)
                 ? "SKILL_PACKAGE"
+            : string.Equals(scenarioId, BlackboxScenarioIds.AgentCommandSurface, StringComparison.OrdinalIgnoreCase)
+                ? "AGENT_COMMAND_SURFACE"
                 : "FOUNDATION";
         var label = isSuite ? "主线 suite" : codePrefix switch
         {
             "EXECUTOR" => "Executor",
             "RELEASE" => "Release",
             "COMMAND" => "Command",
+            "COMMAND_CONCURRENCY" => "Command concurrency",
             "SSE" => "SSE",
             "AI_COMMAND" => "AI Command",
             "SKILL_PACKAGE" => "Skill package",
+            "AGENT_COMMAND_SURFACE" => "Agent/Command surface",
             _ => "Foundation"
         };
         if (outcomes.Any(item => item.State == BlackboxRunState.ERROR))
@@ -360,12 +682,17 @@ public sealed class BlackboxScenarioExecutor
                 ? (BlackboxRunState.PASSED, "RELEASE_V1_ALL_PASSED", "P0-06～P0-09 全部满足 2.0.6 发布契约。")
             : string.Equals(scenarioId, BlackboxScenarioIds.CommandReadOnly, StringComparison.OrdinalIgnoreCase)
                 ? (BlackboxRunState.PASSED, "COMMAND_V3_ALL_PASSED", "Executor/Registry 前置和固定只读执行均满足契约。")
+            : string.Equals(scenarioId, BlackboxScenarioIds.CommandConcurrency, StringComparison.OrdinalIgnoreCase)
+                ? (BlackboxRunState.PASSED, "COMMAND_CONCURRENCY_ALL_PASSED", "两个同设备只读 Command 请求形成独立成功终态；产品侧串行时序需结合协议时间字段复核。")
                 : string.Equals(scenarioId, BlackboxScenarioIds.SseNegative, StringComparison.OrdinalIgnoreCase)
                     ? (BlackboxRunState.PASSED, "SSE_NEGATIVE_ALL_PASSED", "SSE OPTIONS、空请求和非法 JSON 均安全终止。")
-                : string.Equals(scenarioId, BlackboxScenarioIds.AiCommandOrchestration, StringComparison.OrdinalIgnoreCase)
-                    ? (BlackboxRunState.PASSED, "AI_COMMAND_ORCHESTRATION_ALL_PASSED", "AI 对话成功串行编排两个只读 Command。")
+                : string.Equals(scenarioId, BlackboxScenarioIds.AiCommandOrchestration, StringComparison.OrdinalIgnoreCase) ||
+                  string.Equals(scenarioId, BlackboxScenarioIds.AiCommandOrchestrationManaged, StringComparison.OrdinalIgnoreCase)
+                    ? (BlackboxRunState.PASSED, "AI_COMMAND_ORCHESTRATION_ALL_PASSED", "AI 对话成功串行编排两个只读 Command，并绑定本轮会话历史。")
                 : string.Equals(scenarioId, BlackboxScenarioIds.RevitCommandSkillPackage, StringComparison.OrdinalIgnoreCase)
                     ? (BlackboxRunState.PASSED, "SKILL_PACKAGE_ALL_PASSED", "Revit 命令开发技能包下载接口满足固定 ZIP 契约。")
+                : string.Equals(scenarioId, BlackboxScenarioIds.AgentCommandSurface, StringComparison.OrdinalIgnoreCase)
+                    ? (BlackboxRunState.PASSED, "AGENT_COMMAND_SURFACE_ALL_PASSED", "Agent action、Command 查询和兼容下载拒绝面满足 plan1 固定契约。")
                     : (BlackboxRunState.PASSED, "FOUNDATION_V3_ALL_PASSED", "P0-01～P0-05 全部满足正式服务器 Foundation v3 契约。");
     }
 }

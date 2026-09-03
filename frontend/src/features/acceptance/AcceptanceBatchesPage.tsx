@@ -215,9 +215,9 @@ function CreateBatchForm({ onCreate, onCreated, onCancel }: { onCreate: Acceptan
     finally { setSubmitting(false); }
   };
   return <form className="acceptance-create-form" onSubmit={submit}>
-    <div className="acceptance-form-heading"><div><h3>新建验收批次</h3><p>完整授权引用仅随本次请求提交；服务端只返回脱敏指纹。</p></div></div>
+    <div className="acceptance-form-heading"><div><h3>新建材料组</h3><p>完整授权引用仅随本次请求提交；服务端只返回脱敏指纹。</p></div></div>
     <div className="acceptance-form-grid">
-      <label>批次名称<input required maxLength={80} value={draft.label} onChange={(event) => set("label", event.target.value)} /></label>
+      <label>材料组名称<input required maxLength={80} value={draft.label} onChange={(event) => set("label", event.target.value)} /></label>
       <label>设备别名<input required pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}" value={draft.device_alias} onChange={(event) => set("device_alias", event.target.value)} /></label>
       <label>测试模型别名<input required pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}" value={draft.test_model_alias} onChange={(event) => set("test_model_alias", event.target.value)} /></label>
       <label>授权引用<input required type="password" autoComplete="off" maxLength={256} value={draft.authorization_reference} onChange={(event) => set("authorization_reference", event.target.value)} /></label>
@@ -229,7 +229,7 @@ function CreateBatchForm({ onCreate, onCreated, onCancel }: { onCreate: Acceptan
       <label>最后在线时间（UTC）<input required type="datetime-local" step="1" value={draft.last_online_at_utc} onChange={(event) => set("last_online_at_utc", event.target.value)} /></label>
     </div>
     {error ? <p className="acceptance-form-error" role="alert">{error}</p> : null}
-    <div className="acceptance-form-actions"><button type="button" className="button-quiet" disabled={submitting} onClick={onCancel}>取消</button><button type="submit" className="acceptance-primary" disabled={submitting}>{submitting ? "创建中…" : "创建批次"}</button></div>
+    <div className="acceptance-form-actions"><button type="button" className="button-quiet" disabled={submitting} onClick={onCancel}>取消</button><button type="submit" className="acceptance-primary" disabled={submitting}>{submitting ? "创建中…" : "创建材料组"}</button></div>
   </form>;
 }
 
@@ -340,20 +340,30 @@ export function AcceptanceBatchesPage({ batches = [], runs, loading = false, ref
   const selected = batches.find((batch) => batch.batch_id === selectedId) || batches[0];
   const automatedTracks = selected?.tracks.filter((track) => track.kind === "AUTOMATED") || [];
   const manualTracks = selected?.tracks.filter((track) => track.kind === "MANUAL") || [];
-  return <section id="acceptance" className="acceptance-page">
-    <div className="section-heading section-heading-spaced acceptance-page-heading"><div><span className="eyebrow">ACCEPTANCE</span><h2>验收进度</h2><p>查看当前批次完成到了哪里，以及下一项需要处理什么。</p></div><button type="button" className="acceptance-primary" onClick={() => setCreating(true)}>新建验收批次</button></div>
-    {creating ? <CreateBatchForm onCreate={onCreate} onCancel={() => setCreating(false)} onCreated={(batch) => { setSelectedId(batch.batch_id); setCreating(false); }} /> : null}
-    {loading && !batches.length ? <LoadingState message="正在读取验收批次…" /> : error && !batches.length ? <ErrorState message="验收批次读取失败。" onRetry={onRetry} /> : !batches.length ? <EmptyState message="尚未创建验收批次。新建后才能关联自动化运行与人工复核证据。" /> : <>
-      {refreshing ? <div className="query-stale-warning" role="status">验收批次正在刷新，以下仍为上一次已读取结果。</div> : error ? <div className="query-stale-warning" role="status">验收批次刷新失败，以下仍为上一次已读取结果。{onRetry ? <button type="button" className="button-quiet" onClick={onRetry}>重新读取</button> : null}</div> : null}
-      <div className="acceptance-selector"><label>当前批次<select value={selected?.batch_id} onChange={(event) => setSelectedId(event.target.value)}>{batches.map((batch) => <option key={batch.batch_id} value={batch.batch_id}>{batch.label} · {batchLabels[batch.status] || batch.status}</option>)}</select></label><StatusTag status={selected.status} batch /></div>
-      {selected.read_only ? <div className="query-stale-warning" role="status">这是历史批次，仅供追溯，不能关联新记录或修改人工结论。</div> : null}
-      {selected.has_exceptions ? <div className="query-stale-warning" role="status">本批次包含已登记的风险例外；材料齐备仍不代表完整 PASS，最终结论必须由所有者复核。</div> : null}
-      <div className={`acceptance-boundary status-${selected.status.toLowerCase()}`}>{selected.status === "READY_FOR_OWNER_REVIEW" ? <CheckCircle2 size={18} /> : selected.status === "BLOCKED" ? <AlertTriangle size={18} /> : <ClipboardCheck size={18} />}<div><strong>{batchLabels[selected.status] || selected.status}</strong><p>{selected.status === "READY_FOR_OWNER_REVIEW" ? `${selected.tracks.length} 项验收材料已准备好，可以提交复核。` : "查看下方各项状态，继续补充尚未完成的验收材料。"}</p></div></div>
-      <AcceptanceProgress batch={selected} />
-      <div className="acceptance-meta"><div><span>测试设备</span><strong>{selected.device_alias}</strong></div><div><span>测试模型</span><strong>{selected.test_model_alias}</strong></div>{selected.environment_profile ? <><div><span>软件版本</span><strong>Revit {selected.environment_profile.revit_version} · Executor {selected.environment_profile.executor_version}</strong></div><div><span>授权状态</span><strong>{authorizationLabels[selected.environment_profile.authorization_state] || selected.environment_profile.authorization_state}</strong></div></> : null}</div>
-      <details className="acceptance-disclosure acceptance-batch-disclosure"><summary>批次技术信息</summary><dl className="acceptance-review-summary acceptance-technical-summary"><div><dt>正式契约</dt><dd className="monospace">{selected.contract_id}</dd></div><div><dt>授权指纹</dt><dd className="monospace">{maskedFingerprint(selected.authorization_reference_fingerprint)}</dd></div><div><dt>授权窗口（UTC）</dt><dd>{formatUtc(selected.authorized_from_utc)} → {formatUtc(selected.authorized_until_utc)}</dd></div>{selected.environment_profile ? <div><dt>最后在线（UTC）</dt><dd>{formatUtc(selected.environment_profile.last_online_at_utc)}</dd></div> : null}</dl>{!selected.environment_profile ? <p className="acceptance-field-note">该历史批次未登记脱敏环境档案。</p> : null}</details>
-      <section className="acceptance-track-group" aria-labelledby="automated-checks-title"><div className="acceptance-group-heading"><div><h3 id="automated-checks-title">自动检查</h3><p>系统检查结果已汇总；需要排障时再展开技术信息。</p></div><span>{automatedTracks.length} 项</span></div><div className="acceptance-track-grid">{automatedTracks.map((track) => <AutomatedTrackCard key={track.track_id} batch={selected} track={track} runs={runs} onUpdate={onUpdateTrack} />)}</div></section>
-      <section className="acceptance-track-group" aria-labelledby="manual-reviews-title"><div className="acceptance-group-heading"><div><h3 id="manual-reviews-title">人工复核</h3><p>只在需要填写或查看复核材料时打开对应项目。</p></div><span>{manualTracks.length} 项</span></div><div className="acceptance-track-grid">{manualTracks.map((track) => <ManualTrackCard key={track.track_id} batch={selected} track={track} onUpdate={onUpdateTrack} />)}</div></section>
-    </>}
+  const completedManualCount = manualTracks.filter((track) => completedManualStatuses.has(track.status)).length;
+  const nextManualTrack = manualTracks.find((track) => !completedManualStatuses.has(track.status) && track.allowed_statuses.length > 0);
+  const linkedAutomatedCount = automatedTracks.filter((track) => track.status !== "NOT_LINKED" && track.status !== "INVALIDATED").length;
+
+  return <section id="acceptance-materials" className="acceptance-page acceptance-evidence-panel">
+    <div className="section-heading acceptance-page-heading"><div><span className="eyebrow">CONTROLLED EVIDENCE</span><h2>人工验收材料</h2><p>只在正式验收或补充外部材料时使用；自动检查结果仍以运行历史为准。</p></div></div>
+    {loading && !batches.length ? <LoadingState message="正在读取人工验收材料…" /> : error && !batches.length ? <ErrorState message="人工验收材料读取失败。" onRetry={onRetry} /> : !batches.length ? <div className="acceptance-materials-empty"><EmptyState message="尚未建立人工验收材料组。" /><button type="button" className="button-quiet" onClick={() => setCreating(true)}>新建材料组</button>{creating ? <CreateBatchForm onCreate={onCreate} onCancel={() => setCreating(false)} onCreated={(batch) => { setSelectedId(batch.batch_id); setCreating(false); }} /> : null}</div> : <details className="acceptance-materials-workspace">
+      <summary>
+        <span><strong>{selected.label}</strong><small>{completedManualCount}/{manualTracks.length} 项人工材料完成{nextManualTrack ? ` · 下一项：${nextManualTrack.title}` : ""}</small></span>
+        <StatusTag status={selected.status} batch />
+      </summary>
+      <div className="acceptance-materials-body">
+        {refreshing ? <div className="query-stale-warning" role="status">人工验收材料正在刷新，以下仍为上一次已读取结果。</div> : error ? <div className="query-stale-warning" role="status">人工验收材料刷新失败，以下仍为上一次已读取结果。{onRetry ? <button type="button" className="button-quiet" onClick={onRetry}>重新读取</button> : null}</div> : null}
+        <div className="acceptance-selector"><label>当前材料组<select value={selected.batch_id} onChange={(event) => setSelectedId(event.target.value)}>{batches.map((batch) => <option key={batch.batch_id} value={batch.batch_id}>{batch.label} · {batchLabels[batch.status] || batch.status}</option>)}</select></label><button type="button" className="button-quiet" onClick={() => setCreating(true)}>新建材料组</button></div>
+        {creating ? <CreateBatchForm onCreate={onCreate} onCancel={() => setCreating(false)} onCreated={(batch) => { setSelectedId(batch.batch_id); setCreating(false); }} /> : null}
+        {selected.read_only ? <div className="query-stale-warning" role="status">这是历史材料组，仅供追溯，不能关联新记录或修改人工结论。</div> : null}
+        {selected.has_exceptions ? <div className="query-stale-warning" role="status">本材料组包含已登记的风险例外；材料齐备仍不代表完整 PASS，最终结论必须由所有者复核。</div> : null}
+        <div className={`acceptance-boundary status-${selected.status.toLowerCase()}`}>{selected.status === "READY_FOR_OWNER_REVIEW" ? <CheckCircle2 size={18} /> : selected.status === "BLOCKED" ? <AlertTriangle size={18} /> : <ClipboardCheck size={18} />}<div><strong>{batchLabels[selected.status] || selected.status}</strong><p>{selected.status === "READY_FOR_OWNER_REVIEW" ? "材料已准备好，可以提交所有者复核。" : nextManualTrack ? `下一项需要补充：${nextManualTrack.title}。` : "查看尚未完成的人工材料。"}</p></div></div>
+        <AcceptanceProgress batch={selected} />
+        <div className="acceptance-meta"><div><span>测试设备</span><strong>{selected.device_alias}</strong></div><div><span>测试模型</span><strong>{selected.test_model_alias}</strong></div>{selected.environment_profile ? <><div><span>软件版本</span><strong>Revit {selected.environment_profile.revit_version} · Executor {selected.environment_profile.executor_version}</strong></div><div><span>授权状态</span><strong>{authorizationLabels[selected.environment_profile.authorization_state] || selected.environment_profile.authorization_state}</strong></div></> : null}</div>
+        <details className="acceptance-disclosure acceptance-batch-disclosure"><summary>材料组技术信息</summary><dl className="acceptance-review-summary acceptance-technical-summary"><div><dt>正式契约</dt><dd className="monospace">{selected.contract_id}</dd></div><div><dt>授权指纹</dt><dd className="monospace">{maskedFingerprint(selected.authorization_reference_fingerprint)}</dd></div><div><dt>授权窗口（UTC）</dt><dd>{formatUtc(selected.authorized_from_utc)} → {formatUtc(selected.authorized_until_utc)}</dd></div>{selected.environment_profile ? <div><dt>最后在线（UTC）</dt><dd>{formatUtc(selected.environment_profile.last_online_at_utc)}</dd></div> : null}</dl>{!selected.environment_profile ? <p className="acceptance-field-note">该历史材料组未登记脱敏环境档案。</p> : null}</details>
+        <details className="acceptance-automated-evidence"><summary>自动检查证据 {linkedAutomatedCount}/{automatedTracks.length} 已关联</summary><p>仅在正式材料需要指定运行证据时展开；日常查看和执行仍在“检查场景”与“运行历史”完成。</p><div className="acceptance-track-grid">{automatedTracks.map((track) => <AutomatedTrackCard key={track.track_id} batch={selected} track={track} runs={runs} onUpdate={onUpdateTrack} />)}</div></details>
+        <section className="acceptance-track-group" aria-labelledby="manual-reviews-title"><div className="acceptance-group-heading"><div><h3 id="manual-reviews-title">人工复核</h3></div><span>{manualTracks.length} 项</span></div><div className="acceptance-track-grid">{manualTracks.map((track) => <ManualTrackCard key={track.track_id} batch={selected} track={track} onUpdate={onUpdateTrack} />)}</div></section>
+      </div>
+    </details>}
   </section>;
 }

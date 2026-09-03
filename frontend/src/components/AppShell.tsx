@@ -9,7 +9,7 @@ interface AppShellProps {
   onNavigate?: (section: string) => void;
 }
 
-const links = [["overview", "质量总览"], ["comparison", "回归对比"], ["acceptance", "验收批次"], ["schedules", "定时计划"], ["scenarios", "检查场景"], ["runs", "运行历史"], ["evidence", "证据索引"]] as const;
+const links = [["overview", "质量总览"], ["scenarios", "检查场景"], ["schedules", "定时计划"], ["runs", "运行历史"], ["comparison", "回归对比"], ["evidence", "证据索引"]] as const;
 
 export function AppShell({ children, onRefresh, refreshing = false, lastUpdated, activeSection = "overview", onNavigate }: AppShellProps) {
   const activeLabel = links.find(([id]) => id === activeSection)?.[1] || links[0][1];

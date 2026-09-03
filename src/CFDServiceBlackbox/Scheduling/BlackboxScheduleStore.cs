@@ -1,7 +1,6 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using CFDServiceBlackbox.Storage;
 
 namespace CFDServiceBlackbox.Scheduling;
 
@@ -16,36 +15,34 @@ internal sealed class BlackboxScheduleStore
     private readonly HashSet<string> _occurrences = new(StringComparer.Ordinal);
     private readonly Dictionary<string, BlackboxScheduleLedgerEntry> _lastEntries = new(StringComparer.Ordinal);
 
-    public BlackboxScheduleStore(string runtimeRoot) =>
-        _directory = Path.Combine(runtimeRoot, "schedules");
+    public BlackboxScheduleStore(string runtimeRoot) => _directory = Path.Combine(runtimeRoot, "schedules");
 
     public BlackboxSchedulePersistentState State { get; private set; } = new();
-    public BlackboxSchedulePersistentState? LegacyState { get; private set; }
-    public bool HasLegacyArtifacts { get; private set; }
+    public BlackboxSchedulePersistentState? HistoricalV2State { get; private set; }
+    public BlackboxSchedulePersistentState? LegacyV1State { get; private set; }
+    public bool HasHistoricalV2Artifacts { get; private set; }
+    public bool HasLegacyV1Artifacts { get; private set; }
+    public bool StateWritable { get; private set; } = true;
+    public IReadOnlyCollection<BlackboxScheduleLedgerEntry> Occurrences => _lastEntries.Values;
 
     public async Task InitializeAsync(CancellationToken cancellationToken)
     {
         Directory.CreateDirectory(_directory);
-        await LoadLegacyStateAsync(cancellationToken).ConfigureAwait(false);
+        await LoadHistoricalAsync(cancellationToken).ConfigureAwait(false);
         if (File.Exists(StatePath()))
         {
             try
             {
-                await using var stream = File.OpenRead(StatePath());
-                using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
-                PersistenceSchema.IsLegacyUnversioned(document.RootElement);
+                using var document = JsonDocument.Parse(await File.ReadAllTextAsync(StatePath(), cancellationToken).ConfigureAwait(false));
+                ValidateV3(document.RootElement);
                 State = document.RootElement.Deserialize<BlackboxSchedulePersistentState>(JsonOptions)
                     ?? throw new InvalidDataException("Schedule state is empty.");
-                State.SchemaVersion = PersistenceSchema.CurrentVersion;
             }
             catch (OperationCanceledException) { throw; }
-            catch (UnsupportedPersistenceSchemaException)
-            {
-                State = IsolatedState("SCHEDULE_STATE_SCHEMA_UNSUPPORTED");
-            }
             catch
             {
                 State = IsolatedState("SCHEDULE_STATE_INVALID");
+                StateWritable = false;
             }
         }
 
@@ -57,47 +54,28 @@ internal sealed class BlackboxScheduleStore
                 try
                 {
                     using var document = JsonDocument.Parse(line);
-                    PersistenceSchema.IsLegacyUnversioned(document.RootElement);
+                    ValidateV3(document.RootElement);
                     var entry = document.RootElement.Deserialize<BlackboxScheduleLedgerEntry>(JsonOptions);
-                    if (entry is not null && !string.IsNullOrWhiteSpace(entry.OccurrenceKey))
-                    {
-                        entry.SchemaVersion = PersistenceSchema.CurrentVersion;
-                        _occurrences.Add(entry.OccurrenceKey);
-                        _lastEntries[entry.OccurrenceKey] = entry;
-                    }
+                    if (entry is null || string.IsNullOrWhiteSpace(entry.OccurrenceKey)) continue;
+                    _occurrences.Add(entry.OccurrenceKey);
+                    _lastEntries[entry.OccurrenceKey] = entry;
                 }
-                catch (UnsupportedPersistenceSchemaException)
-                {
-                    State.SuspendedReason ??= "SCHEDULE_LEDGER_SCHEMA_UNSUPPORTED";
-                }
-                catch (JsonException)
-                {
-                    State.SuspendedReason ??= "SCHEDULE_LEDGER_INVALID";
-                }
-                catch (InvalidDataException)
-                {
-                    State.SuspendedReason ??= "SCHEDULE_LEDGER_INVALID";
-                }
+                catch { State.SuspendedReason ??= "SCHEDULE_LEDGER_INVALID"; }
             }
         }
         RecoverLinkageFromLedger();
     }
 
-    public bool HasOccurrence(string occurrenceKey) => _occurrences.Contains(occurrenceKey);
+    public bool HasOccurrence(string key) => _occurrences.Contains(key);
 
-    public async Task<bool> TryClaimAsync(
-        string scheduleId,
-        string occurrenceKey,
-        DateTimeOffset scheduledForUtc,
-        DateTimeOffset now,
-        CancellationToken cancellationToken)
+    public async Task<bool> TryClaimAsync(string scheduleId, string key, DateTimeOffset scheduledForUtc, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        if (!_occurrences.Add(occurrenceKey)) return false;
+        if (!_occurrences.Add(key)) return false;
         try
         {
             await AppendAsync(new BlackboxScheduleLedgerEntry
             {
-                OccurrenceKey = occurrenceKey,
+                OccurrenceKey = key,
                 ScheduleId = scheduleId,
                 Status = "CLAIMED",
                 ScheduledForUtc = scheduledForUtc,
@@ -107,7 +85,7 @@ internal sealed class BlackboxScheduleStore
         }
         catch
         {
-            _occurrences.Remove(occurrenceKey);
+            _occurrences.Remove(key);
             throw;
         }
     }
@@ -116,53 +94,55 @@ internal sealed class BlackboxScheduleStore
     {
         var json = JsonSerializer.Serialize(entry, new JsonSerializerOptions(JsonOptions) { WriteIndented = false });
         await File.AppendAllTextAsync(LedgerPath(), json + Environment.NewLine, new UTF8Encoding(false), cancellationToken).ConfigureAwait(false);
+        _occurrences.Add(entry.OccurrenceKey);
         _lastEntries[entry.OccurrenceKey] = entry;
     }
 
     public async Task SaveStateAsync(CancellationToken cancellationToken)
     {
+        if (!StateWritable)
+            throw new InvalidOperationException("Invalid or unsupported v3 schedule state is isolated and must not be overwritten.");
+        State.SchemaVersion = BlackboxScheduleConstants.ScheduleSchemaVersion;
         var destination = StatePath();
         var temporary = destination + ".tmp." + Guid.NewGuid().ToString("N");
-        await File.WriteAllTextAsync(
-            temporary,
-            JsonSerializer.Serialize(State, JsonOptions),
-            new UTF8Encoding(false),
-            cancellationToken).ConfigureAwait(false);
+        await File.WriteAllTextAsync(temporary, JsonSerializer.Serialize(State, JsonOptions), new UTF8Encoding(false), cancellationToken).ConfigureAwait(false);
         try { File.Move(temporary, destination, true); }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
     }
 
-    private string StatePath() => Path.Combine(_directory, "state-v2.json");
-    private string LedgerPath() => Path.Combine(_directory, "ledger-v2.jsonl");
-    private string LegacyStatePath() => Path.Combine(_directory, "state.json");
-    private string LegacyLedgerPath() => Path.Combine(_directory, "ledger.jsonl");
+    private string StatePath() => Path.Combine(_directory, "state-v3.json");
+    private string LedgerPath() => Path.Combine(_directory, "ledger-v3.jsonl");
 
-    private async Task LoadLegacyStateAsync(CancellationToken cancellationToken)
+    private async Task LoadHistoricalAsync(CancellationToken cancellationToken)
     {
-        HasLegacyArtifacts = File.Exists(LegacyStatePath()) || File.Exists(LegacyLedgerPath());
-        if (!File.Exists(LegacyStatePath())) return;
+        HasHistoricalV2Artifacts = File.Exists(Path.Combine(_directory, "state-v2.json")) || File.Exists(Path.Combine(_directory, "ledger-v2.jsonl"));
+        HasLegacyV1Artifacts = File.Exists(Path.Combine(_directory, "state.json")) || File.Exists(Path.Combine(_directory, "ledger.jsonl"));
+        HistoricalV2State = await TryReadHistoricalStateAsync(Path.Combine(_directory, "state-v2.json"), "HISTORICAL_V2_STATE_INVALID", cancellationToken).ConfigureAwait(false);
+        LegacyV1State = await TryReadHistoricalStateAsync(Path.Combine(_directory, "state.json"), "LEGACY_V1_STATE_INVALID", cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task<BlackboxSchedulePersistentState?> TryReadHistoricalStateAsync(string path, string invalidReason, CancellationToken cancellationToken)
+    {
+        if (!File.Exists(path)) return null;
         try
         {
-            await using var stream = File.OpenRead(LegacyStatePath());
-            using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
-            PersistenceSchema.IsLegacyUnversioned(document.RootElement);
-            LegacyState = document.RootElement.Deserialize<BlackboxSchedulePersistentState>(JsonOptions);
+            return JsonSerializer.Deserialize<BlackboxSchedulePersistentState>(await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false), JsonOptions);
         }
         catch (OperationCanceledException) { throw; }
-        catch
-        {
-            LegacyState = new BlackboxSchedulePersistentState
-            {
-                Configuration = new BlackboxScheduleConfiguration { Enabled = false, Valid = false },
-                SuspendedReason = "LEGACY_SCHEDULE_STATE_INVALID"
-            };
-        }
+        catch { return IsolatedState(invalidReason); }
+    }
+
+    private static void ValidateV3(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object ||
+            !root.TryGetProperty("schema_version", out var version) ||
+            !version.TryGetInt32(out var value) || value != BlackboxScheduleConstants.ScheduleSchemaVersion)
+            throw new InvalidDataException("Schedule persistence must use schema_version 3.");
     }
 
     private static BlackboxSchedulePersistentState IsolatedState(string reason) => new()
     {
-        SchemaVersion = PersistenceSchema.CurrentVersion,
-        Configuration = new BlackboxScheduleConfiguration(),
+        Configuration = new BlackboxScheduleConfiguration { Enabled = false, Valid = false },
         SuspendedReason = reason
     };
 
@@ -170,42 +150,34 @@ internal sealed class BlackboxScheduleStore
     {
         if (string.IsNullOrWhiteSpace(State.TrackedOccurrenceKey))
         {
-            var incomplete = _lastEntries.Values
+            State.TrackedOccurrenceKey = _lastEntries.Values
                 .Where(entry => entry.Status is "CLAIMED" or "STARTED")
                 .OrderByDescending(entry => entry.RecordedAtUtc)
+                .Select(entry => entry.OccurrenceKey)
                 .FirstOrDefault();
-            if (incomplete is not null)
-                State.TrackedOccurrenceKey = incomplete.OccurrenceKey;
         }
-
-        if (string.IsNullOrWhiteSpace(State.TrackedOccurrenceKey) ||
-            !_lastEntries.TryGetValue(State.TrackedOccurrenceKey, out var last))
-            return;
-
+        if (string.IsNullOrWhiteSpace(State.TrackedOccurrenceKey) || !_lastEntries.TryGetValue(State.TrackedOccurrenceKey, out var last)) return;
         if (last.Status == "STARTED" && !string.IsNullOrWhiteSpace(last.RunId))
         {
             State.TrackedRunId = last.RunId;
             State.LastTrigger ??= ToTrigger(last);
-            return;
         }
-
-        if (last.Status != "CLAIMED")
+        else if (last.Status != "CLAIMED")
         {
             State.TrackedRunId = null;
             State.TrackedOccurrenceKey = null;
-            if (last.Status != "COMPLETED")
-                State.LastTrigger ??= ToTrigger(last);
         }
     }
 
-    private static BlackboxScheduleTrigger ToTrigger(BlackboxScheduleLedgerEntry entry) => new()
+    public static BlackboxScheduleTrigger ToTrigger(BlackboxScheduleLedgerEntry entry) => new()
     {
         Status = entry.Status,
         ScheduledForUtc = entry.ScheduledForUtc,
-        ScheduledForLocal = entry.ScheduledForUtc.ToOffset(TimeSpan.FromHours(8))
-            .ToString("yyyy-MM-dd'T'HH:mm:sszzz", System.Globalization.CultureInfo.InvariantCulture),
+        ScheduledForLocal = entry.ScheduledForUtc.ToOffset(TimeSpan.FromHours(8)).ToString("yyyy-MM-dd'T'HH:mm:sszzz", System.Globalization.CultureInfo.InvariantCulture),
         RecordedAtUtc = entry.RecordedAtUtc,
         RunId = entry.RunId,
+        RunTerminalState = entry.RunTerminalState,
+        EvidenceIntegrity = entry.EvidenceIntegrity,
         Reason = entry.Reason
     };
 }

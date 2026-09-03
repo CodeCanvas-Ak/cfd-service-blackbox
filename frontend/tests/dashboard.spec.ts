@@ -2,6 +2,7 @@ import { test, expect } from "@playwright/test";
 
 test.beforeEach(async ({ page }) => {
   await page.route("**/api/schedules", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ schedules: [] }) }));
+  await page.route("**/api/schedules/automated-suite-v1/occurrences?limit=20", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ occurrences: [] }) }));
   await page.route("**/api/acceptance-batches", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ batches: [] }) }));
 });
 
@@ -173,19 +174,21 @@ test("terminal results remain reachable from both scenario cards", async ({ page
   await expect(page.getByRole("dialog")).toContainText("run-foundation");
 });
 
-test("schedule editing saves one allowlisted Foundation configuration without running it", async ({ page }) => {
-  const foundationId = "service.blackbox.foundation.v3";
-  const schedule = {
+test("scheduled complete suite is configured once, discovered in the background, and opened", async ({ page }) => {
+  const suiteId = "service.blackbox.acceptance-suite.v2";
+  const scheduledRun = { run_id: "scheduled-suite-run", scenario_id: suiteId, state: "RUNNING", started_at_utc: "2026-09-02T02:00:02Z", target_accessed: true, steps: [] };
+  let schedule = {
     contract_id: "revit-executor-formal-2.0.6",
     legacy: false,
     read_only: false,
-    schedule_id: "weekday-foundation-v2",
-    plan_id: "weekday.foundation.v2",
-    scenario_ids: [foundationId],
-    scenario_id: foundationId,
-    allowed_scenario_ids: [foundationId],
+    schedule_id: "automated-suite-v1",
+    plan_id: "automated-suite.v1",
+    scenario_ids: [suiteId],
+    scenario_id: suiteId,
+    allowed_scenario_ids: [suiteId],
     enabled: false,
     state: "DISABLED",
+    cadence: "WEEKDAYS",
     timezone: "Asia/Shanghai",
     time_local: "10:00",
     window_start_local: "09:00",
@@ -194,42 +197,48 @@ test("schedule editing saves one allowlisted Foundation configuration without ru
     retry_count: 0,
     stop_on_non_passed: true,
     authorization_configured: false,
+    unavailable_reason: "SCHEDULE_DISABLED",
     last_trigger: null,
   };
   let savedBody: unknown;
   let runPosts = 0;
-  await page.route("**/api/status", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ service: "online", state: "READY", active_run_id: null }) }));
-  await page.route("**/api/scenarios", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([
-    { id: foundationId, title: "正式服务器 Foundation 黑盒基线", enabled: false },
-    { id: "service.blackbox.executor-readonly.v3", title: "Executor 不应成为选项", enabled: false },
-  ]) }));
+  let backgroundRunVisible = false;
+  await page.route("**/api/status", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ service: "online", state: "READY", active_run_id: backgroundRunVisible ? scheduledRun.run_id : null }) }));
+  await page.route("**/api/scenarios", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([{ id: suiteId, title: "完整自动检查", is_suite: true, case_ids: Array.from({ length: 46 }, (_, index) => `case-${index + 1}`), enabled: true }]) }));
   await page.route(/\/api\/runs(?:\?.*)?$/, (route) => {
     if (route.request().method() === "POST") runPosts += 1;
     return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ runs: [], warnings: [] }) });
   });
+  await page.route(`**/api/runs/${scheduledRun.run_id}`, (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(scheduledRun) }));
   await page.route("**/api/schedules", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ schedules: [schedule] }) }));
-  await page.route("**/api/schedules/weekday-foundation-v2", async (route) => {
+  await page.route("**/api/schedules/automated-suite-v1", async (route) => {
     savedBody = route.request().postDataJSON();
-    const updated = { ...schedule, enabled: true, state: "BLOCKED_AUTHORIZATION", time_local: "14:30", weekdays: [2, 4] };
-    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ schedule: updated }) });
+    schedule = { ...schedule, enabled: true, state: "READY", cadence: "HOURLY_WEEKDAYS", time_local: "09:00", authorization_configured: true, authorization_valid_from_utc: "2026-09-02T01:00:00Z", authorization_valid_until_utc: "2026-09-05T01:00:00Z", next_scheduled_for_utc: "2026-09-02T02:00:00Z", next_scheduled_for_local: "2026-09-02T10:00:00+08:00", unavailable_reason: null };
+    backgroundRunVisible = true;
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ schedule }) });
   });
+  await page.route("**/api/schedules/automated-suite-v1/occurrences?limit=20", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ occurrences: backgroundRunVisible ? [{ scheduled_for_utc: "2026-09-02T02:00:00Z", scheduled_for_local: "2026-09-02T10:00:00+08:00", recorded_at_utc: "2026-09-02T02:00:02Z", status: "STARTED", run_id: scheduledRun.run_id }] : [] }) }));
 
   await page.goto("/");
   await page.getByRole("link", { name: "定时计划" }).click();
-  await page.getByRole("button", { name: "编辑计划" }).click();
-  const scheduleScenarioSelect = page.getByLabel("固定场景");
-  await expect(scheduleScenarioSelect.getByRole("option", { name: "基础连接检查" })).toBeAttached();
-  await expect(scheduleScenarioSelect.getByRole("option", { name: /Executor 不应成为选项/ })).toHaveCount(0);
-  await page.getByLabel("触发时间 · 北京时间").fill("14:30");
-  await page.getByLabel("周一").uncheck();
-  await page.getByLabel("周三").uncheck();
-  await page.getByLabel("周五").uncheck();
-  await page.getByRole("checkbox", { name: /启用定时计划/ }).check();
+  await expect(page.getByRole("heading", { name: "完整自动检查定时运行" })).toBeVisible();
+  await expect(page.getByText("固定 46 项 · 一个 run_id")).toBeVisible();
+  await page.getByRole("button", { name: "配置计划" }).click();
+  await page.getByLabel(/工作日每小时/).check();
+  await page.getByLabel("起始时间 · 北京时间").fill("09:00");
+  await page.getByRole("checkbox", { name: /启用完整自动检查定时运行/ }).check();
+  await page.getByLabel("授权引用").fill("schedule-secret-reference");
+  await page.getByLabel("授权开始 · 北京时间").fill("2026-09-02T09:00");
+  await page.getByLabel("授权到期 · 北京时间").fill("2026-09-05T09:00");
   await page.getByRole("button", { name: "保存计划" }).click();
 
   await expect(page.getByText("计划已保存，未立即运行。")).toBeVisible();
-  expect(savedBody).toEqual({ enabled: true, scenario_id: foundationId, weekdays: [2, 4], time_local: "14:30" });
+  expect(savedBody).toEqual({ enabled: true, cadence: "HOURLY_WEEKDAYS", time_local: "09:00", authorization: { authorization_reference: "schedule-secret-reference", authorized_from_utc: "2026-09-02T01:00:00.000Z", authorized_until_utc: "2026-09-05T01:00:00.000Z" } });
+  await expect(page.getByLabel("授权引用")).toHaveCount(0);
   expect(runPosts).toBe(0);
+  await expect(page.getByRole("button", { name: "查看运行结果" })).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("button", { name: "查看运行结果" }).click();
+  await expect(page.getByRole("dialog")).toContainText("scheduled-suite-run");
 });
 
 test("sidebar navigation restores modules across refresh and browser history", async ({ page }) => {
@@ -307,9 +316,10 @@ test("acceptance batch workspace uses only mocked controlled APIs", async ({ pag
   await page.route(/\/api\/runs(?:\?.*)?$/, (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ runs: [verifiedRun, { ...verifiedRun, run_id: "run-unverified", evidence_integrity: "FAILED" }], warnings: [] }) }));
 
   await page.goto("/#acceptance");
-  await expect(page.getByText(/尚未创建验收批次/)).toBeVisible();
-  await page.getByRole("button", { name: "新建验收批次" }).click();
-  await page.getByLabel("批次名称").fill(batch.label);
+  await expect(page).toHaveURL(/#evidence$/);
+  await expect(page.getByText("尚未建立人工验收材料组。")).toBeVisible();
+  await page.getByRole("button", { name: "新建材料组" }).click();
+  await page.getByLabel("材料组名称").fill(batch.label);
   await page.getByLabel("设备别名").fill(batch.device_alias);
   await page.getByLabel("测试模型别名").fill(batch.test_model_alias);
   await page.getByLabel("授权引用").fill("approval-ticket-secret-value");
@@ -319,10 +329,14 @@ test("acceptance batch workspace uses only mocked controlled APIs", async ({ pag
   await page.getByLabel("Executor 版本").fill("2.0.6");
   await page.getByLabel("授权状态").selectOption("AUTHORIZED");
   await page.getByLabel("最后在线时间（UTC）").fill("2026-08-26T01:30");
-  await page.getByRole("button", { name: "创建批次" }).click();
-  await expect(page.getByLabel("当前批次")).toHaveValue(batch.batch_id);
+  await page.getByRole("button", { name: "创建材料组" }).click();
+  await expect(page.locator(".acceptance-materials-workspace")).not.toHaveAttribute("open", "");
+  await page.locator(".acceptance-materials-workspace > summary").click();
+  await expect(page.getByLabel("当前材料组")).toHaveValue(batch.batch_id);
   expect(createPayload).toMatchObject({ authorization_reference: "approval-ticket-secret-value", authorized_from_utc: "2026-08-26T00:00:00Z", revit_version: "2019", executor_version: "2.0.6", authorization_state: "AUTHORIZED", last_online_at_utc: "2026-08-26T01:30:00Z" });
   await expect(page.getByLabel("授权引用")).toHaveCount(0);
+  await expect(page.getByText("自动检查证据 0/5 已关联")).toBeVisible();
+  await page.locator(".acceptance-automated-evidence > summary").click();
   await expect(page.locator('[data-testid="acceptance-track"]')).toHaveCount(16);
 
   const foundation = page.locator('[data-track-id="foundation"]');
@@ -343,6 +357,7 @@ test("acceptance batch workspace uses only mocked controlled APIs", async ({ pag
   await expect(oracle.getByText("通过", { exact: true })).toBeVisible();
   await expect(page.getByText(/整体 PASS 与切流授权仍由所有者独立决定/)).toHaveCount(0);
   await page.reload();
-  await expect(page).toHaveURL(/#acceptance$/);
-  await expect(page.getByLabel("当前批次")).toHaveValue(batch.batch_id);
+  await expect(page).toHaveURL(/#evidence$/);
+  await page.locator(".acceptance-materials-workspace > summary").click();
+  await expect(page.getByLabel("当前材料组")).toHaveValue(batch.batch_id);
 });

@@ -91,14 +91,14 @@ describe("AcceptanceBatchesPage", () => {
   it("distinguishes loading, error, and a real empty batch list", () => {
     const common = { runs: [], onCreate: vi.fn(), onUpdateTrack: vi.fn() };
     const { rerender } = render(<AcceptanceBatchesPage {...common} loading />);
-    expect(screen.getByText("正在读取验收批次…")).toBeInTheDocument();
-    expect(screen.queryByText("尚未创建验收批次")).not.toBeInTheDocument();
+    expect(screen.getByText("正在读取人工验收材料…")).toBeInTheDocument();
+    expect(screen.queryByText("尚未建立人工验收材料组。")).not.toBeInTheDocument();
 
     rerender(<AcceptanceBatchesPage {...common} error={new Error("offline")} onRetry={vi.fn()} />);
-    expect(screen.getByText("验收批次读取失败。")).toBeInTheDocument();
+    expect(screen.getByText("人工验收材料读取失败。")).toBeInTheDocument();
 
     rerender(<AcceptanceBatchesPage {...common} batches={[]} />);
-    expect(screen.getByText(/尚未创建验收批次/)).toBeInTheDocument();
+    expect(screen.getByText("尚未建立人工验收材料组。")).toBeInTheDocument();
   });
 
   it("creates a batch explicitly and never renders the full authorization reference", async () => {
@@ -106,8 +106,8 @@ describe("AcceptanceBatchesPage", () => {
     const onCreate = vi.fn().mockResolvedValue(batch);
     render(<AcceptanceBatchesPage batches={[]} runs={[]} onCreate={onCreate} onUpdateTrack={vi.fn()} />);
 
-    await user.click(screen.getByRole("button", { name: "新建验收批次" }));
-    await user.type(screen.getByLabelText("批次名称"), batch.label);
+    await user.click(screen.getByRole("button", { name: "新建材料组" }));
+    await user.type(screen.getByLabelText("材料组名称"), batch.label);
     await user.type(screen.getByLabelText("设备别名"), batch.device_alias);
     await user.type(screen.getByLabelText("测试模型别名"), batch.test_model_alias);
     await user.type(screen.getByLabelText("授权引用"), "approval-ticket-secret-value");
@@ -117,7 +117,7 @@ describe("AcceptanceBatchesPage", () => {
     await user.type(screen.getByLabelText("Executor 版本"), "2.0.6");
     await user.selectOptions(screen.getByLabelText("授权状态"), "AUTHORIZED");
     fireEvent.change(screen.getByLabelText("最后在线时间（UTC）"), { target: { value: "2026-08-26T01:30" } });
-    await user.click(screen.getByRole("button", { name: "创建批次" }));
+    await user.click(screen.getByRole("button", { name: "创建材料组" }));
 
     expect(onCreate).toHaveBeenCalledWith({
       label: batch.label,
@@ -161,6 +161,14 @@ describe("AcceptanceBatchesPage", () => {
     };
     render(<AcceptanceBatchesPage batches={[linkedBatch]} runs={[verifiedRun]} onCreate={vi.fn()} onUpdateTrack={vi.fn()} />);
 
+    const workspace = document.querySelector<HTMLDetailsElement>(".acceptance-materials-workspace")!;
+    const automatedEvidence = document.querySelector<HTMLDetailsElement>(".acceptance-automated-evidence")!;
+    expect(workspace).not.toHaveAttribute("open");
+    expect(screen.getByText("自动检查证据 1/5 已关联")).not.toBeVisible();
+    fireEvent.click(workspace.querySelector("summary")!);
+    expect(screen.getByText("自动检查证据 1/5 已关联")).toBeVisible();
+    expect(automatedEvidence).not.toHaveAttribute("open");
+    fireEvent.click(automatedEvidence.querySelector("summary")!);
     const foundation = document.querySelector<HTMLElement>('[data-track-id="foundation"]')!;
     expect(within(foundation).getByRole("heading", { name: "基础连接检查" })).toBeVisible();
     expect(within(foundation).getByText("service.blackbox.foundation.v3")).not.toBeVisible();
@@ -329,14 +337,14 @@ describe("AcceptanceBatchesPage", () => {
   it("shows a concise next step when owner review materials are ready", () => {
     render(<AcceptanceBatchesPage batches={[{ ...batch, status: "READY_FOR_OWNER_REVIEW" }]} runs={[]} onCreate={vi.fn()} onUpdateTrack={vi.fn()} />);
     expect(screen.getAllByText("待所有者复核").length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText(/16 项验收材料已准备好，可以提交复核/)).toBeInTheDocument();
+    expect(screen.getByText("材料已准备好，可以提交所有者复核。")).toBeInTheDocument();
     expect(screen.queryByText(/整体 PASS|切流授权/)).not.toBeInTheDocument();
   });
 
   it("keeps legacy batches read-only and masks authorization fingerprints", () => {
     const legacy = { ...batch, schema_version: 1, contract_id: "legacy-contract", legacy: true, read_only: true };
     render(<AcceptanceBatchesPage batches={[legacy]} runs={[verifiedRun]} onCreate={vi.fn()} onUpdateTrack={vi.fn()} />);
-    expect(screen.getByText(/历史批次，仅供追溯/)).toBeInTheDocument();
+    expect(screen.getByText(/历史材料组，仅供追溯/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "填写复核结论" })).not.toBeInTheDocument();
     expect(screen.queryByText(batch.authorization_reference_fingerprint)).not.toBeInTheDocument();
   });
