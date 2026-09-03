@@ -11,6 +11,8 @@
 当前场景 Registry 共登记 11 个版本化场景。新增场景不会隐式进入既有一键主线或验收批次：`service.blackbox.acceptance-suite.v2` 仍是原 46 项，schema v2 验收批次仍是原 7 条自动化轨道和 11 条人工/外部轨道。
 
 - `service.blackbox.acceptance-suite.v2`：一键主线验收；在同一 `run_id` 下依次执行 Foundation 9 项、Release 34 项、Executor 2 项和固定只读 Command 1 项，共 46 项。请求数由后端登记场景派生，不接受客户端场景数组；SSE 仍保持独立授权。
+
+“检查场景 → 运行全部检查”在前端保留上述 46 项主线作为第一个独立 run，然后按 Registry 顺序串行运行其余已启用场景（每项使用独立 `run_id`）。任一场景返回非 `PASSED`、异常或结果未知时停止后续提交；页面只聚合展示这些子 run，不改变 `acceptance-suite.v2`、定时计划或单次 run 的证据和通过含义。
 - `service.blackbox.foundation.v3`：固定 DNS/入口、Floating、目标 live/ready、Agent state/ping 和 JSON 404 等轻量只读契约。
 - `service.blackbox.release-contract.v1`：canonical/兼容 Setup、Update ZIP、GET-only、固定拒绝和 production update API；制品只做流式观察，不保存正文或完整摘要。
 - `service.blackbox.executor-readonly.v3`：Revit 2019、Executor 2.0.6、9 Addin / 66 Command 和 `software=Revit` 在线 Registry。

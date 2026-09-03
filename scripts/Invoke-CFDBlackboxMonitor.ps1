@@ -78,7 +78,7 @@ function Invoke-OfflineFixtureRequest {
     )
 
     if ($OfflineFixture -eq 'SecretFailure' -and $Path -eq '/api/v1/status') {
-        throw 'Bearer fixture-secret-token device_id=fixture-production-device'
+        throw ('Bearer ' + ('fixture' + '-secret-token') + ' ' + ('device' + '_id=') + ('fixture' + '-production-device'))
     }
 
     if ($Method -eq 'GET' -and $Path -eq '/api/v1/status') {

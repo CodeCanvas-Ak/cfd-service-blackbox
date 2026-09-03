@@ -23,7 +23,7 @@ import { useBlackboxStatus } from "./hooks/useBlackboxStatus";
 import { useScenarios } from "./hooks/useScenarios";
 import { useRuns, useRunHistory, useCreateRun } from "./hooks/useRuns";
 import { useActiveRunPolling } from "./hooks/useActiveRunPolling";
-import { blockedReasonLabels, countStepStates, formatDateTime, formatDuration, getStateLabel, isTerminalState, sortRuns } from "./constants/states";
+import { blockedReasonLabels, countStepStates, formatDateTime, formatDuration, getStateLabel, isTerminalState, normalizeState, sortRuns } from "./constants/states";
 import { AutomatedSuiteScheduleId } from "./api/types";
 import { blackboxApi } from "./api/blackboxApi";
 
@@ -65,6 +65,7 @@ function Dashboard() {
   const [startedFrom, setStartedFrom] = useState("");
   const [startedTo, setStartedTo] = useState("");
   const [pendingScenarioId, setPendingScenarioId] = useState<string | null>(null);
+  const [runAllActive, setRunAllActive] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [refreshedAt, setRefreshedAt] = useState<string | null>(null);
   const activeId = status.data?.active_run_id;
@@ -121,7 +122,47 @@ function Dashboard() {
   }, []);
 
   const refresh = async () => { setActionError(null); const results = await Promise.allSettled([status.refetch(), scenarios.refetch(), runsQuery.refetch(), historyQuery.refetch(), schedules.refetch(), acceptanceBatches.refetch()]); if (results.some((result) => result.status === "rejected" || result.value.isError)) setActionError("最新数据读取失败，请稍后重试。"); else setRefreshedAt(new Date().toLocaleTimeString("zh-CN", { hour12: false })); };
-  const runScenario = (id: string) => { if (activeId || pendingScenarioId || createRun.isPending) return; setActionError(null); setPendingScenarioId(id); void createRun.mutateAsync({ scenario_id: id }).then((run) => { setSelectedRunSnapshot(run); setSelectedRunId(run.run_id); }).catch((error: unknown) => setActionError(error instanceof Error ? error.message : "创建运行失败，请稍后重试。")).finally(() => setPendingScenarioId(null)); };
+  const runScenario = (id: string) => { if (activeId || pendingScenarioId || runAllActive || createRun.isPending) return; setActionError(null); setPendingScenarioId(id); void createRun.mutateAsync({ scenario_id: id }).then((run) => { setSelectedRunSnapshot(run); setSelectedRunId(run.run_id); }).catch((error: unknown) => setActionError(error instanceof Error ? error.message : "创建运行失败，请稍后重试。")).finally(() => setPendingScenarioId(null)); };
+  const runAllScenarios = async () => {
+    if (activeId || pendingScenarioId || runAllActive || createRun.isPending || !suiteScenario) return;
+    const includedIds = new Set(suiteScenario.included_scenario_ids || []);
+    const scenarioIds = [suiteScenario.id, ...individualScenarioItems.filter((scenario) => scenario.enabled === true && !includedIds.has(scenario.id)).map((scenario) => scenario.id)];
+    setActionError(null);
+    setRunAllActive(true);
+    try {
+      for (const scenarioId of scenarioIds) {
+        setPendingScenarioId(scenarioId);
+        const started = await createRun.mutateAsync({ scenario_id: scenarioId });
+        setSelectedRunSnapshot(started);
+        setSelectedRunId(started.run_id);
+        let current = started;
+        while (!isTerminalState(current.state)) {
+          await new Promise((resolve) => window.setTimeout(resolve, 800));
+          const refreshed = await blackboxApi.getRun(started.run_id);
+          if (!refreshed) throw new Error("运行结果暂时无法读取，完整检查已停止。");
+          current = refreshed;
+          setSelectedRunSnapshot(current);
+        }
+        if (normalizeState(current.state) !== "PASSED") {
+          setActionError(`完整检查已在“${scenarioTitles.get(scenarioId) || scenarioId}”停止：${current.message || "该检查未通过，后续场景未启动。"}`);
+          break;
+        }
+        let activeCleared = false;
+        for (let attempt = 0; attempt < 20; attempt += 1) {
+          const statusResult = await status.refetch();
+          if (!statusResult.data?.active_run_id) { activeCleared = true; break; }
+          await new Promise((resolve) => window.setTimeout(resolve, 200));
+        }
+        if (!activeCleared) throw new Error("上一项检查仍在收尾，完整检查已停止。");
+      }
+    } catch (error: unknown) {
+      setActionError(error instanceof Error ? error.message : "完整检查创建失败，后续场景未启动。");
+    } finally {
+      setPendingScenarioId(null);
+      setRunAllActive(false);
+      await Promise.all([runsQuery.refetch(), historyQuery.refetch(), status.refetch()]);
+    }
+  };
   const viewRun = (runId: string) => {
     const loaded = historyRuns.find((run) => run.run_id === runId) || runs.find((run) => run.run_id === runId) || (activeQuery.data?.run_id === runId ? activeQuery.data : null);
     if (loaded) { setSelectedRunSnapshot(loaded); setSelectedRunId(runId); return; }
@@ -156,7 +197,7 @@ function Dashboard() {
     <ScheduleStatus schedules={schedules.data?.schedules} scenarios={scenarioItems} occurrences={scheduleOccurrences.data?.occurrences} occurrencesLoading={scheduleOccurrences.isLoading} occurrencesError={scheduleOccurrences.error} loading={schedules.isLoading} error={schedules.error} visible={activeSection === "schedules"} onRetry={() => void schedules.refetch()} onRetryOccurrences={() => void scheduleOccurrences.refetch()} savingScheduleId={updateSchedule.isPending ? updateSchedule.variables?.scheduleId : null} revokingScheduleId={revokeScheduleAuthorization.isPending ? revokeScheduleAuthorization.variables : null} resumingScheduleId={resumeSchedule.isPending ? resumeSchedule.variables : null} onSave={(scheduleId, request) => updateSchedule.mutateAsync({ scheduleId, request })} onRevokeAuthorization={(scheduleId) => revokeScheduleAuthorization.mutateAsync(scheduleId)} onResume={(scheduleId) => resumeSchedule.mutateAsync(scheduleId)} onViewRun={viewRun} />
     </div>
     <div className="module-page" hidden={activeSection !== "scenarios"}>
-    <section id="scenarios"><div className="section-heading section-heading-spaced"><div><span className="eyebrow">TEST CATALOG</span><h2>检查场景</h2></div></div>{scenarios.isLoading && !scenarios.data ? <LoadingState message="正在读取检查范围…" /> : scenarios.error && !scenarios.data ? <ErrorState message="检查场景读取失败。" onRetry={() => void scenarios.refetch()} /> : <>{scenarios.error && <div className="query-stale-warning" role="status">检查场景刷新失败，仍显示上次读取结果。<button type="button" className="button-quiet" onClick={() => void scenarios.refetch()}>重新读取</button></div>}{suiteScenario ? <AcceptanceSuitePanel scenario={suiteScenario} scenarios={scenarioItems} activeRun={activeRun} activeRunId={activeId} latest={latestByScenario.get(suiteScenario.id)} pendingScenarioId={pendingScenarioId} onRun={runScenario} onViewRun={setSelectedRunId} /> : null}<div className="scenario-list">{individualScenarioItems.map((scenario) => <ScenarioCard key={scenario.id} scenario={scenario} activeRunId={activeId} activeScenarioId={activeRun?.scenario_id} latest={latestByScenario.get(scenario.id)} onRun={runScenario} pendingScenarioId={pendingScenarioId} onViewActive={() => activeId && setSelectedRunId(activeId)} onViewLatest={setSelectedRunId} />)}</div></>}</section>
+    <section id="scenarios"><div className="section-heading section-heading-spaced"><div><span className="eyebrow">TEST CATALOG</span><h2>检查场景</h2></div></div>{scenarios.isLoading && !scenarios.data ? <LoadingState message="正在读取检查范围…" /> : scenarios.error && !scenarios.data ? <ErrorState message="检查场景读取失败。" onRetry={() => void scenarios.refetch()} /> : <>{scenarios.error && <div className="query-stale-warning" role="status">检查场景刷新失败，仍显示上次读取结果。<button type="button" className="button-quiet" onClick={() => void scenarios.refetch()}>重新读取</button></div>}{suiteScenario ? <AcceptanceSuitePanel scenario={suiteScenario} scenarios={scenarioItems} latestByScenario={latestByScenario} activeRun={activeRun} activeRunId={activeId} latest={latestByScenario.get(suiteScenario.id)} pendingScenarioId={pendingScenarioId} runAllActive={runAllActive} onRun={runScenario} onRunAll={() => void runAllScenarios()} onViewRun={setSelectedRunId} /> : null}<div className="scenario-list">{individualScenarioItems.map((scenario) => <ScenarioCard key={scenario.id} scenario={scenario} activeRunId={activeId || (runAllActive ? "run-all" : null)} activeScenarioId={activeRun?.scenario_id} latest={latestByScenario.get(scenario.id)} onRun={runScenario} pendingScenarioId={pendingScenarioId} onViewActive={() => activeId && setSelectedRunId(activeId)} onViewLatest={setSelectedRunId} />)}</div></>}</section>
     </div>
     <div className="module-page" hidden={activeSection !== "runs"}>
     <section id="runs">

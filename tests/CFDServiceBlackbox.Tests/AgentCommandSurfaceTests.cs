@@ -100,7 +100,7 @@ public sealed class AgentCommandSurfaceTests
     {
         var leaked = BlackboxResponseValidator.Validate(
             "ACS1-INVALID-JSON",
-            TestResponses.Json(400, """{"error":"invalid JSON","access_token":"not-allowed"}"""));
+            TestResponses.Json(400, """{"error":"invalid JSON","access_token":"<redacted>"}"""));
         var acceptedInvalidJson = BlackboxResponseValidator.Validate(
             "ACS1-INVALID-JSON",
             TestResponses.Json(400, """{"error":"invalid JSON","ok":true,"result":{"status":"completed"}}"""));

@@ -163,6 +163,8 @@ ProofBoard 的回归趋势和基线对比是 `/api/runs` 已提交历史的派�
 
 当前 Registry 共 11 个场景。原方案 case 使用 `<轨道>-P<正式方案编号>-<固定动作>`；改版增量使用独立 `PLAN1-*` requirement 映射，并在 evidence v2 中保存 `requirement_id`。客户端不能创建 case、修改方法或替换路径。新增场景不进入原 46 项 suite，除非以后通过新的版本化合同显式变更。
 
+ProofBoard 的“运行全部检查”是前端受控编排入口：先运行固定 `acceptance-suite.v2`，再按 Registry 顺序为其余已启用场景分别创建独立 `run_id` 并轮询终态。首个非 `PASSED` 或未知结果会停止后续提交；这些子 run 仅在页面聚合展示，不合并证据、不改变原 46 项 suite、定时计划或业务 PASS 含义。
+
 ### `service.blackbox.acceptance-suite.v2`
 
 ProofBoard 的一键主线入口，按 Foundation v3 → Release v1 → Executor v3 → Command v3 严格串行；Executor 前置只执行一次并紧邻 Command。整个 suite 只创建一个 `run_id` 和一份最终提交证据，自动重试为 0。SSE v2 仍独立授权和运行。
