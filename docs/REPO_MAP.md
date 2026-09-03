@@ -122,7 +122,7 @@ Invoke-CFDBlackboxMonitor.ps1
 | `service.blackbox.revit-command-skill-package.v1` | P0-20，14 项 | canonical 20160 字节 ZIP/安全头/内容，非 GET 405，旧 static 别名全方法 404 |
 | `service.blackbox.agent-command-surface.v1` | PLAN1-6.1.3/6.2.4/6.4.1/6.4.4，5 项 | 非法 JSON、command list/schema、兼容页 POST 与未知文件拒绝 |
 
-Registry 共 11 个场景。`acceptance-suite.v2` 仍只包含原 46 项，schema v2 验收批次仍为原 7 条自动化 + 11 条人工/外部轨道；新增 Agent surface、Command concurrency 和 AI v2 不自动进入或迁移二者。旧 v1 场景 ID 只存在于历史证据，不再由目录登记为新运行。完整请求和断言见 [`BLACKBOX.md`](./BLACKBOX.md)。
+Registry 共 11 个场景。`acceptance-suite.v2` 仍只包含原 46 项，schema v2 验收批次仍为原 7 条自动化 + 11 条人工/外部轨道；新增 Agent surface、Command concurrency 和 AI v2 不自动进入或迁移二者。ProofBoard 的“运行全部检查”会先运行该 suite，再按 Registry 顺序串行提交其余已启用场景的独立 `run_id`，首个非通过或未知结果即停止；页面聚合不改变原 suite、调度或证据语义。旧 v1 场景 ID 只存在于历史证据，不再由目录登记为新运行。完整请求和断言见 [`BLACKBOX.md`](./BLACKBOX.md)。
 
 ## 5. 关键模块
 

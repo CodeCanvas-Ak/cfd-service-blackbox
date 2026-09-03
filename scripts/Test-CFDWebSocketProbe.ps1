@@ -77,7 +77,7 @@ $sensitiveFixtureValue = 'test-only-sensitive-value-never-output'
 $payload = [ordered]@{
     type = 'executor_register'
     protocol_version = '1'
-    device_id = 'fixture-device'
+    device_id = 'redacted-device'
     software = 'Revit'
     software_version = '2019'
     executor_id = 'fixture-executor'
@@ -115,7 +115,7 @@ try {
     Assert-Condition ($acceptedResult.event_sequence -join ',' -eq 'upgrade.succeeded,authentication.accepted,executor.online,registry.updated,executor.offline,connection.reconnecting,connection.reconnected,connection.closed') 'Authenticated event ordering is incorrect.'
     Assert-Condition (-not $acceptedResult.duplicate_session_detected -and -not $acceptedResult.state_scope_mismatch_detected) 'A safe sequence was incorrectly marked as state contamination.'
     Assert-Condition ($acceptedJson -notmatch [regex]::Escape($sensitiveFixtureValue) -and $acceptedText -notmatch [regex]::Escape($sensitiveFixtureValue)) 'A controlled authentication secret leaked into probe output.'
-    Assert-Condition ($acceptedJson -notmatch 'fixture-device' -and $acceptedText -notmatch 'fixture-device') 'A device identity leaked into probe output.'
+    Assert-Condition ($acceptedJson -notmatch 'redacted-device' -and $acceptedText -notmatch 'redacted-device') 'A device identity leaked into probe output.'
     Assert-Condition ($acceptedJson -notmatch [regex]::Escape($payloadPath) -and $acceptedText -notmatch [regex]::Escape($payloadPath)) 'The controlled payload path leaked into probe output.'
 
     $rejected = New-FakeProbeOperation `
@@ -200,7 +200,7 @@ try {
 
     [IO.File]::WriteAllText(
         $payloadPath,
-        '{"protocol_version":"1","device_id":"fixture-device","access_token":"fixture-value","command":"delete"}',
+        '{"protocol_version":"1","device_id":"<redacted>","access_token":"<redacted>","command":"delete"}',
         [Text.UTF8Encoding]::new($false))
     $invalidPayloadResult = Invoke-CFDWebSocketProbeCore `
         -AuthorityName Audit `

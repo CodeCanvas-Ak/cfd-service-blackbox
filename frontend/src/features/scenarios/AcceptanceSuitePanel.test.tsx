@@ -52,6 +52,23 @@ describe("AcceptanceSuitePanel", () => {
     expect(onRun).toHaveBeenCalledWith(suite.id);
   });
 
+  it("includes later registered scenarios in the run-all scope without changing the fixed suite run", () => {
+    const onRunAll = vi.fn();
+    const additional: BlackboxScenario = {
+      id: "service.blackbox.ai-command-orchestration.v1",
+      title: "AI → Command 编排 v1",
+      requirement_ids: ["P0-18"],
+      enabled: true,
+      case_ids: ["E3-P010-STATUS", "E3-P011-REGISTRY", "A1-P016-ORCHESTRATION", "A1-P017-CONVERSATIONS", "A1-P018-MESSAGES"],
+    };
+    render(<AcceptanceSuitePanel scenario={suite} scenarios={[...scenarios, additional]} onRun={vi.fn()} onRunAll={onRunAll} />);
+
+    expect(screen.getByText("AI 命令编排检查")).toBeInTheDocument();
+    expect(screen.getByText("5 项检查")).toBeInTheDocument();
+    screen.getByRole("button", { name: "运行全部 13 项检查" }).click();
+    expect(onRunAll).toHaveBeenCalledOnce();
+  });
+
   it("keeps all track results visible and opens the committed suite detail", () => {
     const latest: BlackboxRun = {
       run_id: "suite-run-1",

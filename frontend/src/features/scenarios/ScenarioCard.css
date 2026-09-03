@@ -2,6 +2,13 @@
   gap: 8px;
 }
 
+.scenario-latest-reason {
+  margin: 5px 0 0;
+  color: #8a641e;
+  font-size: 10px;
+  line-height: 1.45;
+}
+
 .scenario-badge {
   display: inline-flex;
   align-items: center;

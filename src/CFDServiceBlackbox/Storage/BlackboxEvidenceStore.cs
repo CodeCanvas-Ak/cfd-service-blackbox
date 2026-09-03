@@ -770,7 +770,20 @@ public sealed class BlackboxEvidenceStore : IBlackboxEvidenceStore
         string path,
         CancellationToken cancellationToken)
     {
-        var bytes = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
+        // Readers are polled immediately after a run starts while the runner
+        // may atomically replace result.json.  Share read/write/delete so a
+        // concurrent File.Move does not surface as UnauthorizedAccessException
+        // and turn an otherwise valid run into a runner error on Windows.
+        await using var stream = new FileStream(
+            path,
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.ReadWrite | FileShare.Delete,
+            bufferSize: 16 * 1024,
+            FileOptions.Asynchronous | FileOptions.SequentialScan);
+        using var buffer = new MemoryStream();
+        await stream.CopyToAsync(buffer, cancellationToken).ConfigureAwait(false);
+        var bytes = buffer.ToArray();
         using var document = JsonDocument.Parse(bytes);
         var root = document.RootElement;
         var schemaVersion = PersistenceSchema.IsLegacyUnversioned(root)

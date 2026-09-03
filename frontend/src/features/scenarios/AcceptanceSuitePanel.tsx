@@ -8,21 +8,24 @@ interface AcceptanceSuitePanelProps {
   scenario: BlackboxScenario;
   scenarios: BlackboxScenario[];
   latest?: BlackboxRun;
+  latestByScenario?: ReadonlyMap<string, BlackboxRun>;
   activeRun?: BlackboxRun | null;
   activeRunId?: string | null;
   pendingScenarioId?: string | null;
+  runAllActive?: boolean;
   onRun: (scenarioId: string) => void;
+  onRunAll?: () => void;
   onViewRun?: (runId: string) => void;
 }
 
-export function AcceptanceSuitePanel({ scenario, scenarios, latest, activeRun, activeRunId, pendingScenarioId, onRun, onViewRun }: AcceptanceSuitePanelProps) {
+export function AcceptanceSuitePanel({ scenario, scenarios, latest, latestByScenario, activeRun, activeRunId, pendingScenarioId, runAllActive = false, onRun, onRunAll, onViewRun }: AcceptanceSuitePanelProps) {
   const presentation = getScenarioPresentation(scenario);
   const enabled = scenario.enabled === true;
   const pending = pendingScenarioId === scenario.id;
   const current = activeRun?.scenario_id === scenario.id ? activeRun : null;
   const result = current ?? latest;
   const currentIsActive = Boolean(current && !isTerminalState(current.state));
-  const busy = Boolean(activeRunId || pendingScenarioId);
+  const busy = Boolean(activeRunId || pendingScenarioId || runAllActive);
   const total = scenario.case_ids?.length || 0;
   const includedScenarios = (scenario.included_scenario_ids || []).map((id) => scenarios.find((item) => item.id === id) || { id, title: "未命名检查", case_ids: [] });
   const suiteCaseIds = new Set(scenario.case_ids || []);
@@ -32,23 +35,31 @@ export function AcceptanceSuitePanel({ scenario, scenarios, latest, activeRun, a
     caseIds.forEach((caseId) => assignedCaseIds.add(caseId));
     return { scenario: includedScenario, caseIds };
   });
+  const includedIds = new Set(scenario.included_scenario_ids || []);
+  const additionalScenarios = scenarios.filter((item) => item.enabled === true && !item.is_suite && !includedIds.has(item.id));
+  const additionalCaseCount = additionalScenarios.reduce((count, item) => count + (item.case_ids?.length || 0), 0);
+  const allCaseCount = total + additionalCaseCount;
   const buttonLabel = pending
     ? "正在创建完整检查…"
-    : currentIsActive
-      ? "完整检查进行中"
+      : runAllActive || currentIsActive
+        ? "完整检查进行中"
       : busy
         ? "等待当前运行完成"
         : enabled
-          ? total > 0 ? `运行全部 ${total} 项检查` : "运行完整检查"
+          ? allCaseCount > 0 ? `运行全部 ${allCaseCount} 项检查` : "运行完整检查"
           : "完整检查当前不可运行";
 
   return <article className="acceptance-suite-panel" aria-label="完整自动检查">
     <div className="suite-header">
-      <div><span className="eyebrow">AUTOMATED CHECKS</span><h3>{presentation.title}</h3><p>{presentation.description}</p></div>
+      <div><span className="eyebrow">AUTOMATED CHECKS</span><h3>{presentation.title}</h3><p>{onRunAll ? "按登记顺序串行执行主线及新增自动场景；每个场景独立记录，首个非通过即停止。" : presentation.description}</p></div>
       {result ? <StateBadge state={result.state} /> : <span className="suite-scope-count">{total > 0 ? `${total} 项` : "范围由服务端登记"}</span>}
     </div>
     <div className="suite-track-list">
       {tracks.map((track) => <SuiteTrack key={track.scenario.id} scenario={track.scenario} caseIds={track.caseIds} steps={result?.steps || []} runState={result?.state} />)}
+      {additionalScenarios.map((additionalScenario) => {
+        const additionalRun = activeRun?.scenario_id === additionalScenario.id ? activeRun : latestByScenario?.get(additionalScenario.id);
+        return <SuiteTrack key={additionalScenario.id} scenario={additionalScenario} caseIds={additionalScenario.case_ids || []} steps={additionalRun?.steps || []} runState={additionalRun?.state} />;
+      })}
     </div>
     <div className="suite-footer">
       <div className="suite-policy">
@@ -58,7 +69,7 @@ export function AcceptanceSuitePanel({ scenario, scenarios, latest, activeRun, a
       <div className="suite-actions">
         {current && onViewRun ? <button type="button" className="button-quiet" onClick={() => onViewRun(current.run_id)}>{currentIsActive ? "查看当前检查" : "查看本次结果"}</button> : null}
         {latest && isTerminalState(latest.state) && latest.run_id !== current?.run_id && onViewRun ? <button type="button" className="button-quiet" onClick={() => onViewRun(latest.run_id)}>{current ? "查看上次结果" : "查看本次结果"}</button> : null}
-        <button type="button" className="scenario-run-button suite-run-button" disabled={!enabled || busy} aria-busy={pending} onClick={() => onRun(scenario.id)}>{buttonLabel}</button>
+        <button type="button" className="scenario-run-button suite-run-button" disabled={!enabled || busy} aria-busy={pending || runAllActive} onClick={() => onRunAll ? onRunAll() : onRun(scenario.id)}>{buttonLabel}</button>
       </div>
     </div>
     <details className="suite-technical-details"><summary>技术信息</summary><dl><div><dt>场景编号</dt><dd className="monospace">{scenario.id}</dd></div>{scenario.contract_id ? <div><dt>契约编号</dt><dd className="monospace">{scenario.contract_id}</dd></div> : null}{scenario.requirement_ids?.length ? <div><dt>验收要求</dt><dd>{scenario.requirement_ids.join(" / ")}</dd></div> : null}</dl></details>

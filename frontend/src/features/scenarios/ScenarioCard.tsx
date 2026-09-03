@@ -1,5 +1,5 @@
 import type { BlackboxRun, BlackboxScenario } from "../../api/types";
-import { formatDateTime, getBlockedReasonLabel, getStateLabel, isTerminalState } from "../../constants/states";
+import { formatDateTime, getBlockedReasonLabel, getStateLabel, isTerminalState, normalizeState } from "../../constants/states";
 import { getScenarioPresentation } from "./scenarioPresentation";
 import "./ScenarioCard.css";
 
@@ -27,6 +27,7 @@ export function ScenarioCard({ scenario, activeRunId, latest, onRun, pendingScen
     <div className="scenario-top"><h3>{presentation.title}</h3>{presentation.badge ? <span className="scenario-badge">{presentation.badge}</span> : null}</div>
     <p className="scenario-description">{presentation.description}</p>
     <p className="scenario-latest-meta">{latest ? `最近运行：${getStateLabel(latest.state)} · ${formatDateTime(latest.started_at_utc)}` : "尚未有运行记录"}</p>
+    {latest && normalizeState(latest.state) !== "PASSED" && latest.message?.trim() ? <p className="scenario-latest-reason">原因：{latest.message.trim()}</p> : null}
     <div className="scenario-action-row">
       {active ? <button type="button" className="button-quiet" onClick={onViewActive}>查看当前检查</button> : null}
       {latest && isTerminalState(latest.state) && onViewLatest ? <button type="button" className="button-quiet" onClick={() => onViewLatest(latest.run_id)}>查看最近结果</button> : null}
