@@ -252,11 +252,14 @@ app.MapGet("/api/scenarios", (IBlackboxRunManager runs, BlackboxOptions cfg) =>
             ? cfg.HasFoundationAccess && cfg.HasReleaseMetadata
             : string.Equals(scenario.Id, BlackboxScenarioIds.ExecutorReadOnly, StringComparison.OrdinalIgnoreCase)
             ? cfg.HasExecutorObservationAccess
-            : string.Equals(scenario.Id, BlackboxScenarioIds.CommandReadOnly, StringComparison.OrdinalIgnoreCase)
+            : string.Equals(scenario.Id, BlackboxScenarioIds.CommandReadOnly, StringComparison.OrdinalIgnoreCase) ||
+              string.Equals(scenario.Id, BlackboxScenarioIds.CommandConcurrency, StringComparison.OrdinalIgnoreCase) ||
+              string.Equals(scenario.Id, BlackboxScenarioIds.AgentCommandSurface, StringComparison.OrdinalIgnoreCase)
                 ? cfg.HasReadOnlyAccess
             : string.Equals(scenario.Id, BlackboxScenarioIds.SseNegative, StringComparison.OrdinalIgnoreCase)
                     ? cfg.HasSseNegativeAccess
-                    : string.Equals(scenario.Id, BlackboxScenarioIds.AiCommandOrchestration, StringComparison.OrdinalIgnoreCase)
+                    : string.Equals(scenario.Id, BlackboxScenarioIds.AiCommandOrchestration, StringComparison.OrdinalIgnoreCase) ||
+                      string.Equals(scenario.Id, BlackboxScenarioIds.AiCommandOrchestrationManaged, StringComparison.OrdinalIgnoreCase)
                         ? cfg.HasAiCommandOrchestrationAccess
                     : string.Equals(scenario.Id, BlackboxScenarioIds.RevitCommandSkillPackage, StringComparison.OrdinalIgnoreCase)
                         ? cfg.HasSkillPackageAccess
@@ -267,23 +270,57 @@ app.MapGet("/api/scenarios", (IBlackboxRunManager runs, BlackboxOptions cfg) =>
             ? cfg.FoundationBlockedReason ?? (!cfg.HasReleaseMetadata ? "RELEASE_METADATA_NOT_CONFIGURED" : null)
             : string.Equals(scenario.Id, BlackboxScenarioIds.ExecutorReadOnly, StringComparison.OrdinalIgnoreCase)
             ? cfg.FoundationBlockedReason ?? (!cfg.AllowExecutorObservation ? "EXECUTOR_OBSERVATION_NOT_ENABLED" : null)
-            : string.Equals(scenario.Id, BlackboxScenarioIds.CommandReadOnly, StringComparison.OrdinalIgnoreCase)
+            : string.Equals(scenario.Id, BlackboxScenarioIds.CommandReadOnly, StringComparison.OrdinalIgnoreCase) ||
+              string.Equals(scenario.Id, BlackboxScenarioIds.CommandConcurrency, StringComparison.OrdinalIgnoreCase) ||
+              string.Equals(scenario.Id, BlackboxScenarioIds.AgentCommandSurface, StringComparison.OrdinalIgnoreCase)
                 ? cfg.ReadOnlyBlockedReason
                 : string.Equals(scenario.Id, BlackboxScenarioIds.SseNegative, StringComparison.OrdinalIgnoreCase)
                     ? cfg.SseNegativeBlockedReason
-                : string.Equals(scenario.Id, BlackboxScenarioIds.AiCommandOrchestration, StringComparison.OrdinalIgnoreCase)
+                : string.Equals(scenario.Id, BlackboxScenarioIds.AiCommandOrchestration, StringComparison.OrdinalIgnoreCase) ||
+                  string.Equals(scenario.Id, BlackboxScenarioIds.AiCommandOrchestrationManaged, StringComparison.OrdinalIgnoreCase)
                     ? cfg.AiCommandOrchestrationBlockedReason
                 : string.Equals(scenario.Id, BlackboxScenarioIds.RevitCommandSkillPackage, StringComparison.OrdinalIgnoreCase)
                     ? cfg.FoundationBlockedReason ?? cfg.SkillPackageBlockedReason
                     : cfg.FoundationBlockedReason
     })));
 
+app.MapGet("/api/monitor-profiles", () => Results.Ok(new
+{
+    profiles = BlackboxMonitorProfileCatalog.All.Select(profile => new
+    {
+        profile_id = profile.ProfileId,
+        title = profile.Title,
+        scenario_ids = profile.Scenarios.Select(item => item.ScenarioId),
+        failure_stages = profile.Scenarios.Select(item => item.FailureStage),
+        retry_count = profile.RetryCount,
+        stop_on_non_passed = profile.StopOnNonPassed,
+        arbitrary_scenarios_allowed = false,
+        arbitrary_cron_allowed = false,
+        immediate_run_allowed = false
+    })
+}));
+
 app.MapPost("/api/runs", async (
     BlackboxRunRequest request,
+    HttpRequest httpRequest,
     IBlackboxRunManager runs,
     CancellationToken cancellationToken) =>
 {
-    var started = await runs.StartAsync(request.ScenarioId, cancellationToken).ConfigureAwait(false);
+    if (!BlackboxMonitorProfileCatalog.TryCreateRunContext(
+            request.ScenarioId,
+            httpRequest.Headers,
+            out var startContext,
+            out var monitorHeaderError))
+    {
+        return Results.BadRequest(new
+        {
+            code = "INVALID_MONITOR_RUN_CONTEXT",
+            error = "INVALID_MONITOR_RUN_CONTEXT",
+            message = monitorHeaderError
+        });
+    }
+
+    var started = await runs.StartAsync(request.ScenarioId, startContext, cancellationToken).ConfigureAwait(false);
     if (started.Started)
     {
         var run = started.Run!;
@@ -434,6 +471,52 @@ app.MapPut("/api/schedules/{scheduleId}", async (
         _ => Results.BadRequest(error)
     };
 }).WithName("UpdateBlackboxSchedule");
+
+app.MapDelete("/api/schedules/{scheduleId}/authorization", async (
+    string scheduleId,
+    IBlackboxScheduleService scheduleService,
+    CancellationToken cancellationToken) =>
+{
+    var result = await scheduleService.RevokeAuthorizationAsync(scheduleId, cancellationToken).ConfigureAwait(false);
+    if (result.Updated) return Results.Ok(new { schedule = result.Schedule });
+    var error = new { code = result.ErrorCode, error = result.ErrorCode, message = result.ErrorMessage };
+    return result.ErrorCode switch
+    {
+        "SCHEDULE_NOT_FOUND" => Results.NotFound(error),
+        "SCHEDULE_LEGACY_READ_ONLY" => Results.Conflict(error),
+        _ => Results.BadRequest(error)
+    };
+}).WithName("RevokeBlackboxScheduleAuthorization");
+
+app.MapPost("/api/schedules/{scheduleId}/resume", async (
+    string scheduleId,
+    IBlackboxScheduleService scheduleService,
+    CancellationToken cancellationToken) =>
+{
+    var result = await scheduleService.ResumeAsync(scheduleId, cancellationToken).ConfigureAwait(false);
+    if (result.Updated) return Results.Ok(new { schedule = result.Schedule });
+    var error = new { code = result.ErrorCode, error = result.ErrorCode, message = result.ErrorMessage };
+    return result.ErrorCode switch
+    {
+        "SCHEDULE_NOT_FOUND" => Results.NotFound(error),
+        "SCHEDULE_RUN_ACTIVE" or "SCHEDULE_LEGACY_READ_ONLY" or "SCHEDULE_TERMINAL_EVIDENCE_REQUIRED" => Results.Conflict(error),
+        _ => Results.BadRequest(error)
+    };
+}).WithName("ResumeBlackboxSchedule");
+
+app.MapGet("/api/schedules/{scheduleId}/occurrences", async (
+    string scheduleId,
+    int? limit,
+    IBlackboxScheduleService scheduleService,
+    CancellationToken cancellationToken) =>
+{
+    if (!string.Equals(scheduleId, BlackboxScheduleConstants.ScheduleId, StringComparison.OrdinalIgnoreCase))
+        return Results.NotFound(new { code = "SCHEDULE_NOT_FOUND", error = "SCHEDULE_NOT_FOUND", message = "找不到指定固定计划。" });
+    if (limit is < 1 or > 100)
+        return Results.BadRequest(new { code = "SCHEDULE_OCCURRENCE_LIMIT_INVALID", error = "SCHEDULE_OCCURRENCE_LIMIT_INVALID", message = "limit 必须在 1～100 之间。" });
+    var occurrences = await scheduleService.GetOccurrencesAsync(scheduleId, limit ?? 20, cancellationToken).ConfigureAwait(false);
+    return Results.Ok(new { occurrences });
+}).WithName("ListBlackboxScheduleOccurrences");
 
 app.MapGet("/api/runs/{runId}", async (
     string runId,

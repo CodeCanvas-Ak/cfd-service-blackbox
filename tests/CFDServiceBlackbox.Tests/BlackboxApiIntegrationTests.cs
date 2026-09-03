@@ -7,6 +7,7 @@ using CFDServiceBlackbox.Acceptance;
 using CFDServiceBlackbox.Configuration;
 using CFDServiceBlackbox.Execution;
 using CFDServiceBlackbox.Models;
+using CFDServiceBlackbox.Observability;
 using CFDServiceBlackbox.Scheduling;
 using CFDServiceBlackbox.Storage;
 using CFDServiceBlackbox.Transport;
@@ -17,6 +18,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace CFDServiceBlackbox.Tests;
 
+[Collection("Blackbox API integration")]
 public sealed class BlackboxApiIntegrationTests
 {
     [Fact]
@@ -254,6 +256,19 @@ public sealed class BlackboxApiIntegrationTests
         Assert.False(policy.GetProperty("arbitrary_request_body").GetBoolean());
         Assert.False(policy.GetProperty("arbitrary_command_id").GetBoolean());
         Assert.False(policy.GetProperty("arbitrary_plugin_or_skill").GetBoolean());
+
+        using var monitorProfiles = await GetJsonAsync(client, "/api/v1/monitor-profiles");
+        var profile = Assert.Single(monitorProfiles.RootElement.GetProperty("profiles").EnumerateArray());
+        Assert.Equal(BlackboxMonitorProfileCatalog.ExternalCoreProfileId, profile.GetProperty("profile_id").GetString());
+        Assert.Equal(0, profile.GetProperty("retry_count").GetInt32());
+        Assert.True(profile.GetProperty("stop_on_non_passed").GetBoolean());
+        Assert.False(profile.GetProperty("arbitrary_scenarios_allowed").GetBoolean());
+        Assert.Contains(BlackboxScenarioIds.ReleaseContract,
+            profile.GetProperty("scenario_ids").EnumerateArray().Select(item => item.GetString()));
+        Assert.Contains(BlackboxScenarioIds.CommandConcurrency,
+            profile.GetProperty("scenario_ids").EnumerateArray().Select(item => item.GetString()));
+        Assert.Contains(BlackboxScenarioIds.AiCommandOrchestrationManaged,
+            profile.GetProperty("scenario_ids").EnumerateArray().Select(item => item.GetString()));
     }
 
     private static async Task<JsonDocument> GetJsonAsync(HttpClient client, string path)

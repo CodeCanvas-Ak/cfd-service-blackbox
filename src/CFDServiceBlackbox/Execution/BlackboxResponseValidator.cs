@@ -1,5 +1,7 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Security.Cryptography;
+using System.Text;
 using CFDServiceBlackbox.Models;
 using CFDServiceBlackbox.Transport;
 
@@ -122,14 +124,27 @@ public static class BlackboxResponseValidator
             "E3-P010-STATUS" => WithCaseCode(caseId, ValidateExecutorStatus(response, expectedRevitVersion, expectedExecutorVersion)),
             "E3-P011-REGISTRY" => WithCaseCode(caseId, ValidateCapabilitiesList(response, requireV206Baseline: true, expectedSecondCommandId)),
             "C3-P012-EXECUTE" => WithCaseCode(caseId, ValidateReadonlyCommandExecution(response, requireV206Shape: true, expectedCommandOutputFields)),
+            "CC1-PRE-STATUS" => WithCaseCode(caseId, ValidateExecutorStatus(response, expectedRevitVersion, expectedExecutorVersion)),
+            "CC1-PRE-REGISTRY" => WithCaseCode(caseId, ValidateCapabilitiesList(response, requireV206Baseline: true, expectedSecondCommandId)),
+            "CC1-FIRST" or "CC1-SECOND" => ValidateConcurrentCommand(response, caseId),
             "S2-P014-OPTIONS" => WithCaseCode(caseId, ValidateSseOptions(response)),
             "S2-P015-EMPTY" => WithCaseCode(caseId, ValidateSseV2EmptyRequest(response)),
             "S2-P015-INVALID-JSON" => WithCaseCode(caseId, ValidateSseV2InvalidJson(response)),
             "A1-P016-ORCHESTRATION" => ValidateAiCommandOrchestration(response, expectedSecondCommandId),
             "A1-P017-CONVERSATIONS" => ValidateConversationList(response, expectedConversationId),
             "A1-P018-MESSAGES" => ValidateConversationMessages(response, expectedConversationId),
+            "A2-P017-CONVERSATIONS-BEFORE" => ValidateConversationSnapshot(response),
+            "A2-P016-ORCHESTRATION" => ValidateAiCommandOrchestration(response, expectedSecondCommandId, requireConversationId: false),
+            "A2-P017-CONVERSATIONS-AFTER" => ValidateConversationList(response, expectedConversationId),
+            "A2-P018-MESSAGES" => ValidateConversationMessages(response, expectedConversationId),
             "R2-P020-SKILL-PACKAGE" => ValidateSkillPackage(response, expectedSkillPackageSizeBytes, expectedSkillPackageSha256, expectedSkillPackageFileName, expectedSkillPackageContentType),
             var id when id.StartsWith("R2-P020-METHOD-", StringComparison.Ordinal) => ValidateMethodRejected(response, id),
+            var id when id.StartsWith("R2-P020-LEGACY-", StringComparison.Ordinal) => ValidateStatusOnly(response, 404, id, "旧技能包别名被固定拒绝。"),
+            "ACS1-INVALID-JSON" => WithCaseCode(caseId, ValidateInvalidJson(response)),
+            "ACS1-COMMAND-LIST" => WithCaseCode(caseId, ValidateCommandList(response)),
+            "ACS1-COMMAND-SCHEMA" => WithCaseCode(caseId, ValidateCommandSchema(response, requireAvailableTrue: true)),
+            "ACS1-COMPAT-PAGE-POST" => ValidateMethodRejected(response, caseId),
+            "ACS1-COMPAT-OTHER-FILE-404" => ValidateStatusOnly(response, 404, caseId, "兼容 Setup 路径的未知文件名被固定拒绝。"),
             "F2-01" => ValidateHtmlPage(response, "F2-01", "正式入口页"),
             "F2-02" => ValidateHtmlPage(response, "F2-02", "Floating 页面"),
             "F2-03" => ValidateDownloadPage(response),
@@ -154,7 +169,8 @@ public static class BlackboxResponseValidator
 
     private static BlackboxValidationResult ValidateAiCommandOrchestration(
         BlackboxResponse response,
-        string? expectedSecondCommandId)
+        string? expectedSecondCommandId,
+        bool requireConversationId = true)
     {
         var body = response.Body ?? string.Empty;
         var sse = response.ContentType?.StartsWith("text/event-stream", StringComparison.OrdinalIgnoreCase) == true;
@@ -216,7 +232,7 @@ public static class BlackboxResponseValidator
             A("approved_second_command_present", secondCommandPresent),
             A("approved_command_order", commandOrderValid),
             A("assistant_text_present", assistantPresent),
-            A("conversation_id_present", conversationIdPresent),
+            A(requireConversationId ? "conversation_id_present" : "conversation_id_bound_after_stream", !requireConversationId || conversationIdPresent),
             A("terminal_event", terminal),
             A("retry_absent", retryAbsent),
             A("sensitive_fields_empty", !SensitiveValuesPresentInText(body))
@@ -231,6 +247,45 @@ public static class BlackboxResponseValidator
         };
         return Contract(assertions.All(item => item.Passed), "A1-P016-ORCHESTRATION",
             "AI 对话按真实 command/run 协议编排两个只读 Command，并形成 assistant 与 terminal 事件；未保存完整事件正文。", assertions, evidence);
+    }
+
+    private static BlackboxValidationResult ValidateConversationSnapshot(BlackboxResponse response)
+    {
+        var json = TryParseObject(response.Body, out _);
+        var assertions = new[]
+        {
+            A("http_200", response.StatusCode == 200),
+            A("json_object", json),
+            A("sensitive_fields_empty", !SensitiveValuesPresentInText(response.Body ?? string.Empty))
+        };
+        return Contract(assertions.All(item => item.Passed), "A2-P017-CONVERSATIONS-BEFORE",
+            "已读取编排前脱敏会话集合，仅用于绑定本轮唯一新增会话。", assertions);
+    }
+
+    private static BlackboxValidationResult ValidateConcurrentCommand(BlackboxResponse response, string caseId)
+    {
+        if (!TryParseObject(response.Body, out var root))
+            return InvalidJson("并发只读 Command 响应不是可解析 JSON。");
+        var result = FindObject(root, "result");
+        var requestId = GetString(root, "request_id");
+        var completed = result is { } value && string.Equals(GetString(value, "status"), "completed", StringComparison.OrdinalIgnoreCase);
+        var content = result is { } objectResult ? FindArray(objectResult, "content") : null;
+        var resultContentFingerprint = content is { } contentItems
+            ? Fingerprint(contentItems.GetRawText())
+            : string.Empty;
+        var assertions = new[]
+        {
+            A("http_200", response.StatusCode == 200),
+            A("ok_true", GetBool(root, "ok") == true),
+            A("request_id_present", !string.IsNullOrWhiteSpace(requestId)),
+            A("status_completed", completed),
+            A("result_content_non_empty", content is { } items && items.GetArrayLength() > 0),
+            A("sensitive_fields_empty", SensitiveValuesEmpty(root))
+        };
+        return Contract(assertions.All(item => item.Passed), caseId,
+            "同设备并发探测请求形成独立的只读 Command 成功终态。", assertions,
+            ["request_id_fingerprint=" + Fingerprint(requestId ?? string.Empty),
+             "result_content_fingerprint=" + resultContentFingerprint]);
     }
 
     private sealed record SseFrame(string EventName, string Text)
@@ -353,9 +408,9 @@ public static class BlackboxResponseValidator
         // the executor.  Message APIs commonly return only the message array,
         // so do not require the id to be repeated in every response body.
         var present = !string.IsNullOrWhiteSpace(expectedConversationId);
-        var user = body.Contains("user", StringComparison.OrdinalIgnoreCase);
-        var assistant = body.Contains("assistant", StringComparison.OrdinalIgnoreCase);
-        var json = TryParseObject(body, out _) || body.TrimStart().StartsWith("[", StringComparison.Ordinal);
+        var json = TryParsePayload(body, out var payload);
+        var user = json && ContainsStructuredRole(payload, "user");
+        var assistant = json && ContainsStructuredRole(payload, "assistant");
         var assertions = new[] { A("http_200", response.StatusCode == 200), A("json_payload", json), A("conversation_present", present), A("user_message_present", user), A("assistant_message_present", assistant), A("sensitive_fields_empty", !SensitiveValuesPresentInText(body)) };
         return Contract(assertions.All(item => item.Passed), "A1-P018-MESSAGES", "会话消息包含本次 user/assistant 持久化记录且未泄露敏感字段。", assertions);
     }
@@ -384,6 +439,7 @@ public static class BlackboxResponseValidator
               response.ContentType?.StartsWith("application/octet-stream", StringComparison.OrdinalIgnoreCase) == true
             : string.Equals(response.ContentType, expectedContentType, StringComparison.OrdinalIgnoreCase);
         var sizeMatch = expectedSize is null || response.ResponseBytes == expectedSize;
+        var declaredSizeMatch = expectedSize is null || response.DeclaredContentLength == expectedSize;
         var hashMatch = expectedSha256 is null || string.Equals(response.ArtifactSha256, expectedSha256, StringComparison.OrdinalIgnoreCase);
         var assertions = new[]
         {
@@ -391,18 +447,30 @@ public static class BlackboxResponseValidator
             A("content_type_zip", contentType),
             A("response_non_empty", response.ResponseBytes > 0),
             A("zip_marker_valid", response.ArtifactMarkerValid),
+            A("zip_readable", response.ZipReadable),
+            A("zip_entries_safe", response.ZipEntriesSafe),
+            A("zip_contains_command_template", response.ZipContainsTemplate),
+            A("zip_contains_readme", response.ZipContainsReadme),
             A("content_disposition_attachment", response.ContentDispositionAttachment),
             A("filename_expected", string.IsNullOrWhiteSpace(expectedFileName) || string.Equals(response.ContentDispositionFileName, expectedFileName, StringComparison.OrdinalIgnoreCase)),
             A("size_match", sizeMatch),
+            A("content_length_match", declaredSizeMatch),
             A("sha256_match", hashMatch),
+            A("nosniff", response.HasNoSniff),
+            A("no_referrer", response.HasNoReferrer),
+            A("noindex", response.HasNoIndex),
+            A("no_store", response.HasNoStore),
             A("body_not_truncated", !response.BodyTruncated)
         };
         return Contract(assertions.All(item => item.Passed), "R2-P020-SKILL-PACKAGE",
-            "Revit 命令开发技能包接口返回非空 ZIP；仅保存大小、标记和摘要匹配结论。", assertions);
+            "Revit 命令开发技能包接口返回固定、可读取且仅含安全相对路径的模板 ZIP；仅保存结构和摘要匹配结论。", assertions);
     }
 
     private static bool SensitiveValuesPresentInText(string body) =>
         Regex.IsMatch(body, "(?i)(api[_-]?key|provider[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|credential)\\s*[:=]\\s*[\\\"']?[^\\s,}\\\"']+");
+
+    private static string Fingerprint(string value) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant()[..12];
 
     private static BlackboxValidationResult ValidateShortEntry(BlackboxResponse response)
     {
@@ -701,14 +769,19 @@ public static class BlackboxResponseValidator
         var explicitInvalidJson = lower.Contains("invalid", StringComparison.Ordinal) &&
                                   lower.Contains("json", StringComparison.Ordinal);
         var sanitized = IsSanitizedErrorBody(response.Body);
+        var parsed = TryParseObject(response.Body, out var root);
+        var notAccepted = !parsed || GetBool(root, "ok") != true;
+        var noCommandResult = !parsed || FindObject(root, "result") is null;
         return Contract(
-            response.StatusCode == 400 && explicitInvalidJson && sanitized,
+            response.StatusCode == 400 && explicitInvalidJson && sanitized && notAccepted && noCommandResult,
             "F2-12",
             "非法 JSON 返回 400 和脱敏错误，不会被当作成功。",
             [
                 A("http_400", response.StatusCode == 400),
                 A("invalid_json_error", explicitInvalidJson),
-                A("error_sanitized", sanitized)
+                A("error_sanitized", sanitized),
+                A("request_not_accepted", notAccepted),
+                A("command_result_absent", noCommandResult)
             ]);
     }
 
@@ -878,7 +951,9 @@ public static class BlackboxResponseValidator
             ]);
     }
 
-    private static BlackboxValidationResult ValidateCommandSchema(BlackboxResponse response)
+    private static BlackboxValidationResult ValidateCommandSchema(
+        BlackboxResponse response,
+        bool requireAvailableTrue = false)
     {
         if (!TryParseObject(response.Body, out var root))
             return InvalidJson("command/schema 返回不是可解析 JSON。");
@@ -887,7 +962,8 @@ public static class BlackboxResponseValidator
         var inputSchema = FindObject(result, "input_schema");
         var outputSchema = FindObject(result, "output_schema");
         var endpoint = GetString(root, "endpoint") ?? GetString(result, "endpoint");
-        var schemaAvailable = available != false && inputSchema is not null && outputSchema is not null;
+        var availableValid = requireAvailableTrue ? available == true : available != false;
+        var schemaAvailable = availableValid && inputSchema is not null && outputSchema is not null;
         return Contract(
             response.StatusCode == 200 && GetBool(root, "ok") == true &&
             string.Equals(endpoint, "command/schema", StringComparison.Ordinal) && schemaAvailable,
@@ -897,7 +973,7 @@ public static class BlackboxResponseValidator
                 A("http_200", response.StatusCode == 200),
                 A("ok_true", GetBool(root, "ok") == true),
                 A("endpoint_command_schema", string.Equals(endpoint, "command/schema", StringComparison.Ordinal)),
-                A("command_available", available != false),
+                A("command_available", availableValid),
                 A("input_schema_object", inputSchema is not null),
                 A("output_schema_object", outputSchema is not null)
             ]);
@@ -1216,6 +1292,42 @@ public static class BlackboxResponseValidator
         {
             return false;
         }
+    }
+
+    private static bool TryParsePayload(string body, out JsonElement root)
+    {
+        root = default;
+        try
+        {
+            using var document = JsonDocument.Parse(body);
+            if (document.RootElement.ValueKind is not (JsonValueKind.Object or JsonValueKind.Array)) return false;
+            root = document.RootElement.Clone();
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    private static bool ContainsStructuredRole(JsonElement element, string expectedRole)
+    {
+        if (element.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var property in element.EnumerateObject())
+            {
+                if (property.NameEquals("role") && property.Value.ValueKind == JsonValueKind.String &&
+                    string.Equals(property.Value.GetString(), expectedRole, StringComparison.OrdinalIgnoreCase))
+                    return true;
+                if (ContainsStructuredRole(property.Value, expectedRole)) return true;
+            }
+        }
+        else if (element.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in element.EnumerateArray())
+                if (ContainsStructuredRole(item, expectedRole)) return true;
+        }
+        return false;
     }
 
     private static string? GetString(JsonElement root, string name) =>

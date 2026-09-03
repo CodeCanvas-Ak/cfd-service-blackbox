@@ -70,9 +70,9 @@ describe("blackboxApi.getSchedules", () => {
   it("reads the server-owned schedule snapshot", async () => {
     const payload = { schedules: [{
       contract_id: "revit-executor-formal-2.0.6", legacy: false, read_only: false,
-      schedule_id: "weekday-foundation-v2", plan_id: "weekday.foundation.v2",
-      scenario_ids: ["service.blackbox.foundation.v3"], allowed_scenario_ids: ["service.blackbox.foundation.v3"],
-      enabled: false, state: "DISABLED", timezone: "Asia/Shanghai", time_local: "10:00",
+      schedule_id: "automated-suite-v1", plan_id: "automated-suite.v1",
+      scenario_ids: ["service.blackbox.acceptance-suite.v2"], allowed_scenario_ids: ["service.blackbox.acceptance-suite.v2"],
+      enabled: false, state: "DISABLED", cadence: "WEEKDAYS", timezone: "Asia/Shanghai", time_local: "10:00",
       window_start_local: "09:00", window_end_local: "18:00", weekdays: [1, 2, 3, 4, 5],
       retry_count: 0, stop_on_non_passed: true, authorization_configured: false,
     }] };
@@ -87,37 +87,46 @@ describe("blackboxApi.getSchedules", () => {
       contract_id: "revit-executor-formal-2.0.6",
       legacy: false,
       read_only: false,
-      schedule_id: "weekday-foundation-v2",
-      plan_id: "weekday.foundation.v2",
-      scenario_ids: ["service.blackbox.foundation.v3"],
-      scenario_id: "service.blackbox.foundation.v3",
-      allowed_scenario_ids: ["service.blackbox.foundation.v3"],
+      schedule_id: "automated-suite-v1",
+      plan_id: "automated-suite.v1",
+      scenario_ids: ["service.blackbox.acceptance-suite.v2"],
+      scenario_id: "service.blackbox.acceptance-suite.v2",
+      allowed_scenario_ids: ["service.blackbox.acceptance-suite.v2"],
       enabled: true,
       state: "READY",
+      cadence: "HOURLY_WEEKDAYS",
       timezone: "Asia/Shanghai",
       time_local: "10:30",
       window_start_local: "09:00",
       window_end_local: "18:00",
-      weekdays: [1, 3, 5],
+      weekdays: [1, 2, 3, 4, 5],
       retry_count: 0,
       stop_on_non_passed: true,
       authorization_configured: true,
     };
     requestJsonMock.mockResolvedValueOnce({ schedule: updated });
 
-    await expect(blackboxApi.updateSchedule("weekday-foundation-v2", {
+    await expect(blackboxApi.updateSchedule("automated-suite-v1", {
       enabled: true,
-      scenario_id: "service.blackbox.foundation.v3",
-      weekdays: [1, 3, 5],
+      cadence: "HOURLY_WEEKDAYS",
       time_local: "10:30",
+      authorization: {
+        authorization_reference: "secret-ticket",
+        authorized_from_utc: "2026-09-02T01:00:00Z",
+        authorized_until_utc: "2026-09-09T01:00:00Z",
+      },
     })).resolves.toBe(updated);
-    expect(requestJsonMock).toHaveBeenCalledWith("/api/schedules/weekday-foundation-v2", {
+    expect(requestJsonMock).toHaveBeenCalledWith("/api/schedules/automated-suite-v1", {
       method: "PUT",
       body: JSON.stringify({
         enabled: true,
-        scenario_id: "service.blackbox.foundation.v3",
-        weekdays: [1, 3, 5],
+        cadence: "HOURLY_WEEKDAYS",
         time_local: "10:30",
+        authorization: {
+          authorization_reference: "secret-ticket",
+          authorized_from_utc: "2026-09-02T01:00:00Z",
+          authorized_until_utc: "2026-09-09T01:00:00Z",
+        },
       }),
     });
   });
@@ -125,12 +134,52 @@ describe("blackboxApi.getSchedules", () => {
   it("rejects an incomplete update response instead of publishing a fake saved state", async () => {
     requestJsonMock.mockResolvedValueOnce({ schedule: { schedule_id: "weekday-foundation-v2" } });
 
-    await expect(blackboxApi.updateSchedule("weekday-foundation-v2", {
+    await expect(blackboxApi.updateSchedule("automated-suite-v1", {
       enabled: false,
-      scenario_id: "service.blackbox.foundation.v3",
-      weekdays: [1],
+      cadence: "DAILY",
       time_local: "10:00",
     })).rejects.toThrow("服务返回的定时计划摘要不完整。");
+  });
+
+  it("rejects a schedule response that echoes raw authorization input", async () => {
+    requestJsonMock.mockResolvedValueOnce({ schedules: [{
+      contract_id: "revit-executor-formal-2.0.6", legacy: false, read_only: false,
+      schedule_id: "automated-suite-v1", plan_id: "automated-suite.v1",
+      scenario_ids: ["service.blackbox.acceptance-suite.v2"], allowed_scenario_ids: ["service.blackbox.acceptance-suite.v2"],
+      enabled: true, state: "READY", cadence: "DAILY", timezone: "Asia/Shanghai", time_local: "10:00",
+      window_start_local: "09:00", window_end_local: "18:00", weekdays: [1, 2, 3, 4, 5, 6, 7],
+      retry_count: 0, stop_on_non_passed: true, authorization_configured: true,
+      authorization_reference: "must-not-be-published",
+    }] });
+    await expect(blackboxApi.getSchedules()).rejects.toThrow("服务返回的定时计划列表不完整。");
+  });
+
+  it("revokes authorization, resumes, and reads validated occurrences", async () => {
+    const schedule = {
+      contract_id: "revit-executor-formal-2.0.6", legacy: false, read_only: false,
+      schedule_id: "automated-suite-v1", plan_id: "automated-suite.v1",
+      scenario_ids: ["service.blackbox.acceptance-suite.v2"], allowed_scenario_ids: ["service.blackbox.acceptance-suite.v2"],
+      enabled: false, state: "DISABLED", cadence: "DAILY", timezone: "Asia/Shanghai", time_local: "10:00",
+      window_start_local: "09:00", window_end_local: "18:00", weekdays: [1, 2, 3, 4, 5, 6, 7],
+      retry_count: 0, stop_on_non_passed: true, authorization_configured: false,
+    };
+    requestJsonMock.mockResolvedValueOnce({ schedule });
+    await expect(blackboxApi.revokeScheduleAuthorization("automated-suite-v1")).resolves.toBe(schedule);
+    expect(requestJsonMock).toHaveBeenLastCalledWith("/api/schedules/automated-suite-v1/authorization", { method: "DELETE" });
+
+    requestJsonMock.mockResolvedValueOnce({ schedule });
+    await expect(blackboxApi.resumeSchedule("automated-suite-v1")).resolves.toBe(schedule);
+    expect(requestJsonMock).toHaveBeenLastCalledWith("/api/schedules/automated-suite-v1/resume", { method: "POST" });
+
+    const occurrences = [{ scheduled_for_utc: "2026-09-02T02:00:00Z", scheduled_for_local: "2026-09-02T10:00:00+08:00", status: "COMPLETED", recorded_at_utc: "2026-09-02T02:02:00Z", run_id: "run-1", run_terminal_state: "PASSED", evidence_integrity: "COMMITTED", reason: null }];
+    requestJsonMock.mockResolvedValueOnce({ occurrences });
+    await expect(blackboxApi.getScheduleOccurrences("automated-suite-v1")).resolves.toEqual({ occurrences });
+    expect(requestJsonMock).toHaveBeenLastCalledWith("/api/schedules/automated-suite-v1/occurrences?limit=20");
+  });
+
+  it("rejects malformed occurrence history", async () => {
+    requestJsonMock.mockResolvedValueOnce({ occurrences: [{ status: "COMPLETED" }] });
+    await expect(blackboxApi.getScheduleOccurrences("automated-suite-v1")).rejects.toThrow("服务返回的定时记录列表不完整。");
   });
 });
 

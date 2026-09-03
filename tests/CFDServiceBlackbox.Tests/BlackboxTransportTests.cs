@@ -1,4 +1,5 @@
 using System.Net;
+using System.IO.Compression;
 
 namespace CFDServiceBlackbox.Tests;
 
@@ -154,12 +155,118 @@ public sealed class BlackboxTransportTests
             3,
             CaptureBody: false));
 
-        Assert.True(response.BodyTruncated);
+        Assert.True(response.BodyTruncated, System.Text.Json.JsonSerializer.Serialize(response));
         Assert.True(response.ResponseBytes > options.MaxResponseBytes);
         Assert.Equal(string.Empty, response.Body);
         Assert.Equal(
             BlackboxRunState.INCONCLUSIVE,
             BlackboxResponseValidator.Validate("F2-04", response).State);
+    }
+
+    [Fact]
+    public async Task Skill_package_is_inspected_in_memory_and_security_headers_are_captured()
+    {
+        var options = EnabledOptions();
+        var zip = CreateSkillPackageZip();
+        var handler = new RecordingHandler(_ =>
+        {
+            var content = new ByteArrayContent(zip);
+            content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/zip");
+            content.Headers.ContentDisposition = new System.Net.Http.Headers.ContentDispositionHeaderValue("attachment")
+            {
+                FileName = "revit-command-template.zip"
+            };
+            var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
+            response.Headers.TryAddWithoutValidation("X-Content-Type-Options", "nosniff");
+            response.Headers.TryAddWithoutValidation("Referrer-Policy", "no-referrer");
+            response.Headers.TryAddWithoutValidation("X-Robots-Tag", "noindex");
+            response.Headers.TryAddWithoutValidation("Cache-Control", "no-store");
+            return response;
+        });
+        using var client = new HttpClient(handler);
+        var transport = new HttpBlackboxTransport(options, client);
+
+        var response = await transport.SendAsync(new BlackboxRequest(
+            HttpMethod.Get, BlackboxOptions.CanonicalSkillPackagePath, null, false, 3,
+            CaptureBody: false, ArtifactKind: BlackboxArtifactKind.SkillPackageZip));
+
+        Assert.True(response.ArtifactMarkerValid);
+        Assert.True(response.ZipReadable);
+        Assert.True(response.ZipEntriesSafe);
+        Assert.True(response.ZipContainsTemplate);
+        Assert.True(response.ZipContainsReadme);
+        Assert.True(response.HasNoStore);
+        Assert.Equal(zip.Length, response.DeclaredContentLength);
+        Assert.Equal(string.Empty, response.Body);
+    }
+
+    [Fact]
+    public async Task Skill_package_rejects_empty_template_and_readme_entries()
+    {
+        var options = EnabledOptions();
+        using var stream = new MemoryStream();
+        using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            archive.CreateEntry("README.md");
+            archive.CreateEntry("template/Command.cs");
+        }
+        var handler = new RecordingHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent(stream.ToArray())
+        });
+        using var client = new HttpClient(handler);
+        var transport = new HttpBlackboxTransport(options, client);
+
+        var response = await transport.SendAsync(new BlackboxRequest(
+            HttpMethod.Get, BlackboxOptions.CanonicalSkillPackagePath, null, false, 3,
+            CaptureBody: false, ArtifactKind: BlackboxArtifactKind.SkillPackageZip));
+
+        Assert.True(response.ZipReadable);
+        Assert.True(response.ZipEntriesSafe);
+        Assert.False(response.ZipContainsTemplate);
+        Assert.False(response.ZipContainsReadme);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Setup_marker_requires_a_real_pe_signature(bool validPe)
+    {
+        var options = EnabledOptions();
+        var bytes = new byte[512];
+        bytes[0] = (byte)'M';
+        bytes[1] = (byte)'Z';
+        BitConverter.GetBytes(0x80).CopyTo(bytes, 0x3c);
+        if (validPe)
+        {
+            bytes[0x80] = (byte)'P';
+            bytes[0x81] = (byte)'E';
+        }
+        var handler = new RecordingHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent(bytes)
+        });
+        using var client = new HttpClient(handler);
+        var transport = new HttpBlackboxTransport(options, client);
+
+        var response = await transport.SendAsync(new BlackboxRequest(
+            HttpMethod.Get, BlackboxCaseCatalog.CanonicalSetupPath, null, false, 3,
+            CaptureBody: false, ArtifactKind: BlackboxArtifactKind.SetupExecutable));
+
+        Assert.Equal(validPe, response.ArtifactMarkerValid);
+    }
+
+    private static byte[] CreateSkillPackageZip()
+    {
+        using var stream = new MemoryStream();
+        using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            using (var writer = new StreamWriter(archive.CreateEntry("README.md").Open()))
+                writer.Write("usage");
+            using (var writer = new StreamWriter(archive.CreateEntry("template/Command.cs").Open()))
+                writer.Write("public class Command {}");
+        }
+        return stream.ToArray();
     }
 
     private static BlackboxOptions EnabledOptions()

@@ -12,6 +12,8 @@ import type {
   BlackboxRunRequest,
   BlackboxScenario,
   BlackboxSchedule,
+  BlackboxScheduleOccurrence,
+  BlackboxScheduleOccurrencesResult,
   BlackboxScheduleUpdateRequest,
   BlackboxSchedulesResult,
   BlackboxStatus,
@@ -52,6 +54,21 @@ export const blackboxApi = {
       throw new Error("服务返回的定时计划摘要不完整。");
     }
     return schedule;
+  },
+  revokeScheduleAuthorization: async (scheduleId: string): Promise<BlackboxSchedule> => {
+    const payload = await requestJson<unknown>(`/api/schedules/${encodeURIComponent(scheduleId)}/authorization`, { method: "DELETE" });
+    return readSchedulePayload(payload);
+  },
+  resumeSchedule: async (scheduleId: string): Promise<BlackboxSchedule> => {
+    const payload = await requestJson<unknown>(`/api/schedules/${encodeURIComponent(scheduleId)}/resume`, { method: "POST" });
+    return readSchedulePayload(payload);
+  },
+  getScheduleOccurrences: async (scheduleId: string, limit = 20): Promise<BlackboxScheduleOccurrencesResult> => {
+    const payload = await requestJson<unknown>(`/api/schedules/${encodeURIComponent(scheduleId)}/occurrences?limit=${limit}`);
+    if (!isRecord(payload) || !Array.isArray(payload.occurrences) || !payload.occurrences.every(isBlackboxScheduleOccurrence)) {
+      throw new Error("服务返回的定时记录列表不完整。");
+    }
+    return { occurrences: payload.occurrences };
   },
   getRuns: async (query: BlackboxHistoryQuery = {}): Promise<BlackboxHistoryResult> => {
     const values = new URLSearchParams();
@@ -97,6 +114,8 @@ function isBlackboxRun(value: unknown): value is BlackboxRun {
 
 function isBlackboxSchedule(value: unknown): value is BlackboxSchedule {
   return isRecord(value)
+    && !("authorization_reference" in value)
+    && !("authorization" in value)
     && typeof value.contract_id === "string"
     && typeof value.legacy === "boolean"
     && typeof value.read_only === "boolean"
@@ -108,6 +127,7 @@ function isBlackboxSchedule(value: unknown): value is BlackboxSchedule {
     && value.allowed_scenario_ids.every((item) => typeof item === "string")
     && typeof value.enabled === "boolean"
     && typeof value.state === "string"
+    && ["DAILY", "WEEKDAYS", "HOURLY_WEEKDAYS"].includes(String(value.cadence))
     && typeof value.timezone === "string"
     && typeof value.time_local === "string"
     && typeof value.window_start_local === "string"
@@ -117,6 +137,24 @@ function isBlackboxSchedule(value: unknown): value is BlackboxSchedule {
     && typeof value.retry_count === "number"
     && typeof value.stop_on_non_passed === "boolean"
     && typeof value.authorization_configured === "boolean";
+}
+
+function readSchedulePayload(payload: unknown): BlackboxSchedule {
+  const schedule = isRecord(payload) && isRecord(payload.schedule) ? payload.schedule : payload;
+  if (!isBlackboxSchedule(schedule)) throw new Error("服务返回的定时计划摘要不完整。");
+  return schedule;
+}
+
+function isBlackboxScheduleOccurrence(value: unknown): value is BlackboxScheduleOccurrence {
+  return isRecord(value)
+    && typeof value.scheduled_for_utc === "string"
+    && typeof value.scheduled_for_local === "string"
+    && typeof value.status === "string"
+    && typeof value.recorded_at_utc === "string"
+    && (value.run_id == null || typeof value.run_id === "string")
+    && (value.run_terminal_state == null || typeof value.run_terminal_state === "string")
+    && (value.evidence_integrity == null || typeof value.evidence_integrity === "string")
+    && (value.reason == null || typeof value.reason === "string");
 }
 
 function isAcceptanceBatch(value: unknown): value is AcceptanceBatch {

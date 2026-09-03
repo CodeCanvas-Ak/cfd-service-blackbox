@@ -17,12 +17,11 @@ internal static class BlackboxRunProvenanceFactory
         var informationalVersion = assembly
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?
             .InformationalVersion;
+        var runOrigin = NormalizeRunOrigin(context.RunOrigin);
 
         return new BlackboxRunProvenance
         {
-            RunOrigin = string.Equals(context.RunOrigin, BlackboxRunOrigins.Scheduled, StringComparison.Ordinal)
-                ? BlackboxRunOrigins.Scheduled
-                : BlackboxRunOrigins.Manual,
+            RunOrigin = runOrigin,
             ScenarioContractId = scenarioId,
             ContractId = BlackboxScenarioIds.ContractId,
             RequirementIds = BlackboxCaseCatalog.Scenarios
@@ -38,12 +37,23 @@ internal static class BlackboxRunProvenanceFactory
             DeviceFingerprint = Fingerprint(options.TestDeviceId),
             ExpectedRevitVersion = options.ExpectedRevitVersion,
             ExpectedExecutorVersion = options.ExpectedExecutorVersion,
-            ScheduleId = context.ScheduleId,
-            AuthorizationReferenceFingerprint = Fingerprint(context.AuthorizationReference),
+            ScheduleId = runOrigin == BlackboxRunOrigins.Scheduled ? context.ScheduleId : null,
+            MonitorProfileId = runOrigin == BlackboxRunOrigins.Monitor ? context.MonitorProfileId : null,
+            MonitorRequestId = runOrigin == BlackboxRunOrigins.Monitor ? context.MonitorRequestId : null,
+            AuthorizationReferenceFingerprint = IsFingerprint(context.AuthorizationReferenceFingerprint)
+                ? context.AuthorizationReferenceFingerprint
+                : Fingerprint(context.AuthorizationReference),
             AuthorizedFromUtc = context.AuthorizedFromUtc,
             AuthorizedUntilUtc = context.AuthorizedUntilUtc
         };
     }
+
+    private static string NormalizeRunOrigin(string? value) => value switch
+    {
+        BlackboxRunOrigins.Scheduled => BlackboxRunOrigins.Scheduled,
+        BlackboxRunOrigins.Monitor => BlackboxRunOrigins.Monitor,
+        _ => BlackboxRunOrigins.Manual
+    };
 
     private static string? Fingerprint(string? value)
     {
@@ -51,4 +61,9 @@ internal static class BlackboxRunProvenanceFactory
         var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(value.Trim()));
         return $"sha256:{Convert.ToHexString(bytes).ToLowerInvariant()[..16]}";
     }
+
+    private static bool IsFingerprint(string? value) =>
+        value is { Length: 23 } &&
+        value.StartsWith("sha256:", StringComparison.Ordinal) &&
+        value[7..].All(Uri.IsHexDigit);
 }

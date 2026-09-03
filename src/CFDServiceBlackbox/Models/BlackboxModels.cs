@@ -41,7 +41,10 @@ public static class BlackboxScenarioIds
     public const string AcceptanceSuite = "service.blackbox.acceptance-suite.v2";
     public const string SseNegative = "service.blackbox.sse-negative.v2";
     public const string AiCommandOrchestration = "service.blackbox.ai-command-orchestration.v1";
+    public const string AiCommandOrchestrationManaged = "service.blackbox.ai-command-orchestration.v2";
     public const string RevitCommandSkillPackage = "service.blackbox.revit-command-skill-package.v1";
+    public const string CommandConcurrency = "service.blackbox.command-concurrency.v1";
+    public const string AgentCommandSurface = "service.blackbox.agent-command-surface.v1";
     public const string ContractId = "revit-executor-formal-2.0.6";
     public const string ReadOnlyCommandId = "revit.Copilot.Context.GetCurrentDocumentInfoCommand";
 }
@@ -164,6 +167,7 @@ public static class BlackboxRunOrigins
 {
     public const string Manual = "MANUAL";
     public const string Scheduled = "SCHEDULED";
+    public const string Monitor = "MONITOR";
 }
 
 public static class BlackboxEvidenceIntegrityStates
@@ -177,7 +181,10 @@ public sealed record BlackboxRunStartContext(
     string? ScheduleId = null,
     string? AuthorizationReference = null,
     DateTimeOffset? AuthorizedFromUtc = null,
-    DateTimeOffset? AuthorizedUntilUtc = null)
+    DateTimeOffset? AuthorizedUntilUtc = null,
+    string? AuthorizationReferenceFingerprint = null,
+    string? MonitorProfileId = null,
+    string? MonitorRequestId = null)
 {
     public static BlackboxRunStartContext Manual { get; } = new(BlackboxRunOrigins.Manual);
 }
@@ -224,6 +231,12 @@ public sealed class BlackboxRunProvenance
 
     [JsonPropertyName("schedule_id")]
     public string? ScheduleId { get; set; }
+
+    [JsonPropertyName("monitor_profile_id")]
+    public string? MonitorProfileId { get; set; }
+
+    [JsonPropertyName("monitor_request_id")]
+    public string? MonitorRequestId { get; set; }
 
     [JsonPropertyName("authorization_reference_fingerprint")]
     public string? AuthorizationReferenceFingerprint { get; set; }

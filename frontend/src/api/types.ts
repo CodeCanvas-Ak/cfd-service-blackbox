@@ -193,8 +193,14 @@ export interface BlackboxScheduleTrigger {
   scheduled_for_local?: string | null;
   recorded_at_utc?: string | null;
   run_id?: string | null;
+  run_terminal_state?: string | null;
+  evidence_integrity?: string | null;
   reason?: string | null;
 }
+
+export const AutomatedSuiteScheduleId = "automated-suite-v1" as const;
+
+export type BlackboxScheduleCadence = "DAILY" | "WEEKDAYS" | "HOURLY_WEEKDAYS";
 
 export interface BlackboxSchedule {
   contract_id: string;
@@ -207,6 +213,7 @@ export interface BlackboxSchedule {
   allowed_scenario_ids?: string[];
   enabled: boolean;
   state: string;
+  cadence: BlackboxScheduleCadence;
   timezone: string;
   time_local: string;
   window_start_local: string;
@@ -220,6 +227,7 @@ export interface BlackboxSchedule {
   next_scheduled_for_utc?: string | null;
   next_scheduled_for_local?: string | null;
   suspended_reason?: string | null;
+  unavailable_reason?: string | null;
   last_trigger?: BlackboxScheduleTrigger | null;
 }
 
@@ -229,9 +237,30 @@ export interface BlackboxSchedulesResult {
 
 export interface BlackboxScheduleUpdateRequest {
   enabled: boolean;
-  scenario_id: string;
-  weekdays: number[];
+  cadence: BlackboxScheduleCadence;
   time_local: string;
+  authorization?: BlackboxScheduleAuthorizationRequest;
+}
+
+export interface BlackboxScheduleAuthorizationRequest {
+  authorization_reference: string;
+  authorized_from_utc: string;
+  authorized_until_utc: string;
+}
+
+export interface BlackboxScheduleOccurrence {
+  scheduled_for_utc: string;
+  scheduled_for_local: string;
+  status: string;
+  recorded_at_utc: string;
+  run_id?: string | null;
+  run_terminal_state?: string | null;
+  evidence_integrity?: string | null;
+  reason?: string | null;
+}
+
+export interface BlackboxScheduleOccurrencesResult {
+  occurrences: BlackboxScheduleOccurrence[];
 }
 
 export type AcceptanceBatchStatus = "INCOMPLETE" | "BLOCKED" | "READY_FOR_OWNER_REVIEW";

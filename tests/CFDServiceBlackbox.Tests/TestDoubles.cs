@@ -51,6 +51,22 @@ internal sealed class FakeBlackboxTransport : IBlackboxTransport
     }
 }
 
+internal sealed class AsyncFakeBlackboxTransport : IBlackboxTransport
+{
+    private readonly Func<BlackboxRequest, CancellationToken, Task<BlackboxResponse>> _factory;
+    private readonly object _gate = new();
+    public List<BlackboxRequest> Requests { get; } = [];
+
+    public AsyncFakeBlackboxTransport(Func<BlackboxRequest, CancellationToken, Task<BlackboxResponse>> factory) =>
+        _factory = factory;
+
+    public Task<BlackboxResponse> SendAsync(BlackboxRequest request, CancellationToken cancellationToken = default)
+    {
+        lock (_gate) Requests.Add(request);
+        return _factory(request, cancellationToken);
+    }
+}
+
 internal static class TestResponses
 {
     public static BlackboxResponse Json(int status, string body) =>

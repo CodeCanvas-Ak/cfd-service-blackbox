@@ -1,6 +1,6 @@
 # 测试与切流验收规范
 
-本文档规定离线质量门、分轨现场验收、停止规则和最终切流判断。当前接口与总验收标准来自 [`reference/revit-executor-test-plan.md`](./reference/revit-executor-test-plan.md)；本项目的固定场景和证据字段见 [`BLACKBOX.md`](./BLACKBOX.md)；当前监听、Git 和迁移状态只写入 [`NEXT_SESSION_HANDOFF.md`](./NEXT_SESSION_HANDOFF.md)。
+本文档规定离线质量门、分轨现场验收、停止规则和最终切流判断。当前接口与总验收标准来自 [`reference/revit-executor-test-plan.md`](./reference/revit-executor-test-plan.md)，[`reference/revit-executor-test-plan1.md`](./reference/revit-executor-test-plan1.md) 只作为本轮改版增量输入；本项目的固定场景和证据字段见 [`BLACKBOX.md`](./BLACKBOX.md)；当前监听、Git 和迁移状态只写入 [`NEXT_SESSION_HANDOFF.md`](./NEXT_SESSION_HANDOFF.md)。
 
 ## 1. 总原则
 
@@ -18,7 +18,7 @@
 | 轨道 | 执行方式 | 能证明 | 不能证明 |
 | --- | --- | --- | --- |
 | 离线代码回归 | 单元测试、假 Transport、前端模拟 API | allowlist、固定请求、门禁、断言、串行零重试和证据实现符合代码契约 | 正式目标可达或业务正确 |
-| Foundation v2 HTTP | 本项目固定场景 | 入口、下载响应、Agent HTTP 成功/失败行为在本次 run 符合契约 | 安装包可正常安装、Executor 在线、切流可用 |
+| Foundation v3 HTTP | 本项目固定场景 | 入口、Agent HTTP 成功/失败行为在本次 run 符合契约 | 安装包可正常安装、Executor 在线、切流可用 |
 | Executor/Registry | 本项目固定场景 + 人工 UI 对照 | 正式 API 的版本、在线状态、Registry 摘要符合契约 | UI 汇总一致、Command 业务正确 |
 | 固定只读 Command | 本项目固定场景 + 独立 Revit Oracle | 固定请求的外部生命周期和结构化结果符合契约 | 仅凭 completed 证明结果正确或模型未修改 |
 | SSE 安全负例 | 本项目固定场景 | OPTIONS、空对象、非法 JSON 安全终止且不发送 Prompt | 正常 AI、模型回复或工具调用 |
@@ -51,6 +51,8 @@ dotnet test .\CFDServiceBlackbox.sln -c Release --no-build --no-restore
 & .\scripts\New-SupplyChainInventory.ps1
 & .\scripts\Test-SupplyChainPolicy.ps1
 & .\scripts\Test-RepositoryHygiene.ps1
+& .\scripts\Test-CFDBlackboxMonitor.ps1
+& .\scripts\Test-CFDWebSocketProbe.ps1
 git diff --check
 ```
 
@@ -66,14 +68,19 @@ git diff --check
 | CaseCatalog、Validator、请求体或断言 | 每个正常/失败/边界 fixture、串行顺序、前置失败后续零请求、全量测试 | `BLACKBOX.md`、TESTING、handoff |
 | 场景 ID | 新 ID 可运行、旧 ID 不再新建、历史旧 ID 仍可读取 | README、BLACKBOX、前端显示说明 |
 | 固定主线 suite | Foundation→Release→Executor→Command 唯一顺序、Executor 前置不重复、SSE 不纳入、门禁缺失零请求、单 `run_id` 最终提交 | README、BLACKBOX、REPO_MAP、handoff |
+| Agent/Command surface | Agent action 非法 JSON 400、`command/list` / `command/schema` 固定结构、兼容页 POST 405、未知兼容文件 404、任意 endpoint/Command/body 拒绝 | BLACKBOX、REPO_MAP、handoff |
+| Command concurrency | 两个批准只读 Command 近同时发出、独立 request ID/终态、单请求失败不覆盖另一结果；无服务端可靠时间字段时不宣称产品侧不重入 | BLACKBOX、REPO_MAP、handoff |
+| AI 编排/会话绑定 | v1 兼容回归；v2 多行/转义 SSE ID、会话列表唯一差集、缺失/歧义时不查询旧历史、第三个 Command/retry/断流/错误后无 terminal | BLACKBOX、REPO_MAP、handoff |
+| 技能包合同 | canonical 路径、20160 字节/Content-Length、文件名、类型、SHA、内存 ZIP 条目、四项安全头、canonical 405 与旧别名全方法 404 | BLACKBOX、REPO_MAP、handoff |
+| 固定监测与 WebSocket 脚本 | 唯一 profile、六字段摘要、首个失败阶段、秘密扫描、非零退出码；两个固定 endpoint 的升级/认证/关闭/事件/隔离 fake fixture | README、BLACKBOX、REPO_MAP、handoff |
 | 证据格式或 EvidenceStore | 最终提交、两份 SHA 绑定、提交后不可写、篡改隔离、脱敏 | BLACKBOX、ADR、handoff |
-| run provenance / `evidence_integrity` | MANUAL/SCHEDULED 来源、场景契约、Runner 版本、目标/设备/授权脱敏指纹、版本基线；目录 `run_id` 绑定、SHA/最终提交篡改后 fail-closed | BLACKBOX、REPO_MAP、handoff |
+| run provenance / `evidence_integrity` | MANUAL/SCHEDULED/MONITOR 来源、场景契约、Runner 版本、目标/设备/授权脱敏指纹、监测 profile/请求编号、版本基线；目录 `run_id` 绑定、SHA/最终提交篡改后 fail-closed | BLACKBOX、REPO_MAP、handoff |
 | 本机 API 或响应模型 | 允许/拒绝路由、只接受登记 `scenario_id`、查询和取消 | README、BLACKBOX、REPO_MAP |
 | API 版本或机器合同 | `/api/v1` 与 legacy alias 同处理器、Location、严格未知字段、OpenAPI/Schema/Registry、构建后的 React 资产、Recording Transport 零目标请求 | API_COMPATIBILITY、REPO_MAP、handoff |
 | 历史分页/索引 | 稳定 cursor 不重不漏、筛选绑定、坏索引回退且原证据字节不变、终态缓存/锁释放、1,000/10,000 容量基准 | BLACKBOX、HISTORY_CAPACITY、handoff |
 | 健康、日志或本机身份 | liveness/readiness/metrics、结构化脱敏日志与 correlation、能力过期/恶意 Origin、第二实例写盘前退出、通知禁用和目标重试 0 | ARCHITECTURE、RUNBOOK、THREAT_MODEL、handoff |
 | 验收批次 | schema v2 固定 7 自动+11 人工/外部轨道（共 18 条，含 AI→Command 编排和技能包下载）、legacy v1 冻结、新状态/风险例外、自动 run 完整性/授权窗/冻结环境校验、读取时重新校验；受控人工证据脚本的固定布尔键、拒绝秘密/自由文本、忽略目录与原子写；`READY_FOR_OWNER_REVIEW` 不映射为 PASS | README、BLACKBOX、REPO_MAP、handoff |
-| 调度配置、计划或台账 | 默认零请求、受限字段保存不执行、固定计划/场景 allowlist、授权有效期、时区/窗口、单次触发、防重复、无排队/重试/补跑、非 PASS/坏证据暂停、重启恢复 | README、BLACKBOX、TESTING、REPO_MAP、handoff |
+| 调度配置、计划或台账 | 默认零请求、固定 `automated-suite-v1`/46 项主线、三种 cadence、最长 7 天独立授权、授权撤销、occurrence 最近 20/最大 100、安全恢复、单次触发、防重复、无排队/重试/补跑、非 PASS/坏证据暂停、重启恢复；旧 Foundation 计划只读冻结 | README、BLACKBOX、TESTING、REPO_MAP、handoff |
 | React 前端 | typecheck、lint、Vitest、build；桌面网页端 hash 模块导航、单模块显示、刷新和浏览器历史；Playwright 只用模拟 API 或默认阻断态 | 不把页面测试写成现场 PASS |
 | 回归趋势与基线对比 | 同场景终态筛选、默认上一次/切换旧基线、步骤新增异常与恢复、耗时差、证据完整性、单记录空态、浏览器流程 | 历史趋势不外推为当前现场 PASS |
 | 启动脚本或工作目录 | 先核对 43120；验证根目录启动、loopback、配置/runtime 归属 | README、REPO_MAP、handoff |
@@ -101,7 +108,7 @@ git diff --check
 2. **客户端可用**：人工完整下载、签名/PE、安装、首次启动、连接、About、Commands。
 3. **用户链路可用**：固定只读 Command、结构化结果、刷新后可读、独立 Oracle。
 4. **异常可恢复**：错误输入、Executor 离线、断线、重连、再次启动。
-5. **设备隔离**：两台独立 Windows 设备身份和状态不串联。
+5. **环境一致性**：当前单机 Revit 2019 范围内，专用测试身份、设备别名、模型副本和冻结版本在同一验收批次中不串换。
 6. **外部接口可用**：HTTP、WebSocket、SSE 安全负例、结果持久化。
 7. **切流前复核**：问题关闭、证据归档和直接切流授权。
 
@@ -123,7 +130,7 @@ git diff --check
 6. 只审阅脱敏摘要和最终提交，不输出原始身份或正文。
 7. 超时、断连、响应过大、没有终态、目标不符、证据不完整或执行器异常时停止。
 
-主线 suite 固定覆盖 Foundation v3、Release v1、Executor v3 和 Command v3。Command 场景复用紧邻的 Executor 前置，不先额外运行独立 Executor 场景；case 数量和方案编号映射来自后端目录。SSE 继续单独运行和授权。
+场景 Registry 当前共 11 个版本化场景。主线 suite 仍固定覆盖 Foundation v3、Release v1、Executor v3 和 Command v3 原 46 项；Command 场景复用紧邻的 Executor 前置，不先额外运行独立 Executor 场景。Agent/Command surface、Command concurrency 和 AI v2 不会隐式进入 suite，验收批次也仍保留原 7 条自动化 + 11 条人工/外部轨道。case 数量和 requirement 映射来自后端目录；SSE 继续单独运行和授权。
 
 原因确认、契约或实现修复、离线回归和新的明确授权都完成后，才能在新的测试时点创建新的唯一 run。该规则不是自动重试。
 
@@ -131,27 +138,40 @@ git diff --check
 
 ### 受控定时计划
 
-定时回归只能使用代码登记的两个轻量计划：`weekday.foundation.v2`（工作日每日 `10:00` 基线）或 `hourly.foundation.v1`（以配置时间为锚点、固定每 `60` 分钟）。旧 v1 计划和 ledger 只读保留为 `LEGACY_CONTRACT_DISABLED`，启用状态和授权不得继承。计划均使用 `Asia/Shanghai`，开放窗口只是一项时间门禁，不是长期或单次测试授权。
+定时回归只能使用代码登记的 `automated-suite-v1` / `automated-suite.v1`，目标固定为 `service.blackbox.acceptance-suite.v2` 的 46 项自动主线（Foundation 9 + Release 34 + Executor 2 + Command 1）。cadence 只接受 `DAILY`、`WEEKDAYS` 或 `HOURLY_WEEKDAYS`；均使用 `Asia/Shanghai` 和 `09:00–18:00` 窗口，小时 cadence 在工作日按 `time_local` 的分钟锚点每 60 分钟一次。窗口只是时间门禁，不是测试授权。
+
+该计划使用独立授权引用和 UTC 起止。起始必须早于结束，区间最长不超过 7 天；“7 天”是上限，不是默认授权时长。旧 `weekday.foundation.v2`、`hourly.foundation.v1` 及更早 `weekday.foundation.v1` 状态和 ledger 全部以 `HISTORICAL_READ_ONLY` 只读保留，开关和授权不得继承。
 
 离线测试必须用可控时钟和假执行入口覆盖：
 
-- `scheduler_enabled=false` 时不创建 run、不访问目标；
+- 新 v3 计划首次初始化为 `enabled=false` 时不创建 run、不访问目标，旧 plan/weekdays/开关/授权配置不继承；
 - 缺少授权引用、UTC 生效时间或 UTC 失效时间时不执行；
-- 周末、`09:00–18:00` 窗口外或授权有效期外不执行；
+- 授权起止倒置、相等或超过 7 天时拒绝保存；
+- 授权引用在写盘前转为 `sha256:` 脱敏指纹，原引用不得出现在状态、台账、API 响应或 run provenance；
+- `WEEKDAYS` / `HOURLY_WEEKDAYS` 在周末不执行，三种 cadence 在 `09:00–18:00` 窗口外或授权有效期外都不执行；
+- 定时计划只能启动固定 46 项 suite，任意场景、场景数组、Cron 或自定义间隔都 fail-closed；
 - 同一个 `schedule_id + scheduled_for_utc` occurrence 最多启动一次；
 - 已有活动 run 时标记 `SKIPPED_ACTIVE_RUN`，不排队；
 - 服务停机错过的 occurrence 不补跑；
 - 自动重试始终为 0，对同一个 `run_id` 的只读轮询不算重试；
 - 被调度 run 的任一非 `PASSED` 终态，或 `final.commit` 缺失、篡改、SHA/ID 不一致，都会进入 `SUSPENDED` 并给出复核原因；
 - 重启能恢复 `runtime_root/schedules/` 下的状态和 occurrence 台账，但不会重复发送请求；
-- `GET /api/schedules` 仅返回脱敏摘要；`PUT /api/schedules/{scheduleId}` 对已登记计划只接受完整的 `enabled`、单个 `scenario_id`、`weekdays`、`time_local`，拒绝未知字段、场景数组和非 allowlist 场景；
+- `GET /api/schedules` 仅返回脱敏摘要；`PUT /api/schedules/{scheduleId}` 必须提供完整的 `enabled`、`cadence`、`time_local`，可选原子替换独立 `authorization`（未提供时可复用现有有效授权），并拒绝 `scenario_id`、`weekdays`、未知字段和授权正文回显；
 - 保存计划不调用 `TickAsync` / `StartAsync`，不创建 `run_id`、claim occurrence 或写启动台账，且不会补跑保存时已经到时的 occurrence；写盘失败保持旧配置；
-- 当前 `allowed_scenario_ids` 只有 Foundation，Executor、Command、SSE 和主线 suite 不得继承 Foundation 的长期调度授权；
+- `GET /api/schedules/{scheduleId}/occurrences?limit=20` 默认返回最近 20 条、最大 100 条，正确关联 trigger、`run_id`、run 终态和证据完整性，非法 limit fail-closed；
+- `DELETE /api/schedules/{scheduleId}/authorization` 撤销独立授权并阻止未来 occurrence，不默认取消已启动 run，也不删除旧台账；
+- `POST /api/schedules/{scheduleId}/resume` 只在计划已暂停、授权未撤销/过期、无活动 run 且最近 run 已有提交终态证据时解除暂停，不立即启动、不补跑、不重试原 run；后续 occurrence 再检查全部执行门禁；
 - ProofBoard 分开显示调度 trigger 和 run 状态，不把 `SKIPPED` 写成 `BLOCKED`，不把局部 PASS 汇总成系统 PASS。
 
 所有调度测试都使用固定场景和假 Transport，不使用真实设备身份，也不访问正式目标。现场观察若获授权，仍以实际创建的唯一 `run_id` 和完整 `final.commit` 为证据；调度台账本身不能证明场景 PASS。
 
 本机可用性监控独立于正式目标调度：`local_availability_monitor_enabled=false` 时不启动探测；启用后默认每 `15` 分钟读取本机 liveness/readiness/status，写入独立的 `availability-monitor` 摘要，不创建 `run_id`、不访问正式目标、不写业务 PASS。它用于进程、证据目录和调度状态的运维观察，不替代 Foundation 或完整切流验收。
+
+### 固定外部监测程序
+
+外部连续监测只允许 `monitor-suite-v1`；其唯一来源为 `BlackboxMonitorProfileCatalog` 和只读 `/api/monitor-profiles`。固定顺序为 Foundation、Release 下载合同、Agent/Command surface、Executor/Registry、Command concurrency、AI v2 会话恢复、技能包。它不接受任意场景数组、Cron、间隔或立即执行，也不复用或修改 `automated-suite-v1` 调度状态。每个子 run 必须使用成对固定 Header 形成 `MONITOR` provenance，并关联同一 profile/请求编号；非法或漂移组合在 `StartAsync` 前零运行拒绝。
+
+离线脚本测试必须覆盖：只接受该 profile、场景 Registry 缺失/禁用时零运行、每次提交独立固定 `scenario_id`、只轮询返回的同一 `run_id`、首个非 PASS/超时/证据不完整后停止、提交零重试、失败非零退出码，以及秘密异常不会进入输出。文本/JSON和 `runtime/monitor-summaries/` 文件都必须只有监测名称、结果、UTC 时间、请求编号、失败阶段、脱敏摘要六字段。`Pass` 不能映射为验收批次通过、业务 PASS 或切流结论。
 
 ### 客户端和 Revit
 
@@ -167,21 +187,26 @@ git diff --check
 - 只使用 `revit.Copilot.Context.GetCurrentDocumentInfoCommand`；若不可用，当前场景失败/阻断，不替换其他 Command。
 - 使用固定测试模型；执行前后由独立 Revit Oracle 读取预期字段和模型指纹。
 - 返回 request_id、200 或 completed 只证明生命周期片段；结果字段正确、刷新可读且模型未修改后才可形成业务 PASS。
+- `service.blackbox.command-concurrency.v1` 仅冻结两个已批准只读 Command 后近同时提交，并校验独立 request ID、成功终态和不串用；一个失败不得覆盖另一个实际终态。
+- fake Transport 可以证明 Runner 的两个发送任务存在重叠窗口；只有产品返回可靠的服务端开始/完成时间或等价协议字段后，才允许自动判定同设备没有同时进入 Revit 执行区。
 
 ### WebSocket
 
-- `/ws/executor/` 和 `/ws/client/` 分开验证入口升级与协议认证。
+- `scripts/Invoke-CFDWebSocketProbe.ps1` 只允许批准的审计/产品主机和 `/ws/executor/`、`/ws/client/`，两个 endpoint 分开验证入口升级与协议认证；任意 URL、旧端口和未知路径必须在联网前拒绝。
 - 不发送真实身份时，101 后按协议关闭只证明入口可升级。
-- 认证只能使用批准测试身份；重复设备连接测试必须由负责人安排，避免干扰现网 Executor。
-- 固定记录 protocol version、关闭码、错误码、事件顺序和恢复时限；这些字段未确认前不能编写宽松自动化断言。
+- 认证只能从已忽略的 `runtime/websocket-auth/` 中读取批准的一次性测试身份，拒绝目录外文件和链接；正文只在内存中使用且发送受超时约束，不得进入文本/JSON输出、日志或证据。认证成功还必须观察到安全协议版本。
+- 固定记录 protocol version、认证成功/失败、关闭码/类别、服务端错误码、online/offline/reconnect 事件顺序、重复会话和状态串用；这些字段未确认前不能编写宽松自动化断言。
+- 当前脚本实现与 `Test-CFDWebSocketProbe.ps1` 假传输通过只证明探测器合同，不能写成现场认证、上下线或恢复已执行。
 
 ### SSE
 
 - 只执行 OPTIONS、空对象和非法 JSON，不发送 Prompt。
 - 空请求不得创建正常会话或无限等待；非法 JSON 不得泄露内部堆栈、Token 或 Credential。
-- 普通无工具正常 SSE 仍由 `ai_session` 外部轨道复核；固定工具调用自动化统一走 `service.blackbox.ai-command-orchestration.v1`，不接受任意 Prompt 或 Command。
-- `service.blackbox.ai-command-orchestration.v1` 是独立自动轨道：只发送固定测试消息，要求两个已登记只读 Command 串行完成，并验证 conversation/message 持久化；它不能替代独立 Revit Oracle。
-- `service.blackbox.revit-command-skill-package.v1` 只验证受控 canonical GET 下载的非空 ZIP 元数据；未配置固定路径或 metadata 时必须阻断，不探测未知 URL、不安装 Skill。
+- 普通无工具正常 SSE 仍由 `ai_session` 外部轨道复核；固定工具调用只接受代码登记的测试消息和两个只读 Command，不接受调用者提供任意 Prompt 或 Command。
+- `service.blackbox.ai-command-orchestration.v1` 保留为既有验收批次自动轨道：要求两个只读 Command 串行完成、assistant/terminal 和 SSE conversation ID，并验证该 ID 的 conversation/message 持久化。
+- `service.blackbox.ai-command-orchestration.v2` 在请求前冻结会话列表；SSE 无可验证 ID 时只接受前后集合恰好一个新增会话，零个/多个新增或仍缺失 ID 时在“会话恢复”停止，绝不选择旧记录替代。多行 SSE、转义 envelope、第三个 Command、retry、静默断流和错误后无 terminal 都必须有离线 fixture。
+- 两个 AI 场景都不能替代独立 Revit Oracle；v2 供 `monitor-suite-v1` 使用，不迁移 v1 历史证据或验收轨道。
+- `service.blackbox.revit-command-skill-package.v1` 只访问 `/revit-command-template.zip`：验证 20160 字节及 Content-Length、固定文件名/`application/zip`、受控 SHA-256、内存 ZIP 可读/路径安全/模板与 README、`nosniff`/`no-referrer`/`noindex`/`no-store`，canonical 非 GET 方法为 405，旧 `/static/revit-command-template.zip` 全方法为 404。metadata 缺失时零请求阻断，不安装 Skill。
 
 ## 9. 证据和问题等级
 
@@ -192,6 +217,8 @@ runtime/blackbox-runs/runs/<run_id>/
 ```
 
 `result.json`、`events.jsonl`、`final.commit` 必须属于同一 run；最终 marker 绑定前两份文件 SHA-256，提交后不可写。任何缺失、ID/SHA 不一致或篡改均为 `ERROR / FINAL_EVIDENCE_NOT_COMMITTED`。
+
+外部固定监测摘要另存于 `runtime/monitor-summaries/<request-id>.json`，只含六个脱敏字段，不复制原始响应或 `run_id`，也不并入或改写上述 run 三件套。它用于快速定位首个失败阶段，不能单独作为验收批次自动轨道证据。
 
 离线恢复回归还必须覆盖：创建 run 后、写事件后、写运行中结果后和写最终 marker 前四个终止点；启动只做本机收敛且 Fake Transport 请求数为 0。`PENDING/RUNNING` 收敛为已提交的 `INTERRUPTED`，终态但未提交的结果保持隔离，不能转成 PASS。测试同时覆盖 JSONL 最后半行、未来开始时间造成的时钟回拨、磁盘满和权限拒绝故障注入；任一耐久写失败都不得留下 `final.commit`。中间 JSONL 坏行或恢复落盘失败应阻止安全初始化，不能静默启动后继续调度。
 
@@ -213,7 +240,7 @@ runtime/blackbox-runs/runs/<run_id>/
 - 新用户独立完成下载、安装、首次启动和连接；
 - 至少一个批准的只读操作完成、结果正确、可重新读取且模型未修改；
 - 失败提示可理解，断线后可恢复；
-- 至少两台设备身份隔离；
+- 当前单机 Revit 2019 范围内的专用测试身份、设备/模型别名和冻结版本一致；
 - Revit 正常退出并再次启动；
 - HTTP、WebSocket、SSE 安全负例、Command 和结果恢复符合正式契约；
 - 破坏性操作保持 fail-closed；
@@ -231,7 +258,7 @@ Revit / Executor 版本：
 测试时间、人员和设备别名：
 
 离线质量门：Pass / Fail / 未执行
-Foundation v2 HTTP：Pass / Fail / 未执行；run_id=
+Foundation v3 HTTP：Pass / Fail / 未执行；run_id=
 Executor / Registry：Pass / Fail / 未执行；run_id=
 固定只读 Command：Pass / Fail / 未执行；run_id=
 SSE 安全负例：Pass / Fail / 未执行；run_id=

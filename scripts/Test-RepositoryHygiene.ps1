@@ -127,8 +127,8 @@ $catalog = Read-RequiredFile 'src/CFDServiceBlackbox/Execution/BlackboxCaseCatal
 if (([regex]::Matches($catalog, 'new\("F3-P\d{3}-')).Count -ne 9) {
     Fail 'Foundation v3 scenario must contain exactly nine registered fixed cases'
 }
-if (([regex]::Matches($catalog, '(?m)^\s*Scenario\(BlackboxScenarioIds\.')).Count -ne 8) {
-    Fail 'scenario catalog must contain exactly eight registered 2.0.6 scenarios'
+if (([regex]::Matches($catalog, '(?m)^\s*Scenario\(BlackboxScenarioIds\.')).Count -ne 11) {
+    Fail 'scenario catalog must contain exactly eleven registered 2.0.6/plan1 scenarios'
 }
 Assert-Contains $catalog 'AcceptanceSuiteCases \{ get; \} =\s*\[\.\. FoundationCases, \.\. ReleaseContractCases, \.\. CommandReadOnlyCases\]' 'acceptance suite must contain Foundation, Release, and Command with immediate Executor prechecks'
 Assert-Contains $catalog '\[BlackboxScenarioIds\.Foundation, BlackboxScenarioIds\.ReleaseContract, BlackboxScenarioIds\.ExecutorReadOnly, BlackboxScenarioIds\.CommandReadOnly\]' 'acceptance suite must identify the four mainline scenario groups'
@@ -141,6 +141,18 @@ Assert-Contains $catalog 'AiCommandOrchestrationCases' 'fixed AI-to-Command orch
 Assert-Contains $catalog '"/api/conversations"' 'fixed AI orchestration conversation persistence check is missing'
 Assert-Contains $catalog '"/api/conversations/<conversation_id>/messages"' 'fixed AI orchestration message persistence check is missing'
 Assert-Contains $catalog 'ArtifactKind: BlackboxArtifactKind\.SkillPackageZip' 'skill package scenario must keep streaming ZIP validation'
+Assert-Contains $catalog 'AgentCommandSurfaceCases' 'plan1 Agent/Command external surface scenario is missing'
+Assert-Contains $catalog 'CommandConcurrencyCases' 'plan1 same-device Command concurrency scenario is missing'
+Assert-Contains $catalog 'AiCommandOrchestrationManagedCases' 'plan1 managed AI conversation scenario is missing'
+$monitorScript = Read-RequiredFile 'scripts/Invoke-CFDBlackboxMonitor.ps1'
+$monitorTest = Read-RequiredFile 'scripts/Test-CFDBlackboxMonitor.ps1'
+$webSocketScript = Read-RequiredFile 'scripts/Invoke-CFDWebSocketProbe.ps1'
+$webSocketTest = Read-RequiredFile 'scripts/Test-CFDWebSocketProbe.ps1'
+Assert-Contains $monitorScript "ValidateSet\('monitor-suite-v1'\)" 'fixed monitor profile allowlist is missing'
+Assert-Contains $monitorScript 'service\.blackbox\.release-contract\.v1' 'monitor profile must cover canonical Setup and Update downloads'
+Assert-Contains $monitorScript 'service\.blackbox\.ai-command-orchestration\.v2' 'monitor profile must use managed AI conversation recovery'
+Assert-Contains $webSocketScript "ValidateSet\('Audit', 'Product'\)" 'WebSocket authority allowlist is missing'
+Assert-Contains $webSocketScript "ValidateSet\('Executor', 'Client'\)" 'WebSocket endpoint allowlist is missing'
 if ($catalog -match '请只回复|AllowBrowserTests|AllowAiTests') {
     Fail 'obsolete free-form Prompt, browser, or AI execution controls remain active'
 }
@@ -173,14 +185,24 @@ $scheduleUpdateRequest = [regex]::Match(
 if ([string]::IsNullOrWhiteSpace($scheduleUpdateRequest)) {
     Fail 'controlled schedule update request body could not be isolated'
 }
-foreach ($field in @('enabled', 'scenario_id', 'weekdays', 'time_local')) {
+foreach ($field in @('enabled', 'cadence', 'time_local', 'authorization')) {
     Assert-Contains $scheduleUpdateRequest ('\[JsonPropertyName\("' + [regex]::Escape($field) + '"\)\]') "schedule update field is missing: $field"
 }
-Assert-Contains $scheduleService 'return new\[\] \{ BlackboxScenarioIds\.Foundation \}' 'current long-lived schedule authorization must remain Foundation-only'
+Assert-Contains $scheduleModels 'ScheduleId = "automated-suite-v1"' 'current fixed schedule id is missing'
+Assert-Contains $scheduleModels 'PlanId = "automated-suite\.v1"' 'current fixed schedule plan is missing'
+Assert-Contains $scheduleModels 'ScenarioId = BlackboxScenarioIds\.AcceptanceSuite' 'current fixed schedule must target the acceptance suite'
+foreach ($cadence in @('Daily = "DAILY"', 'Weekdays = "WEEKDAYS"', 'HourlyWeekdays = "HOURLY_WEEKDAYS"')) {
+    Assert-Contains $scheduleModels ([regex]::Escape($cadence)) "fixed schedule cadence is missing: $cadence"
+}
 Assert-Contains $scheduleService 'ConfiguredAtUtc = _clock\.GetUtcNow\(\)' 'schedule updates must prevent backfilling an already due occurrence'
 Assert-Contains $program 'MapPut\("/api/schedules/\{scheduleId\}"' 'controlled schedule update endpoint is missing'
-if ($program -match 'MapPost\("/api/schedules|MapPost\("/api/schedule') {
-    Fail 'schedule API must not expose an immediate-run POST endpoint'
+Assert-Contains $program 'MapDelete\("/api/schedules/\{scheduleId\}/authorization"' 'controlled schedule authorization revoke endpoint is missing'
+Assert-Contains $program 'MapPost\("/api/schedules/\{scheduleId\}/resume"' 'controlled schedule resume endpoint is missing'
+Assert-Contains $program 'MapGet\("/api/schedules/\{scheduleId\}/occurrences"' 'controlled schedule occurrence endpoint is missing'
+foreach ($post in [regex]::Matches($program, 'MapPost\("/api/schedules/[^"\r\n]*"')) {
+    if ($post.Value -notmatch '/resume"$') {
+        Fail "schedule API must not expose an immediate-run POST endpoint: $($post.Value)"
+    }
 }
 Assert-Contains $scheduleApi 'method: "PUT"' 'frontend schedule writes must use the controlled PUT endpoint'
 if ($scheduleUpdateRequest -match 'JsonPropertyName\("(?:url|endpoint|headers?|body|command_id|prompt|cron|scenario_ids)"\)') {
