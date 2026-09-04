@@ -7,6 +7,7 @@ interface ScenarioCardProps {
   scenario: BlackboxScenario;
   activeRunId?: string | null;
   latest?: BlackboxRun;
+  recentRuns?: BlackboxRun[];
   onRun: (id: string) => void;
   pendingScenarioId?: string | null;
   activeScenarioId?: string | null;
@@ -14,7 +15,7 @@ interface ScenarioCardProps {
   onViewLatest?: (runId: string) => void;
 }
 
-export function ScenarioCard({ scenario, activeRunId, latest, onRun, pendingScenarioId, activeScenarioId, onViewActive, onViewLatest }: ScenarioCardProps) {
+export function ScenarioCard({ scenario, activeRunId, latest, recentRuns = [], onRun, pendingScenarioId, activeScenarioId, onViewActive, onViewLatest }: ScenarioCardProps) {
   const presentation = getScenarioPresentation(scenario);
   const enabled = scenario.enabled === true;
   const pending = pendingScenarioId === scenario.id;
@@ -22,11 +23,13 @@ export function ScenarioCard({ scenario, activeRunId, latest, onRun, pendingScen
   const active = Boolean(activeRunId && activeScenarioId === scenario.id);
   const disabled = !enabled || Boolean(activeRunId) || creatingRun;
   const label = pending ? "正在创建运行…" : creatingRun ? "等待运行创建" : activeRunId ? "等待当前运行完成" : enabled ? "运行此场景" : "当前不可运行";
+  const recentPassed = recentRuns.filter((run) => normalizeState(run.state) === "PASSED").length;
 
   return <article className="scenario-card">
     <div className="scenario-top"><h3>{presentation.title}</h3>{presentation.badge ? <span className="scenario-badge">{presentation.badge}</span> : null}</div>
     <p className="scenario-description">{presentation.description}</p>
     <p className="scenario-latest-meta">{latest ? `最近运行：${getStateLabel(latest.state)} · ${formatDateTime(latest.started_at_utc)}` : "尚未有运行记录"}</p>
+    {recentRuns.length ? <div className="scenario-history" aria-label={`${presentation.title}最近${recentRuns.length}次记录`}><div className="scenario-history-header"><span>最近 {recentRuns.length} 次记录</span><strong>{recentPassed}/{recentRuns.length} 通过</strong></div><div className="scenario-history-dots" role="list">{recentRuns.map((run, index) => { const state = normalizeState(run.state); return <span key={run.run_id} role="listitem" className={`scenario-history-dot state-${state.toLowerCase()}`} aria-label={`第${index + 1}次：${getStateLabel(state)} · ${formatDateTime(run.started_at_utc)}`} title={`${getStateLabel(state)} · ${formatDateTime(run.started_at_utc)}`} />; })}</div>{recentPassed < recentRuns.length ? <span className="scenario-history-attention">有 {recentRuns.length - recentPassed} 次需要关注</span> : <span className="scenario-history-ok">最近记录全部通过</span>}</div> : null}
     {latest && normalizeState(latest.state) !== "PASSED" && latest.message?.trim() ? <p className="scenario-latest-reason">原因：{latest.message.trim()}</p> : null}
     <div className="scenario-action-row">
       {active ? <button type="button" className="button-quiet" onClick={onViewActive}>查看当前检查</button> : null}

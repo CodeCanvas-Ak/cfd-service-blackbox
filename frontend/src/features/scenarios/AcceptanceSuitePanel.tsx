@@ -55,10 +55,10 @@ export function AcceptanceSuitePanel({ scenario, scenarios, latest, latestByScen
       {result ? <StateBadge state={result.state} /> : <span className="suite-scope-count">{total > 0 ? `${total} 项` : "范围由服务端登记"}</span>}
     </div>
     <div className="suite-track-list">
-      {tracks.map((track) => <SuiteTrack key={track.scenario.id} scenario={track.scenario} caseIds={track.caseIds} steps={result?.steps || []} runState={result?.state} />)}
+      {tracks.map((track) => <SuiteTrack key={track.scenario.id} scenario={track.scenario} caseIds={track.caseIds} steps={result?.steps || []} runState={result?.state} runId={result?.run_id} onViewRun={onViewRun} />)}
       {additionalScenarios.map((additionalScenario) => {
         const additionalRun = activeRun?.scenario_id === additionalScenario.id ? activeRun : latestByScenario?.get(additionalScenario.id);
-        return <SuiteTrack key={additionalScenario.id} scenario={additionalScenario} caseIds={additionalScenario.case_ids || []} steps={additionalRun?.steps || []} runState={additionalRun?.state} />;
+        return <SuiteTrack key={additionalScenario.id} scenario={additionalScenario} caseIds={additionalScenario.case_ids || []} steps={additionalRun?.steps || []} runState={additionalRun?.state} runId={additionalRun?.run_id} onViewRun={onViewRun} />;
       })}
     </div>
     <div className="suite-footer">
@@ -76,14 +76,17 @@ export function AcceptanceSuitePanel({ scenario, scenarios, latest, latestByScen
   </article>;
 }
 
-function SuiteTrack({ scenario, caseIds, steps, runState }: { scenario: BlackboxScenario; caseIds: string[]; steps: BlackboxRunStep[]; runState?: string }) {
+function SuiteTrack({ scenario, caseIds, steps, runState, runId, onViewRun }: { scenario: BlackboxScenario; caseIds: string[]; steps: BlackboxRunStep[]; runState?: string; runId?: string; onViewRun?: (runId: string) => void }) {
   const presentation = getScenarioPresentation(scenario);
   const caseIdSet = new Set(caseIds);
   const total = caseIdSet.size;
   const trackSteps = steps.filter((step) => step.case_id && caseIdSet.has(step.case_id));
   const passed = trackSteps.filter((step) => normalizeState(step.state) === "PASSED").length;
   const state = getTrackState(trackSteps, total, runState);
-  return <div className="suite-track-item"><div><strong>{presentation.title}</strong><span>{total} 项检查</span></div><span className="suite-track-state">{state ? getStateLabel(state) : "等待检查"}</span><strong className="suite-track-count">{passed}/{total}</strong></div>;
+  const canView = Boolean(runId && onViewRun);
+  const content = <><div><strong>{presentation.title}</strong><span>{total} 项检查</span></div><span className="suite-track-state">{state ? getStateLabel(state) : "等待检查"}</span><strong className="suite-track-count">{passed}/{total}</strong></>;
+  if (!canView) return <div className="suite-track-item">{content}</div>;
+  return <button type="button" className="suite-track-item suite-track-item-button" aria-label={`查看${presentation.title}详情`} onClick={() => onViewRun?.(runId as string)}>{content}</button>;
 }
 
 function getTrackState(steps: BlackboxRunStep[], total: number, runState?: string): string | null {
