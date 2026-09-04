@@ -63,6 +63,32 @@
   background: #fff;
 }
 
+.suite-track-item-button {
+  width: 100%;
+  appearance: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+}
+
+.suite-track-item-button:hover {
+  border-color: #8fb6cc;
+  background: #f8fcfe;
+  box-shadow: 0 2px 8px rgb(37 91 125 / 10%);
+}
+
+.suite-track-item-button:active {
+  background: #eef7fb;
+  box-shadow: none;
+}
+
+.suite-track-item-button:focus-visible {
+  outline: 2px solid #2d6ea3;
+  outline-offset: 2px;
+}
+
 .suite-track-item > div {
   display: grid;
   gap: 3px;

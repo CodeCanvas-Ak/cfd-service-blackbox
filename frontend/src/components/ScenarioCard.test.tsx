@@ -76,4 +76,16 @@ describe("ScenarioCard contract", () => {
 
     expect(screen.getByText("原因：黑盒执行器自身发生异常。")).toBeVisible();
   });
+
+  it("shows a compact recent-result history without inventing uptime metrics", () => {
+    const scenario: BlackboxScenario = { id: "service.blackbox.foundation.v3", enabled: true };
+    const recentRuns = [
+      { run_id: "run-1", scenario_id: scenario.id, state: "PASSED" as const, started_at_utc: "2026-09-03T05:52:18Z", steps: [] },
+      { run_id: "run-2", scenario_id: scenario.id, state: "FAILED" as const, started_at_utc: "2026-09-02T05:52:18Z", steps: [] },
+    ];
+    render(<ScenarioCard scenario={scenario} recentRuns={recentRuns} onRun={vi.fn()} />);
+    expect(screen.getByLabelText("基础连接检查最近2次记录")).toBeInTheDocument();
+    expect(screen.getByText("1/2 通过")).toBeInTheDocument();
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);
+  });
 });

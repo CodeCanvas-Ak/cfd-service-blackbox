@@ -47,6 +47,7 @@ describe("AcceptanceSuitePanel", () => {
     expect(within(commandTrack as HTMLElement).getByText("2 项检查")).toBeInTheDocument();
     expect(screen.getByText("P0-01 / P0-12")).not.toBeVisible();
     expect(within(commandTrack as HTMLElement).getByText("0/2")).toBeInTheDocument();
+    expect(within(commandTrack as HTMLElement).queryByRole("button", { name: "查看Revit 信息读取检查详情" })).not.toBeInTheDocument();
     expect(screen.queryByText(/完整切流/)).not.toBeInTheDocument();
     screen.getByRole("button", { name: "运行全部 8 项检查" }).click();
     expect(onRun).toHaveBeenCalledWith(suite.id);
@@ -88,6 +89,8 @@ describe("AcceptanceSuitePanel", () => {
     expect(screen.getByText("1/2")).toBeInTheDocument();
     expect(screen.getAllByText("0/2")).toHaveLength(3);
     screen.getByRole("button", { name: "查看本次结果" }).click();
+    expect(onViewRun).toHaveBeenCalledWith(latest.run_id);
+    screen.getByRole("button", { name: "查看基础连接检查详情" }).click();
     expect(onViewRun).toHaveBeenCalledWith(latest.run_id);
   });
 
