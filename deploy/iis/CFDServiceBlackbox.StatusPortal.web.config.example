@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Fail-closed IIS/ARR example for the read-only Status Portal.
+
+  This file is a template, not a deployable configuration. Replace every
+  __PLACEHOLDER__ with an enterprise-approved value in the IIS site copy.
+  Never add a certificate private key, credential, real host name, or approved
+  network range to the repository.
+
+  Server prerequisites configured outside this file:
+  - an HTTPS-only IIS binding with the approved certificate;
+  - URL Rewrite, Application Request Routing, and IP and Domain Restrictions;
+  - ARR proxy enabled at server scope with preserveHostHeader disabled;
+  - no IIS binding or firewall exposure for ports 43120 or 43121.
+-->
+<configuration>
+  <system.webServer>
+    <!-- Never retain a green projection after the 30-second application cache. -->
+    <caching enabled="false" enableKernelCache="false" />
+    <security>
+      <!-- The unresolved placeholders intentionally prevent accidental use. -->
+      <ipSecurity allowUnlisted="false" denyAction="Forbidden">
+        <add ipAddress="__APPROVED_IPV4_NETWORK__"
+             subnetMask="__APPROVED_IPV4_MASK__"
+             allowed="true" />
+      </ipSecurity>
+    </security>
+
+    <rewrite>
+      <rules>
+        <clear />
+
+        <rule name="Reject non-read methods" stopProcessing="true">
+          <match url=".*" />
+          <conditions>
+            <add input="{REQUEST_METHOD}" pattern="^(GET|HEAD|OPTIONS)$" negate="true" />
+          </conditions>
+          <action type="CustomResponse"
+                  statusCode="405"
+                  statusReason="Method Not Allowed"
+                  statusDescription="The read-only status portal does not accept this method." />
+        </rule>
+
+        <rule name="Reject unapproved host" stopProcessing="true">
+          <match url=".*" />
+          <conditions>
+            <add input="{HTTP_HOST}"
+                 pattern="^__APPROVED_PORTAL_HOST_REGEX__(?::443)?$"
+                 negate="true" />
+          </conditions>
+          <action type="CustomResponse"
+                  statusCode="404"
+                  statusReason="Not Found"
+                  statusDescription="The requested resource was not found." />
+        </rule>
+
+        <rule name="Proxy status overview" stopProcessing="true">
+          <match url="^api/v1/status-overview/?$" ignoreCase="false" />
+          <action type="Rewrite"
+                  url="http://127.0.0.1:43121/api/v1/status-overview"
+                  appendQueryString="false" />
+        </rule>
+
+        <rule name="Proxy fixed check details" stopProcessing="true">
+          <match url="^api/v1/checks/(service-entry|install-update|agent-command|executor|command-isolation|ai-session|skill-package)/?$"
+                 ignoreCase="false" />
+          <action type="Rewrite"
+                  url="http://127.0.0.1:43121/api/v1/checks/{R:1}"
+                  appendQueryString="false" />
+        </rule>
+
+        <rule name="Reject every other API and runtime path" stopProcessing="true">
+          <match url="^(api|runtime)(/.*)?$" ignoreCase="true" />
+          <action type="CustomResponse"
+                  statusCode="404"
+                  statusReason="Not Found"
+                  statusDescription="The requested resource was not found." />
+        </rule>
+
+        <rule name="Proxy fixed portal static resources" stopProcessing="true">
+          <match url="^(|index[.]html|favicon[.]svg|assets/[A-Za-z0-9._-]+)$"
+                 ignoreCase="false" />
+          <action type="Rewrite"
+                  url="http://127.0.0.1:43121/{R:0}"
+                  appendQueryString="false" />
+        </rule>
+
+        <rule name="Reject every other path" stopProcessing="true">
+          <match url=".*" />
+          <action type="CustomResponse"
+                  statusCode="404"
+                  statusReason="Not Found"
+                  statusDescription="The requested resource was not found." />
+        </rule>
+      </rules>
+    </rewrite>
+
+    <httpProtocol>
+      <customHeaders>
+        <remove name="X-Powered-By" />
+        <add name="Strict-Transport-Security" value="max-age=31536000" />
+      </customHeaders>
+    </httpProtocol>
+  </system.webServer>
+</configuration>

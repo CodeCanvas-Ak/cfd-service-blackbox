@@ -89,6 +89,7 @@ git diff --check
 | 调度配置、计划或台账 | 默认零请求、固定 `automated-suite-v1`/46 项主线、三种 cadence、最长 7 天独立授权、授权撤销、occurrence 最近 20/最大 100、安全恢复、单次触发、防重复、无排队/重试/补跑、非 PASS/坏证据暂停、重启恢复；旧 Foundation 计划只读冻结 | README、BLACKBOX、TESTING、REPO_MAP、handoff |
 | React 前端 | typecheck、lint、Vitest、build；桌面网页端 hash 模块导航、单模块显示、刷新和浏览器历史；Playwright 只用模拟 API 或默认阻断态 | 不把页面测试写成现场 PASS |
 | 内网只读状态门户 | 独立 bundle 只调用 public GET；四态、七类覆盖、最近五轮、脱敏详情、数据过期；控制面/capability/runtime/写方法不可达 | ARCHITECTURE、THREAT_MODEL、REPO_MAP、handoff |
+| 状态门户部署工具 | 离线 fake portal 验证公共字段白名单、七类键、写方法/控制面/runtime 拒绝及失联 UNKNOWN；Release 包与 43120 apphost 保持分离 | STATUS_PORTAL、THREAT_MODEL、发布 manifest；不构成现场 PASS |
 | 回归趋势与基线对比 | 同场景终态筛选、默认上一次/切换旧基线、步骤新增异常与恢复、耗时差、证据完整性、单记录空态、浏览器流程 | 历史趋势不外推为当前现场 PASS |
 | 启动脚本或工作目录 | 先核对 43120；验证根目录启动、loopback、配置/runtime 归属 | README、REPO_MAP、handoff |
 | 纯 Markdown | 本地链接、命令、路径、术语、秘密与过期事实检查 | 当前状态变化只改 handoff |

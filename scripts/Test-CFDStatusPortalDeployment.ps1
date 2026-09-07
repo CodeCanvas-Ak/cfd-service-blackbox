@@ -1,0 +1,216 @@
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory = $true)]
+    [Uri] $PortalBaseUri,
+    [switch] $AllowLoopbackHttp,
+    [string] $TestMachineHost,
+    [switch] $ExpectSourceUnavailable,
+    [ValidateRange(1, 30)]
+    [int] $SourceUnavailableTimeoutSeconds = 30,
+    [ValidateRange(1, 60)]
+    [int] $RequestTimeoutSeconds = 10
+)
+
+$ErrorActionPreference = 'Stop'
+$fixedCheckKeys = @(
+    'service-entry',
+    'install-update',
+    'agent-command',
+    'executor',
+    'command-isolation',
+    'ai-session',
+    'skill-package'
+)
+$validStates = @('HEALTHY', 'CHECKING', 'ATTENTION', 'UNKNOWN')
+
+Add-Type -AssemblyName System.Net.Http
+
+if (-not $PortalBaseUri.IsAbsoluteUri) {
+    throw 'PortalBaseUri must be an absolute URI.'
+}
+if ($PortalBaseUri.UserInfo -or $PortalBaseUri.Query -or $PortalBaseUri.Fragment -or $PortalBaseUri.AbsolutePath -ne '/') {
+    throw 'PortalBaseUri must contain only the portal origin and a trailing slash.'
+}
+if ($PortalBaseUri.Scheme -ne 'https') {
+    if (-not $AllowLoopbackHttp -or $PortalBaseUri.Scheme -ne 'http' -or $PortalBaseUri.Host -ne '127.0.0.1') {
+        throw 'PortalBaseUri must use HTTPS. HTTP is allowed only for explicit 127.0.0.1 self-test with -AllowLoopbackHttp.'
+    }
+}
+
+function Assert-Condition([bool] $Condition, [string] $Message) {
+    if (-not $Condition) { throw "Status portal deployment validation failed: $Message" }
+}
+
+function Assert-ExactProperties($Object, [string[]] $Expected, [string] $Context) {
+    Assert-Condition ($null -ne $Object) "$Context is missing"
+    $actual = @($Object.PSObject.Properties | ForEach-Object { $_.Name })
+    $missing = @($Expected | Where-Object { $actual -notcontains $_ })
+    $extra = @($actual | Where-Object { $Expected -notcontains $_ })
+    Assert-Condition ($missing.Count -eq 0) "$Context is missing properties: $($missing -join ', ')"
+    Assert-Condition ($extra.Count -eq 0) "$Context contains non-public properties: $($extra -join ', ')"
+}
+
+function Assert-NoSensitiveContent([string] $Json, [string] $Context) {
+    $forbiddenProperty = '(?i)"(?:run_id|scenario_id|batch_id|case_id|monitor_request_id|monitor_profile_id|http_status|observed_code|evidence_url|authorization|fingerprint|prompt|token|hash|path|endpoint|device|credential|cookie)"\s*:'
+    $forbiddenValue = '(?i)(?:https?://|/api/|/runtime/|[a-z]:\\|\\\\|bearer\s+|sha256:|xza000766616|[a-f0-9]{64}|\bat\s+[a-z0-9_.]+\([^\r\n]*:\d+\))'
+    Assert-Condition ($Json -notmatch $forbiddenProperty) "$Context exposes a forbidden technical property"
+    Assert-Condition ($Json -notmatch $forbiddenValue) "$Context appears to expose a URL, path, credential, hash, host, or stack trace"
+}
+
+$handler = New-Object System.Net.Http.HttpClientHandler
+$handler.AllowAutoRedirect = $false
+$handler.UseCookies = $false
+$handler.UseProxy = $false
+$client = New-Object System.Net.Http.HttpClient($handler)
+$client.Timeout = [TimeSpan]::FromSeconds($RequestTimeoutSeconds)
+$client.DefaultRequestHeaders.UserAgent.ParseAdd('CFDServiceBlackbox-StatusPortal-DeploymentCheck/1.0')
+
+function Send-PortalRequest([string] $Method, [string] $Path) {
+    $requestUri = New-Object Uri($PortalBaseUri, $Path.TrimStart('/'))
+    $request = New-Object System.Net.Http.HttpRequestMessage((New-Object System.Net.Http.HttpMethod($Method)), $requestUri)
+    try {
+        $response = $client.SendAsync($request).GetAwaiter().GetResult()
+        try {
+            $body = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+            $hasSetCookie = $response.Headers.Contains('Set-Cookie') -or $response.Content.Headers.Contains('Set-Cookie')
+            return [pscustomobject]@{
+                StatusCode = [int] $response.StatusCode
+                Body = $body
+                HasSetCookie = $hasSetCookie
+                ContentType = if ($response.Content.Headers.ContentType) { $response.Content.Headers.ContentType.MediaType } else { $null }
+            }
+        }
+        finally {
+            $response.Dispose()
+        }
+    }
+    finally {
+        $request.Dispose()
+    }
+}
+
+function Read-PublicJson([string] $Path, [string] $Context) {
+    $response = Send-PortalRequest 'GET' $Path
+    Assert-Condition ($response.StatusCode -eq 200) "$Context returned HTTP $($response.StatusCode), expected 200"
+    Assert-Condition (-not $response.HasSetCookie) "$Context returned Set-Cookie"
+    Assert-Condition ($response.ContentType -eq 'application/json') "$Context did not return application/json"
+    Assert-NoSensitiveContent $response.Body $Context
+    try {
+        return $response.Body | ConvertFrom-Json
+    }
+    catch {
+        throw "Status portal deployment validation failed: $Context returned invalid JSON."
+    }
+}
+
+function Assert-PublicCheck($Check, [string] $ExpectedKey, [string] $Context) {
+    Assert-ExactProperties $Check @('key', 'name', 'state', 'checked_at_utc', 'duration_ms', 'reason', 'recent_states') $Context
+    Assert-Condition ([string]$Check.key -ceq $ExpectedKey) "$Context returned an unexpected check key"
+    Assert-Condition ($validStates -ccontains [string]$Check.state) "$Context returned an invalid state"
+    foreach ($state in @($Check.recent_states)) {
+        Assert-Condition ($validStates -ccontains [string]$state) "$Context returned an invalid recent state"
+    }
+}
+
+try {
+    $overview = Read-PublicJson '/api/v1/status-overview' 'status overview'
+    Assert-ExactProperties $overview @(
+        'state', 'headline', 'summary', 'source_available', 'generated_at_utc', 'source_data_at_utc',
+        'valid_until_utc', 'last_complete_check_at_utc', 'covered_checks', 'total_checks',
+        'recent_passed_rounds', 'recent_round_count', 'environment_ready', 'evidence_healthy',
+        'recent_rounds', 'checks'
+    ) 'status overview'
+    Assert-Condition ($validStates -ccontains [string]$overview.state) 'status overview returned an invalid state'
+    Assert-Condition ([int]$overview.total_checks -eq 7) 'status overview total_checks is not 7'
+    Assert-Condition (@($overview.checks).Count -eq 7) 'status overview does not contain exactly seven checks'
+    $overviewKeys = @($overview.checks | ForEach-Object { [string]$_.key })
+    foreach ($key in $fixedCheckKeys) {
+        Assert-Condition ($overviewKeys -ccontains $key) "status overview is missing fixed check $key"
+    }
+    foreach ($check in @($overview.checks)) {
+        Assert-PublicCheck $check ([string]$check.key) "status overview check $($check.key)"
+    }
+    foreach ($round in @($overview.recent_rounds)) {
+        Assert-ExactProperties $round @('state', 'checked_at_utc', 'duration_ms', 'covered_checks', 'total_checks') 'recent round'
+        Assert-Condition ($validStates -ccontains [string]$round.state) 'recent round returned an invalid state'
+    }
+
+    foreach ($key in $fixedCheckKeys) {
+        $detail = Read-PublicJson "/api/v1/checks/$key" "check detail $key"
+        Assert-ExactProperties $detail @('key', 'name', 'state', 'checked_at_utc', 'duration_ms', 'reason', 'recent_states', 'steps') "check detail $key"
+        Assert-Condition ([string]$detail.key -ceq $key) "check detail $key returned a different key"
+        Assert-Condition ($validStates -ccontains [string]$detail.state) "check detail $key returned an invalid state"
+        foreach ($state in @($detail.recent_states)) {
+            Assert-Condition ($validStates -ccontains [string]$state) "check detail $key returned an invalid recent state"
+        }
+        foreach ($step in @($detail.steps)) {
+            Assert-ExactProperties $step @('name', 'state', 'explanation') "check detail $key step"
+            Assert-Condition ($validStates -ccontains [string]$step.state) "check detail $key returned an invalid step state"
+        }
+    }
+
+    foreach ($path in @(
+        '/api/control-capability',
+        '/api/runs',
+        '/api/schedules',
+        '/api/acceptance-batches',
+        '/runtime/blackbox-runs/forbidden/result.json'
+    )) {
+        $response = Send-PortalRequest 'GET' $path
+        Assert-Condition ($response.StatusCode -eq 404) "$path returned HTTP $($response.StatusCode), expected 404"
+        Assert-Condition (-not $response.HasSetCookie) "$path returned Set-Cookie"
+        Assert-Condition ($response.ContentType -ne 'text/html') "$path was served by a static-site fallback"
+    }
+
+    $writePaths = @(
+        '/api/v1/status-overview',
+        '/api/v1/checks/service-entry',
+        '/api/control-capability',
+        '/runtime/blackbox-runs/forbidden/result.json'
+    )
+    foreach ($method in @('POST', 'PUT', 'PATCH', 'DELETE')) {
+        foreach ($path in $writePaths) {
+            $response = Send-PortalRequest $method $path
+            Assert-Condition ($response.StatusCode -eq 405) "$method $path returned HTTP $($response.StatusCode), expected 405"
+            Assert-Condition (-not $response.HasSetCookie) "$method $path returned Set-Cookie"
+        }
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace($TestMachineHost)) {
+        Assert-Condition ($TestMachineHost -match '^[A-Za-z0-9.-]+$') 'TestMachineHost contains unsupported characters'
+        foreach ($port in @(43120, 43121)) {
+            $tcpClient = New-Object System.Net.Sockets.TcpClient
+            try {
+                $async = $tcpClient.BeginConnect($TestMachineHost, $port, $null, $null)
+                $connected = $async.AsyncWaitHandle.WaitOne(2000, $false)
+                if ($connected) {
+                    try { $tcpClient.EndConnect($async) } catch { }
+                }
+                Assert-Condition (-not $tcpClient.Connected) "$TestMachineHost exposes TCP $port directly"
+            }
+            finally {
+                $tcpClient.Close()
+            }
+        }
+    }
+
+    if ($ExpectSourceUnavailable) {
+        $deadline = [DateTimeOffset]::UtcNow.AddSeconds($SourceUnavailableTimeoutSeconds)
+        $observedUnknown = $false
+        do {
+            $current = Read-PublicJson '/api/v1/status-overview' 'source-unavailable polling overview'
+            if ([string]$current.state -ceq 'UNKNOWN' -and $current.source_available -eq $false) {
+                $observedUnknown = $true
+                break
+            }
+            Start-Sleep -Milliseconds 500
+        } while ([DateTimeOffset]::UtcNow -lt $deadline)
+        Assert-Condition $observedUnknown "portal did not report UNKNOWN with source_available=false within $SourceUnavailableTimeoutSeconds seconds"
+    }
+
+    Write-Output "Status portal deployment contract passed: origin=$($PortalBaseUri.GetLeftPart([UriPartial]::Authority)); checks=7; field_acceptance=NOT_EXECUTED"
+}
+finally {
+    $client.Dispose()
+    $handler.Dispose()
+}

@@ -4,7 +4,7 @@
 
 ## 1. 当前结论
 
-- 已在 topic branch `feat/intranet-status-portal` 完成独立的内网只读状态门户；本轮提交为 `7e286c1`（`feat: add intranet readonly status portal`），尚未成功推送。
+- 已在 topic branch `feat/intranet-status-portal` 完成独立的内网只读状态门户及部署工具；当前分支包含门户基线与部署就绪加固两项已提交变更，待通过 PR 交付。
 - 现有 ProofBoard 后台继续固定为 `127.0.0.1:43120`，不向内网发布；新门户固定为 `127.0.0.1:43121`，只能由同机企业 HTTPS 反向代理发布。
 - 门户只读取后台已有的 GET 状态和 `monitor-suite-v1` 结果，不创建 run、不改变计划、不访问正式目标，也不提供后台跳转或写操作。
 - “正常”只在最近一轮七类固定检查完整、全部 `PASSED`、全部 `evidence_integrity=VERIFIED`、运行门禁与计划健康，并且仍在下一预期检查时点加 30 分钟宽限内时成立；缺失、过期、连接失败或不可验证均 fail-closed 为 `UNKNOWN` 或 `ATTENTION`。
@@ -27,15 +27,19 @@
 - `status-portal/`：独立 React/Vite 页面，首屏总状态和更新时间、四项关键指标、七项检查、最近五轮、脱敏步骤详情、同构加载骨架、错误恢复和窄屏单列布局。
 - 刷新失败时保留上次记录用于上下文，但总状态、检查卡、历史状态点和近期轮次全部中性化为“未知/上次记录”，不会继续显示缓存绿灯。
 - `Start-CFDStatusPortal.ps1` 在启动前校验 43121 归属，构建前台与 apphost，后台不可达时仍以 `UNKNOWN` 启动，不代替后台启动。
+- 聚合器现在按内部 `run_id` 识别并用活动详情替换历史中的同一条 run，避免合法运行中状态因重复记录误报 `ATTENTION`；最近完整轮次从全部已读取轮次寻找，最近五轮仅用于展示。
+- cadence 只作为预期复核周期，即使执行计划保持禁用也可计算有效期；这不会启用计划、创建 run 或暗示七类主线自动执行。后台状态、指标、历史或计划 DTO 缺少必需字段时整次读取视为不可信并转 `UNKNOWN`。
+- 新增独立门户 Release 发布器、跨机部署验收脚本、PowerShell 5.1 离线自测与 fail-closed IIS/ARR 示例。候选/正式包不含 43120 apphost 或 IIS in-process 配置，固定记录 `field_acceptance=NOT_EXECUTED`。
 - Solution、CI、Dependabot、仓库卫生、离线 SBOM/许可证清单及 README/架构/测试/威胁模型/运行手册已同步覆盖门户。
 
 ## 4. 本轮验证
 
 - 原 ProofBoard：`npm ci`、typecheck、lint、117/117 Vitest、production build、10/10 Playwright 通过。
 - 新门户前端：`npm ci`、typecheck、lint、16/16 Vitest、production build 通过。
-- .NET SDK：`8.0.423`；Solution Release build 通过，原项目 253/253 测试、门户 43/43 测试通过。
+- .NET SDK：`8.0.423`；Solution Release build 通过，原项目 253/253 测试、门户 47/47 测试通过。
 - 门户 API 测试覆盖公共字段白名单、无 Cookie、四种写方法在四类路径上的 405、runtime 404、根页面和生产 JS 资产可读取。
-- 恢复工具、干净安装 fixture、更新/回滚 fixture、供应链 inventory/policy、仓库卫生、监测脚本与 WebSocket 离线自测全部通过；`git diff --check` 通过。
+- 恢复工具、干净安装 fixture、更新/回滚 fixture、人工材料 fixture、供应链 inventory/policy、仓库卫生和状态门户部署工具离线自测全部通过；`git diff --check` 通过。
+- 独立 `win-x64` framework-dependent candidate 包已真实生成并复核：包含生产前端、门户 apphost、部署模板/文档/验收工具、manifest 和 SHA index；不含 43120 apphost，正式漏洞报告门禁未执行，因此不能称为正式发布包。
 - Chromium 实测桌面 1280×800 与窄屏 390×844：首屏先显示总状态和更新时间，七项检查可见，详情弹窗可打开；窄屏 `scrollWidth=clientWidth=390`，无横向溢出。
 - 浏览器资源请求仅同源 GET（状态总览与检查详情），没有外部资源、写请求、Cookie、console error 或 warning。
 - NuGet restore/build 仅出现 `NU1900`：当前无法读取 `https://api.nuget.org/v3/index.json` 漏洞数据；构建和测试未失败，离线供应链候选门禁已通过，但这不等于正式漏洞审查完成。
@@ -44,8 +48,8 @@
 
 - 当前唯一远端仍为批准的私有 `https://github.com/CodeCanvas-Ak/cfd-service-blackbox.git`。
 - 仓库 Git `http.proxy`/`https.proxy` 仍指向未监听的 `127.0.0.1:7890`；未修改永久配置。
-- 本轮用命令级空代理成功 fetch 到 `main`（远端 main 仍为 `36b6b95030fa873deb6e9aa04aee00598614c78b`），随后尝试 push topic branch，失败为无法连接 `github.com:443`；没有修改永久代理配置，没有创建 PR。
-- 完成代码审阅和提交后，若网络恢复，只能按 `CONTRIBUTING.md` 使用命令级空代理 push topic branch，创建 PR，等待必需 `quality`，解决讨论后 rebase merge；不得直推 `main`、force-push 或删除远端内容。
+- 本轮使用命令级空代理已成功 fetch，远端 `main` 仍为 `36b6b95030fa873deb6e9aa04aee00598614c78b`，当前 topic branch 比它领先；没有修改永久代理配置。
+- 完成提交后按 `CONTRIBUTING.md` push topic branch、创建 PR、等待必需 `quality`，解决讨论后 rebase merge；不得直推 `main`、force-push 或删除远端内容。
 
 ## 6. 保留的现场验收状态
 
@@ -63,7 +67,7 @@
 
 ## 8. 下一步
 
-1. 审阅完整 diff 与敏感信息扫描结果，创建 Conventional Commit。
-2. 网络可用时按受保护分支流程 push、建 PR、等待 `quality` 并 rebase merge。
-3. 由企业网络负责人提供批准的内网域名/证书/网段和代理方案后，按 `docs/operations/STATUS_PORTAL.md` 部署，只代理 43121。
-4. 在授权窗口内启动 43120 后验证门户对已有七类结果的 `HEALTHY/CHECKING/ATTENTION/UNKNOWN` 投影；不得为页面演示新建 run 或访问正式目标。
+1. 审阅完整 diff 与敏感信息扫描结果，创建 Conventional Commit；随后按受保护分支流程 push、建 PR、等待 `quality` 并 rebase merge。
+2. 由企业网络负责人提供批准的内网域名/证书/网段、最小权限 supervisor 和代理方案后，使用独立 Release 包及 `docs/operations/STATUS_PORTAL.md` 部署，只代理 43121。
+3. 从另一台批准内网机器运行 `Test-CFDStatusPortalDeployment.ps1`，验证 HTTPS 公共接口、写方法拒绝及 43120/43121 直连阻断。
+4. 在单独授权窗口内启动/停止 43120，验证门户对已有七类结果的四态投影与 30 秒内失联 UNKNOWN；不得为页面演示新建 run 或访问正式目标。

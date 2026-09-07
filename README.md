@@ -68,7 +68,7 @@ dotnet test .\CFDServiceBlackbox.sln -c Release --no-build --no-restore
 
 这些命令只做离线质量验证，不启动服务、不创建 run、不访问正式入口，也不构成现场 PASS。
 
-`status-portal/` 是独立的只读 React 构建，`src/CFDServiceBlackbox.StatusPortal/` 是独立的 43121 状态投影进程。它只展示 `monitor-suite-v1` 已经产生的七类检查结果，不执行或调度测试。部署、反向代理白名单和状态口径见 [`docs/operations/STATUS_PORTAL.md`](./docs/operations/STATUS_PORTAL.md)。
+`status-portal/` 是独立的只读 React 构建，`src/CFDServiceBlackbox.StatusPortal/` 是独立的 43121 状态投影进程。它只展示 `monitor-suite-v1` 已经产生的七类检查结果，不执行或调度测试。`scripts/Publish-CFDStatusPortal.ps1` 生成不含控制面 apphost 的独立候选/正式包，`scripts/Test-CFDStatusPortalDeployment.ps1` 从本机或批准的内网机器验证公共 DTO、写方法拒绝、敏感字段和端口隔离；这些工具都不会创建 run 或访问正式目标。部署、反向代理白名单和状态口径见 [`docs/operations/STATUS_PORTAL.md`](./docs/operations/STATUS_PORTAL.md)。
 
 ## 默认安全态启动
 

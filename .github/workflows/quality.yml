@@ -62,6 +62,10 @@ jobs:
       - name: Status portal production build
         run: npm run build --prefix ./status-portal
 
+      - name: Status portal deployment tools
+        shell: powershell
+        run: ./scripts/Test-StatusPortalDeploymentTools.ps1
+
       - name: Install Playwright Chromium
         run: npx --prefix ./frontend playwright install chromium
 

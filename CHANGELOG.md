@@ -11,6 +11,7 @@
 - 单一 SemVer 来源、受控内部离线发布包和 SHA-256 制品清单。
 - runtime 备份、完整性校验、恢复 dry-run/应用工具及保留策略。
 - `SECURITY.md`、威胁模型和安全事件响应 Runbook。
+- 独立的内网只读状态门户、fail-closed IIS/ARR 示例、独立 Release 包和跨机只读部署验收工具。
 
 ### Changed
 

@@ -72,17 +72,17 @@ public sealed record RunnerSourceSnapshot(
 
 public sealed record RunnerStatusSource
 {
-    [JsonPropertyName("service")] public string? Service { get; init; }
-    [JsonPropertyName("state")] public string? State { get; init; }
+    [JsonRequired, JsonPropertyName("service")] public string? Service { get; init; }
+    [JsonRequired, JsonPropertyName("state")] public string? State { get; init; }
     [JsonPropertyName("active_run_id")] public string? ActiveRunId { get; init; }
-    [JsonPropertyName("target_access_enabled")] public bool TargetAccessEnabled { get; init; }
-    [JsonPropertyName("target_service_configured")] public bool TargetServiceConfigured { get; init; }
-    [JsonPropertyName("readonly_access_enabled")] public bool ReadOnlyAccessEnabled { get; init; }
-    [JsonPropertyName("release_metadata_configured")] public bool ReleaseMetadataConfigured { get; init; }
-    [JsonPropertyName("allow_executor_observation")] public bool AllowExecutorObservation { get; init; }
-    [JsonPropertyName("allow_command_tests")] public bool AllowCommandTests { get; init; }
-    [JsonPropertyName("ai_command_orchestration_enabled")] public bool AiCommandOrchestrationEnabled { get; init; }
-    [JsonPropertyName("skill_package_enabled")] public bool SkillPackageEnabled { get; init; }
+    [JsonRequired, JsonPropertyName("target_access_enabled")] public bool TargetAccessEnabled { get; init; }
+    [JsonRequired, JsonPropertyName("target_service_configured")] public bool TargetServiceConfigured { get; init; }
+    [JsonRequired, JsonPropertyName("readonly_access_enabled")] public bool ReadOnlyAccessEnabled { get; init; }
+    [JsonRequired, JsonPropertyName("release_metadata_configured")] public bool ReleaseMetadataConfigured { get; init; }
+    [JsonRequired, JsonPropertyName("allow_executor_observation")] public bool AllowExecutorObservation { get; init; }
+    [JsonRequired, JsonPropertyName("allow_command_tests")] public bool AllowCommandTests { get; init; }
+    [JsonRequired, JsonPropertyName("ai_command_orchestration_enabled")] public bool AiCommandOrchestrationEnabled { get; init; }
+    [JsonRequired, JsonPropertyName("skill_package_enabled")] public bool SkillPackageEnabled { get; init; }
 
     public bool IsEnvironmentReady =>
         string.Equals(Service, "online", StringComparison.OrdinalIgnoreCase) &&
@@ -94,33 +94,34 @@ public sealed record RunnerStatusSource
 
 public sealed record RunnerMetricsSource
 {
-    [JsonPropertyName("ready")] public bool Ready { get; init; }
-    [JsonPropertyName("service_state")] public string ServiceState { get; init; } = string.Empty;
-    [JsonPropertyName("evidence_warning_count")] public int EvidenceWarningCount { get; init; }
-    [JsonPropertyName("schedule_suspended")] public bool ScheduleSuspended { get; init; }
+    [JsonRequired, JsonPropertyName("ready")] public bool Ready { get; init; }
+    [JsonRequired, JsonPropertyName("service_state")] public string ServiceState { get; init; } = string.Empty;
+    [JsonRequired, JsonPropertyName("evidence_warning_count")] public int EvidenceWarningCount { get; init; }
+    [JsonRequired, JsonPropertyName("schedule_suspended")] public bool ScheduleSuspended { get; init; }
 }
 
 public sealed record RunnerHistorySource
 {
-    [JsonPropertyName("runs")] public IReadOnlyList<RunnerRunSource> Runs { get; init; } = [];
-    [JsonPropertyName("warnings")] public IReadOnlyList<object> Warnings { get; init; } = [];
+    [JsonRequired, JsonPropertyName("runs")] public IReadOnlyList<RunnerRunSource> Runs { get; init; } = [];
+    [JsonRequired, JsonPropertyName("warnings")] public IReadOnlyList<object> Warnings { get; init; } = [];
 }
 
 public sealed record RunnerSchedulesSource
 {
-    [JsonPropertyName("schedules")] public IReadOnlyList<RunnerScheduleSource> Schedules { get; init; } = [];
+    [JsonRequired, JsonPropertyName("schedules")] public IReadOnlyList<RunnerScheduleSource> Schedules { get; init; } = [];
 }
 
 public sealed record RunnerRunSource
 {
-    [JsonPropertyName("scenario_id")] public string ScenarioId { get; init; } = string.Empty;
-    [JsonPropertyName("state")] public string State { get; init; } = string.Empty;
-    [JsonPropertyName("started_at_utc")] public DateTimeOffset StartedAtUtc { get; init; }
+    [JsonPropertyName("run_id")] public string? RunId { get; init; }
+    [JsonRequired, JsonPropertyName("scenario_id")] public string ScenarioId { get; init; } = string.Empty;
+    [JsonRequired, JsonPropertyName("state")] public string State { get; init; } = string.Empty;
+    [JsonRequired, JsonPropertyName("started_at_utc")] public DateTimeOffset StartedAtUtc { get; init; }
     [JsonPropertyName("ended_at_utc")] public DateTimeOffset? EndedAtUtc { get; init; }
     [JsonPropertyName("duration_ms")] public long? DurationMs { get; init; }
     [JsonPropertyName("evidence_integrity")] public string? EvidenceIntegrity { get; init; }
-    [JsonPropertyName("provenance")] public RunnerProvenanceSource? Provenance { get; init; }
-    [JsonPropertyName("steps")] public IReadOnlyList<RunnerStepSource> Steps { get; init; } = [];
+    [JsonRequired, JsonPropertyName("provenance")] public RunnerProvenanceSource? Provenance { get; init; }
+    [JsonRequired, JsonPropertyName("steps")] public IReadOnlyList<RunnerStepSource> Steps { get; init; } = [];
 }
 
 public sealed record RunnerStepSource
@@ -131,9 +132,9 @@ public sealed record RunnerStepSource
 
 public sealed record RunnerProvenanceSource
 {
-    [JsonPropertyName("run_origin")] public string? RunOrigin { get; init; }
-    [JsonPropertyName("monitor_profile_id")] public string? MonitorProfileId { get; init; }
-    [JsonPropertyName("monitor_request_id")] public string? MonitorRequestId { get; init; }
+    [JsonRequired, JsonPropertyName("run_origin")] public string? RunOrigin { get; init; }
+    [JsonRequired, JsonPropertyName("monitor_profile_id")] public string? MonitorProfileId { get; init; }
+    [JsonRequired, JsonPropertyName("monitor_request_id")] public string? MonitorRequestId { get; init; }
 }
 
 public sealed record RunnerScheduleSource
