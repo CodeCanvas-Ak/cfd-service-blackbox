@@ -27,19 +27,24 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
 
     public StatusOverview Aggregate(RunnerSourceSnapshot source, DateTimeOffset now)
     {
-        var runs = source.Runs
-            .Concat(source.ActiveRun is null ? [] : [source.ActiveRun])
-            .Where(IsMonitorRun)
-            .ToArray();
-        var rounds = runs
+        var runs = source.Runs.Where(IsMonitorRun).ToList();
+        if (source.ActiveRun is { } activeRun && IsMonitorRun(activeRun))
+        {
+            var persistedIndex = runs.FindIndex(run => RepresentsSameRun(run, activeRun));
+            if (persistedIndex >= 0)
+                runs[persistedIndex] = activeRun;
+            else
+                runs.Add(activeRun);
+        }
+        var allRounds = runs
             .GroupBy(run => run.Provenance!.MonitorRequestId!, StringComparer.Ordinal)
             .Select(MonitorRound.Create)
             .OrderByDescending(round => round.SortTime)
-            .Take(5)
             .ToArray();
+        var rounds = allRounds.Take(5).ToArray();
 
         var latest = rounds.FirstOrDefault();
-        var latestComplete = rounds.FirstOrDefault(round => round.IsComplete);
+        var latestComplete = allRounds.FirstOrDefault(round => round.IsComplete);
         var schedule = source.Schedules.FirstOrDefault(item =>
             string.Equals(item.ScheduleId, CurrentSchedule, StringComparison.Ordinal));
         var validUntil = latestComplete is null
@@ -86,6 +91,19 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             evidenceHealthy,
             recentRounds,
             checkSummaries);
+    }
+
+    private static bool RepresentsSameRun(RunnerRunSource left, RunnerRunSource right)
+    {
+        if (!string.IsNullOrWhiteSpace(left.RunId) && !string.IsNullOrWhiteSpace(right.RunId))
+            return string.Equals(left.RunId, right.RunId, StringComparison.Ordinal);
+
+        return string.Equals(left.ScenarioId, right.ScenarioId, StringComparison.Ordinal) &&
+            string.Equals(
+                left.Provenance?.MonitorRequestId,
+                right.Provenance?.MonitorRequestId,
+                StringComparison.Ordinal) &&
+            left.StartedAtUtc == right.StartedAtUtc;
     }
 
     public StatusOverview SourceUnavailable(StatusOverview? previous, DateTimeOffset now)
@@ -279,9 +297,8 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
 
     private static DateTimeOffset? NextExpectedOccurrence(RunnerScheduleSource? schedule, DateTimeOffset? after)
     {
-        if (schedule is null || after is null || schedule.Legacy || schedule.ReadOnly || !schedule.Enabled ||
-            !string.Equals(schedule.TimeZone, "Asia/Shanghai", StringComparison.Ordinal) ||
-            schedule.State is not ("READY" or "AUTHORIZATION_EXPIRING" or "RUNNING"))
+        if (schedule is null || after is null || schedule.Legacy || schedule.ReadOnly ||
+            !string.Equals(schedule.TimeZone, "Asia/Shanghai", StringComparison.Ordinal))
             return null;
         if (!TimeOnly.TryParse(schedule.TimeLocal, out var scheduledTime)) return null;
         var timeZone = ResolveChinaTimeZone();

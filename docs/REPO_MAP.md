@@ -20,6 +20,7 @@ cfd-service-blackbox/
 ├─ Start-CFDServiceBlackbox.ps1      根目录启动器
 ├─ Start-CFDStatusPortal.ps1          只读门户启动器
 ├─ blackbox.config.example.json      fail-closed 配置示例
+├─ deploy/iis/                       只读门户 IIS/ARR fail-closed 示例；真实部署值不入库
 ├─ global.json                       .NET SDK 8.0.423
 ├─ frontend/                         React/TypeScript/Vite ProofBoard
 ├─ status-portal/                    独立只读 React/TypeScript/Vite 页面
@@ -50,6 +51,9 @@ cfd-service-blackbox/
 ├─ tests/CFDServiceBlackbox.Tests/   xUnit 离线测试
 ├─ tests/frontend/                   旧静态页面回归
 ├─ scripts/                          卫生、发布/runtime、受控证据、固定监测与 WebSocket 探测工具
+│  ├─ Publish-CFDStatusPortal.ps1    独立 Release 门户包、manifest 与 SHA index
+│  ├─ Test-CFDStatusPortalDeployment.ps1  本机/内网只读部署验收
+│  └─ Test-StatusPortalDeploymentTools.ps1 离线 fake portal 与工具合同自测
 ├─ docs/
 │  ├─ BLACKBOX.md                    当前自动化契约
 │  ├─ TESTING.md                     分轨测试和切流判定
@@ -123,6 +127,8 @@ Invoke-CFDBlackboxMonitor.ps1
 ```
 
 43121 不提供控制能力、运行创建、计划/验收写入或 runtime 文件；浏览器不直接访问 43120。完整发布约束见 [`operations/STATUS_PORTAL.md`](./operations/STATUS_PORTAL.md)。
+
+IIS/ARR 示例位于 [`deploy/iis/CFDServiceBlackbox.StatusPortal.web.config.example`](../deploy/iis/CFDServiceBlackbox.StatusPortal.web.config.example)。它只登记唯一 loopback upstream、两个公共 API 形态、七个固定 `checkKey` 和构建静态资源；Host、网段和证书仍由企业部署面提供，未替换占位符时不得启用站点。
 
 ## 4. 当前固定场景
 

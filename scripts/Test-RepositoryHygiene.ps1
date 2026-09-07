@@ -46,6 +46,7 @@ foreach ($requiredPath in @(
     'docs/operations/INCIDENT_RESPONSE.md',
     'docs/operations/RUNBOOK.md',
     'docs/operations/STATUS_PORTAL.md',
+    'deploy/iis/CFDServiceBlackbox.StatusPortal.web.config.example',
     'docs/operations/BACKUP_RESTORE.md',
     'docs/operations/RELEASE_ROLLBACK.md',
     'docs/ARCHITECTURE.md',
@@ -69,6 +70,9 @@ foreach ($requiredPath in @(
     'scripts/Test-UpdateRollbackFixture.ps1',
     'scripts/New-ManualAcceptanceEvidence.ps1',
     'scripts/Test-ManualAcceptanceEvidence.ps1',
+    'scripts/Publish-CFDStatusPortal.ps1',
+    'scripts/Test-CFDStatusPortalDeployment.ps1',
+    'scripts/Test-StatusPortalDeploymentTools.ps1',
     'scripts/New-SupplyChainInventory.ps1'
     'scripts/Test-SupplyChainPolicy.ps1'
 )) {
@@ -77,6 +81,55 @@ foreach ($requiredPath in @(
 $contributing = Read-RequiredFile 'CONTRIBUTING.md'
 Assert-Contains $contributing 'npm run test:e2e --prefix \.\\frontend' 'CONTRIBUTING standard frontend gate must include Playwright E2E'
 Assert-Contains $contributing 'npm run build --prefix \.\\status-portal' 'CONTRIBUTING standard gate must include the status portal build'
+Assert-Contains $contributing 'Test-StatusPortalDeploymentTools\.ps1' 'CONTRIBUTING standard gate must include status portal deployment tool tests'
+$qualityWorkflow = Read-RequiredFile '.github/workflows/quality.yml'
+Assert-Contains $qualityWorkflow 'Test-StatusPortalDeploymentTools\.ps1' 'quality workflow must run the status portal deployment tools offline test'
+$statusPortalProject = Read-RequiredFile 'src/CFDServiceBlackbox.StatusPortal/CFDServiceBlackbox.StatusPortal.csproj'
+Assert-Contains $statusPortalProject 'EnsureStatusPortalFrontendProductionBuild' 'status portal build must fail when its production frontend is missing'
+$statusPortalProgram = Read-RequiredFile 'src/CFDServiceBlackbox.StatusPortal/Program.cs'
+Assert-Contains $statusPortalProgram 'UseUrls\("http://127\.0\.0\.1:43121"\)' 'status portal listener must remain fixed to loopback 43121'
+Assert-Contains $statusPortalProgram 'BaseAddress = new Uri\("http://127\.0\.0\.1:43120"' 'status portal backend client must remain fixed to loopback 43120'
+foreach ($handlerBoundary in @('AllowAutoRedirect = false', 'UseCookies = false', 'UseProxy = false')) {
+    Assert-Contains $statusPortalProgram ([regex]::Escape($handlerBoundary)) "status portal backend client boundary is missing: $handlerBoundary"
+}
+$statusPortalSourceFiles = Get-ChildItem -LiteralPath (Join-Path $repoRoot 'status-portal/src') -Recurse -File |
+    Where-Object { $_.Extension -in @('.ts', '.tsx') }
+$forbiddenStatusPortalImports = [System.Collections.Generic.List[string]]::new()
+foreach ($sourceFile in $statusPortalSourceFiles) {
+    $sourceContent = Get-Content -LiteralPath $sourceFile.FullName -Raw
+    if ($sourceContent -match '(?i)(?:frontend[/\\]src|blackboxApi|useSchedules|useAcceptanceBatches|useRuns|api/control-capability|api/runs|api/schedules|api/acceptance-batches)') {
+        $forbiddenStatusPortalImports.Add($sourceFile.FullName.Substring($repoRoot.Length + 1))
+    }
+}
+if ($forbiddenStatusPortalImports.Count -gt 0) {
+    Fail ('status portal source crossed the read-only frontend boundary: ' + ($forbiddenStatusPortalImports -join ', '))
+}
+$statusPortalProxy = Read-RequiredFile 'deploy/iis/CFDServiceBlackbox.StatusPortal.web.config.example'
+try {
+    $parsedStatusPortalProxy = [xml]$statusPortalProxy
+} catch {
+    Fail 'status portal IIS/ARR example must be well-formed XML'
+}
+Assert-Contains $statusPortalProxy 'allowUnlisted="false"' 'status portal IIS/ARR example must fail closed for unlisted networks'
+Assert-Contains $statusPortalProxy '<caching enabled="false" enableKernelCache="false"' 'status portal IIS/ARR example must disable proxy and kernel caching'
+Assert-Contains $statusPortalProxy '__APPROVED_PORTAL_HOST_REGEX__' 'status portal IIS/ARR example must retain the approved host regex placeholder'
+Assert-Contains $statusPortalProxy '__APPROVED_IPV4_NETWORK__' 'status portal IIS/ARR example must retain the approved network placeholder'
+Assert-Contains $statusPortalProxy '__APPROVED_IPV4_MASK__' 'status portal IIS/ARR example must retain the approved network mask placeholder'
+Assert-Contains $statusPortalProxy 'url="http://127\.0\.0\.1:43121/' 'status portal IIS/ARR upstream must remain the loopback portal'
+if ($statusPortalProxy -match '<action\s+type="Rewrite"[\s\S]*?url="http://127\.0\.0\.1:43120') {
+    Fail 'status portal IIS/ARR example must never proxy the control plane'
+}
+foreach ($checkKey in @(
+    'service-entry',
+    'install-update',
+    'agent-command',
+    'executor',
+    'command-isolation',
+    'ai-session',
+    'skill-package'
+)) {
+    Assert-Contains $statusPortalProxy ([regex]::Escape($checkKey)) "status portal IIS/ARR example is missing fixed check key: $checkKey"
+}
 & (Join-Path $repoRoot 'scripts/Test-ReleaseVersion.ps1') | Out-Null
 $dependabot = Read-RequiredFile '.github/dependabot.yml'
 Assert-Contains $dependabot 'package-ecosystem: nuget' 'Dependabot must monitor the NuGet test dependencies'

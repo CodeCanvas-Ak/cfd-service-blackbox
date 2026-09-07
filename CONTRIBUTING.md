@@ -81,6 +81,7 @@ npm run typecheck --prefix .\status-portal
 npm run lint --prefix .\status-portal
 npm run test --prefix .\status-portal
 npm run build --prefix .\status-portal
+& .\scripts\Test-StatusPortalDeploymentTools.ps1
 
 dotnet restore .\CFDServiceBlackbox.sln
 dotnet build .\CFDServiceBlackbox.sln -c Release --no-restore

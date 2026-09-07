@@ -37,6 +37,30 @@ public sealed class StatusSnapshotAggregatorTests
     }
 
     [Fact]
+    public void Active_run_already_present_in_history_is_not_counted_twice()
+    {
+        var runs = Round("mon_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "PASSED", "VERIFIED").Take(2).ToList();
+        runs[1] = runs[1] with
+        {
+            RunId = "run-active",
+            State = "PENDING",
+            EndedAtUtc = null,
+            EvidenceIntegrity = null
+        };
+        var activeRun = runs[1] with
+        {
+            State = "RUNNING"
+        };
+        var source = Source(runs) with { ActiveRun = activeRun };
+
+        var overview = Aggregate(source);
+
+        Assert.Equal(PublicStatusState.CHECKING, overview.State);
+        Assert.Equal(2, overview.CoveredChecks);
+        Assert.Equal(PublicStatusState.CHECKING, overview.Checks[1].State);
+    }
+
+    [Fact]
     public void Stop_on_failure_round_is_attention_and_marks_later_checks_not_run()
     {
         var runs = Round("mon_cccccccccccccccccccccccccccccccc", "PASSED", "VERIFIED").Take(3).ToList();
@@ -86,6 +110,39 @@ public sealed class StatusSnapshotAggregatorTests
 
         Assert.Equal(PublicStatusState.UNKNOWN, overview.State);
         Assert.Null(overview.ValidUntilUtc);
+    }
+
+    [Fact]
+    public void Disabled_execution_plan_still_supplies_the_expected_review_cadence()
+    {
+        var source = Source(Round("mon_f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0", "PASSED", "VERIFIED")) with
+        {
+            Schedules = [UsableSchedule() with { Enabled = false, State = "DISABLED" }]
+        };
+
+        var overview = Aggregate(source);
+
+        Assert.Equal(PublicStatusState.HEALTHY, overview.State);
+        Assert.NotNull(overview.ValidUntilUtc);
+    }
+
+    [Fact]
+    public void Recent_display_limit_does_not_hide_the_latest_complete_round()
+    {
+        var complete = Round("mon_a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0", "PASSED", "VERIFIED");
+        var partial = Enumerable.Range(1, 6).Select(index =>
+            Round($"mon_b{index:D31}", "PASSED", "VERIFIED")[0] with
+            {
+                StartedAtUtc = Now.AddMinutes(-index),
+                EndedAtUtc = Now.AddMinutes(-index).AddSeconds(10)
+            });
+        var source = Source(partial.Concat(complete));
+
+        var overview = Aggregate(source);
+
+        Assert.Equal(5, overview.RecentRoundCount);
+        Assert.Equal(DateTimeOffset.Parse("2026-09-07T00:07:00Z"), overview.LastCompleteCheckAtUtc);
+        Assert.Equal(DateTimeOffset.Parse("2026-09-07T02:30:00Z"), overview.ValidUntilUtc);
     }
 
     [Fact]

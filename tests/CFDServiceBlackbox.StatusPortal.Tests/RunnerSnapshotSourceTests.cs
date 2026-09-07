@@ -35,12 +35,28 @@ public sealed class RunnerSnapshotSourceTests
     }
 
     [Fact]
+    public async Task Missing_required_backend_field_is_rejected_as_untrusted()
+    {
+        var handler = new RecordingHandler(omitEvidenceWarningCount: true);
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://127.0.0.1:43120") };
+
+        await Assert.ThrowsAsync<JsonException>(() =>
+            new RunnerSnapshotSource(client).ReadAsync(default));
+    }
+
+    [Fact]
     public void Run_steps_deserialize_only_case_and_state()
     {
         const string json = """
             {
+              "started_at_utc":"2026-09-07T00:00:00Z",
               "scenario_id":"service.blackbox.foundation.v3",
               "state":"FAILED",
+              "provenance":{
+                "run_origin":"MONITOR",
+                "monitor_profile_id":"monitor-suite-v1",
+                "monitor_request_id":"mon_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+              },
               "steps":[{
                 "case_id":"F3-P001-LANDING",
                 "state":"FAILED",
@@ -65,7 +81,9 @@ public sealed class RunnerSnapshotSourceTests
         Assert.DoesNotContain("SECRET_BODY", minimalJson, StringComparison.Ordinal);
     }
 
-    private sealed class RecordingHandler(bool failMetrics = false) : HttpMessageHandler
+    private sealed class RecordingHandler(
+        bool failMetrics = false,
+        bool omitEvidenceWarningCount = false) : HttpMessageHandler
     {
         public List<string> Requests { get; } = [];
         public List<HttpMethod> Methods { get; } = [];
@@ -80,7 +98,8 @@ public sealed class RunnerSnapshotSourceTests
 
             var json = path switch
             {
-                "/api/status" => "{\"service\":\"online\",\"state\":\"READY\"}",
+                "/api/status" => "{\"service\":\"online\",\"state\":\"READY\",\"target_access_enabled\":false,\"target_service_configured\":false,\"readonly_access_enabled\":false,\"release_metadata_configured\":false,\"allow_executor_observation\":false,\"allow_command_tests\":false,\"ai_command_orchestration_enabled\":false,\"skill_package_enabled\":false}",
+                "/api/metrics" when omitEvidenceWarningCount => "{\"ready\":true,\"service_state\":\"READY\",\"schedule_suspended\":false}",
                 "/api/metrics" => "{\"ready\":true,\"service_state\":\"READY\",\"evidence_warning_count\":0,\"schedule_suspended\":false}",
                 "/api/runs?page_size=200" => "{\"runs\":[],\"warnings\":[]}",
                 "/api/schedules" => "{\"schedules\":[]}",
