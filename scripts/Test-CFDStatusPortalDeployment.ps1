@@ -134,6 +134,24 @@ try {
         Assert-ExactProperties $round @('state', 'checked_at_utc', 'duration_ms', 'covered_checks', 'total_checks') 'recent round'
         Assert-Condition ($validStates -ccontains [string]$round.state) 'recent round returned an invalid state'
     }
+    if ([string]$overview.state -ceq 'HEALTHY') {
+        Assert-Condition ($overview.source_available -eq $true) 'HEALTHY requires source_available=true'
+        Assert-Condition ($overview.environment_ready -eq $true) 'HEALTHY requires environment_ready=true'
+        Assert-Condition ($overview.evidence_healthy -eq $true) 'HEALTHY requires evidence_healthy=true'
+        Assert-Condition ([int]$overview.covered_checks -eq 7) 'HEALTHY requires seven covered checks'
+        Assert-Condition (-not [string]::IsNullOrWhiteSpace([string]$overview.last_complete_check_at_utc)) 'HEALTHY requires a complete check timestamp'
+        $generatedAt = [DateTimeOffset]::Parse([string]$overview.generated_at_utc)
+        $validUntil = [DateTimeOffset]::Parse([string]$overview.valid_until_utc)
+        Assert-Condition ($validUntil -gt $generatedAt) 'HEALTHY data is already expired at generation time'
+        Assert-Condition ($validUntil -gt [DateTimeOffset]::UtcNow) 'HEALTHY data is expired at deployment validation time'
+        Assert-Condition (@($overview.checks | Where-Object { [string]$_.state -cne 'HEALTHY' }).Count -eq 0) 'HEALTHY requires every check to be HEALTHY'
+    }
+    elseif ([string]$overview.state -ceq 'CHECKING') {
+        Assert-Condition ($overview.source_available -eq $true) 'CHECKING requires source_available=true'
+        Assert-Condition ($overview.environment_ready -eq $true) 'CHECKING requires environment_ready=true'
+        Assert-Condition ($overview.evidence_healthy -eq $true) 'CHECKING requires evidence_healthy=true'
+        Assert-Condition (@($overview.checks | Where-Object { [string]$_.state -ceq 'ATTENTION' }).Count -eq 0) 'CHECKING must not contain a known failed check'
+    }
 
     foreach ($key in $fixedCheckKeys) {
         $detail = Read-PublicJson "/api/v1/checks/$key" "check detail $key"
@@ -159,7 +177,7 @@ try {
         $response = Send-PortalRequest 'GET' $path
         Assert-Condition ($response.StatusCode -eq 404) "$path returned HTTP $($response.StatusCode), expected 404"
         Assert-Condition (-not $response.HasSetCookie) "$path returned Set-Cookie"
-        Assert-Condition ($response.ContentType -ne 'text/html') "$path was served by a static-site fallback"
+        Assert-NoSensitiveContent $response.Body "$path error response"
     }
 
     $writePaths = @(
@@ -173,6 +191,7 @@ try {
             $response = Send-PortalRequest $method $path
             Assert-Condition ($response.StatusCode -eq 405) "$method $path returned HTTP $($response.StatusCode), expected 405"
             Assert-Condition (-not $response.HasSetCookie) "$method $path returned Set-Cookie"
+            Assert-NoSensitiveContent $response.Body "$method $path error response"
         }
     }
 

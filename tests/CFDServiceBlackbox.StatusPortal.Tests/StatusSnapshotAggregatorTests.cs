@@ -127,6 +127,20 @@ public sealed class StatusSnapshotAggregatorTests
     }
 
     [Fact]
+    public void Unknown_schedule_state_is_not_used_for_freshness()
+    {
+        var source = Source(Round("mon_f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1", "PASSED", "VERIFIED")) with
+        {
+            Schedules = [UsableSchedule() with { State = "CORRUPT" }]
+        };
+
+        var overview = Aggregate(source);
+
+        Assert.Equal(PublicStatusState.UNKNOWN, overview.State);
+        Assert.Null(overview.ValidUntilUtc);
+    }
+
+    [Fact]
     public void Recent_display_limit_does_not_hide_the_latest_complete_round()
     {
         var complete = Round("mon_a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0", "PASSED", "VERIFIED");

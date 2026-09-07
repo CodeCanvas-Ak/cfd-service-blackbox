@@ -45,6 +45,19 @@ public sealed class RunnerSnapshotSourceTests
     }
 
     [Fact]
+    public async Task History_is_read_through_the_fixed_cursor_until_complete()
+    {
+        var handler = new RecordingHandler(paginateHistory: true);
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://127.0.0.1:43120") };
+
+        var snapshot = await new RunnerSnapshotSource(client).ReadAsync(default);
+
+        Assert.Equal(2, snapshot.Runs.Count);
+        Assert.Contains("/api/runs?page_size=200&cursor=cursor-1", handler.Requests);
+        Assert.Equal(2, handler.Requests.Count(path => path.StartsWith("/api/runs?", StringComparison.Ordinal)));
+    }
+
+    [Fact]
     public void Run_steps_deserialize_only_case_and_state()
     {
         const string json = """
@@ -83,7 +96,8 @@ public sealed class RunnerSnapshotSourceTests
 
     private sealed class RecordingHandler(
         bool failMetrics = false,
-        bool omitEvidenceWarningCount = false) : HttpMessageHandler
+        bool omitEvidenceWarningCount = false,
+        bool paginateHistory = false) : HttpMessageHandler
     {
         public List<string> Requests { get; } = [];
         public List<HttpMethod> Methods { get; } = [];
@@ -101,12 +115,34 @@ public sealed class RunnerSnapshotSourceTests
                 "/api/status" => "{\"service\":\"online\",\"state\":\"READY\",\"target_access_enabled\":false,\"target_service_configured\":false,\"readonly_access_enabled\":false,\"release_metadata_configured\":false,\"allow_executor_observation\":false,\"allow_command_tests\":false,\"ai_command_orchestration_enabled\":false,\"skill_package_enabled\":false}",
                 "/api/metrics" when omitEvidenceWarningCount => "{\"ready\":true,\"service_state\":\"READY\",\"schedule_suspended\":false}",
                 "/api/metrics" => "{\"ready\":true,\"service_state\":\"READY\",\"evidence_warning_count\":0,\"schedule_suspended\":false}",
-                "/api/runs?page_size=200" => "{\"runs\":[],\"warnings\":[]}",
+                "/api/runs?page_size=200" when paginateHistory => HistoryPage("run-page-1", "cursor-1", true),
+                "/api/runs?page_size=200&cursor=cursor-1" when paginateHistory => HistoryPage("run-page-2", null, false),
+                "/api/runs?page_size=200" => "{\"runs\":[],\"warnings\":[],\"next_cursor\":null,\"has_more\":false}",
                 "/api/schedules" => "{\"schedules\":[]}",
                 _ => throw new InvalidOperationException($"Unexpected request: {path}")
             };
             return Task.FromResult(Json(HttpStatusCode.OK, json));
         }
+
+        private static string HistoryPage(string runId, string? nextCursor, bool hasMore) =>
+            JsonSerializer.Serialize(new
+            {
+                runs = new[]
+                {
+                    new
+                    {
+                        run_id = runId,
+                        scenario_id = "service.blackbox.foundation.v3",
+                        state = "PASSED",
+                        started_at_utc = "2026-09-07T00:00:00Z",
+                        steps = Array.Empty<object>(),
+                        provenance = (object?)null
+                    }
+                },
+                warnings = Array.Empty<object>(),
+                next_cursor = nextCursor,
+                has_more = hasMore
+            });
 
         private static HttpResponseMessage Json(HttpStatusCode status, string json) => new(status)
         {

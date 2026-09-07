@@ -34,11 +34,12 @@ Invoke-RestMethod http://127.0.0.1:43121/api/v1/status-overview
 `Start-CFDStatusPortal.ps1` 仅用于仓库内开发预览，它会构建 Debug apphost，不是生产托管方案。交付给部署面的独立 Release 候选包使用：
 
 ```powershell
+dotnet restore .\CFDServiceBlackbox.sln
 dotnet restore .\src\CFDServiceBlackbox.StatusPortal\CFDServiceBlackbox.StatusPortal.csproj -r win-x64
 & .\scripts\Publish-CFDStatusPortal.ps1
 ```
 
-候选包写入已忽略的 `artifacts/status-portal-releases/`，包含独立 app、manifest、SHA-256 index、本文、威胁模型、IIS fail-closed 示例和只读部署验收工具；不包含 43120 控制面 apphost，manifest 固定 `field_acceptance=NOT_EXECUTED`。正式包还要求干净工作区、HEAD 上匹配 `v<version>` tag 和批准的漏洞报告：
+候选包写入已忽略的 `artifacts/status-portal-releases/`，包含独立 app、manifest、SHA-256 index、离线 SBOM/许可证清单、本文、威胁模型、IIS fail-closed 示例和只读部署验收工具；不包含 43120 控制面 apphost，manifest 固定 `field_acceptance=NOT_EXECUTED`。正式包还要求干净工作区、HEAD 上匹配 `v<version>` tag 和批准的漏洞报告：
 
 ```powershell
 & .\scripts\Publish-CFDStatusPortal.ps1 `

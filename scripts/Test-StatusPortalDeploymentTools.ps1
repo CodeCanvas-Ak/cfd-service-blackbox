@@ -20,12 +20,20 @@ foreach ($requiredPattern in @(
     "'-p:IsTransformWebConfigDisabled=true'",
     "field_acceptance = 'NOT_EXECUTED'",
     "-RequireVulnerabilityReport:`$FormalRelease",
+    "New-SupplyChainInventory.ps1",
+    "third-party-licenses.json",
+    "bom.cdx.json",
     'Refusing to overwrite an existing status portal release artifact',
     'npm run build --prefix'
 )) {
     if ($publishSource -notmatch [regex]::Escape($requiredPattern)) {
         throw "Status portal publish tool is missing required contract text: $requiredPattern"
     }
+}
+
+$supplyChainSource = Get-Content -LiteralPath (Join-Path $repoRoot 'scripts\New-SupplyChainInventory.ps1') -Raw
+if ($supplyChainSource -notmatch 'bom\.cdx\.json' -or $supplyChainSource -notmatch 'third-party-licenses\.json') {
+    throw 'Supply-chain inventory script does not declare the required SBOM and license outputs.'
 }
 
 $httpGuardRejected = $false
