@@ -2,7 +2,7 @@
 
 ## 1. 更新与离线质量门
 
-Dependabot 每月检查测试项目 NuGet、`frontend/` npm 和 GitHub Actions。所有依赖 PR 与普通 PR 使用同一完整质量门：前端 typecheck/lint/unit/build/Playwright、.NET restore/build/test、恢复工具、仓库卫生和空白检查。测试配置默认阻断目标访问，不得在依赖 PR 中填入本机身份或正式目标配置。
+Dependabot 每月检查测试项目 NuGet、`frontend/` 与 `status-portal/` npm，以及 GitHub Actions。所有依赖 PR 与普通 PR 使用同一完整质量门：两个前端的 typecheck/lint/unit/build、ProofBoard Playwright、.NET restore/build/test、恢复工具、仓库卫生和空白检查。测试配置默认阻断目标访问，不得在依赖 PR 中填入本机身份或正式目标配置。
 
 仓库保留 `.github/workflows/dependency-governance.yml` 作为 GitHub Dependency Review 模板，其策略对 high/critical 默认失败并拒绝 AGPL 系列许可证。2026-08-27 起，该 workflow 因个人私有仓库未启用所需的付费 Dependency Graph / GitHub Advanced Security 能力而在 GitHub 上保持 `disabled_manually`。恢复前必须由所有者明确授权，并确认仓库能力可用；不得仅因 YAML 仍存在就假定在线检查正在执行。
 
@@ -16,7 +16,7 @@ Dependabot 每月检查测试项目 NuGet、`frontend/` npm 和 GitHub Actions�
 & .\scripts\New-SupplyChainInventory.ps1
 ```
 
-脚本只读取 `frontend/package-lock.json` 与两个 `obj/project.assets.json`，不联网，生成 Git 忽略的 `artifacts/supply-chain/third-party-licenses.json` 和 CycloneDX 1.5 `bom.cdx.json`。npm 锁文件没有许可证或 NuGet assets 不携带许可证时写 `NOASSERTION`；正式发布前必须由批准的许可证审查流程补齐，不能猜测。
+脚本只读取 `frontend/package-lock.json`、`status-portal/package-lock.json` 与四个 .NET 项目的 `obj/project.assets.json`，不联网，按包名和版本去重后生成 Git 忽略的 `artifacts/supply-chain/third-party-licenses.json` 和 CycloneDX 1.5 `bom.cdx.json`。npm 锁文件没有许可证或 NuGet assets 不携带许可证时写 `NOASSERTION`；正式发布前必须由批准的许可证审查流程补齐，不能猜测。
 
 ## 3. 高危门禁与例外
 

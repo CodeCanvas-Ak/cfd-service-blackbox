@@ -40,6 +40,12 @@ npm run test --prefix .\frontend
 npm run build --prefix .\frontend
 npm run test:e2e --prefix .\frontend
 
+npm ci --prefix .\status-portal
+npm run typecheck --prefix .\status-portal
+npm run lint --prefix .\status-portal
+npm run test --prefix .\status-portal
+npm run build --prefix .\status-portal
+
 dotnet restore .\CFDServiceBlackbox.sln
 dotnet build .\CFDServiceBlackbox.sln -c Release --no-restore
 dotnet test .\CFDServiceBlackbox.sln -c Release --no-build --no-restore
@@ -82,6 +88,7 @@ git diff --check
 | 验收批次 | schema v2 固定 7 自动+11 人工/外部轨道（共 18 条，含 AI→Command 编排和技能包下载）、legacy v1 冻结、新状态/风险例外、自动 run 完整性/授权窗/冻结环境校验、读取时重新校验；受控人工证据脚本的固定布尔键、拒绝秘密/自由文本、忽略目录与原子写；`READY_FOR_OWNER_REVIEW` 不映射为 PASS | README、BLACKBOX、REPO_MAP、handoff |
 | 调度配置、计划或台账 | 默认零请求、固定 `automated-suite-v1`/46 项主线、三种 cadence、最长 7 天独立授权、授权撤销、occurrence 最近 20/最大 100、安全恢复、单次触发、防重复、无排队/重试/补跑、非 PASS/坏证据暂停、重启恢复；旧 Foundation 计划只读冻结 | README、BLACKBOX、TESTING、REPO_MAP、handoff |
 | React 前端 | typecheck、lint、Vitest、build；桌面网页端 hash 模块导航、单模块显示、刷新和浏览器历史；Playwright 只用模拟 API 或默认阻断态 | 不把页面测试写成现场 PASS |
+| 内网只读状态门户 | 独立 bundle 只调用 public GET；四态、七类覆盖、最近五轮、脱敏详情、数据过期；控制面/capability/runtime/写方法不可达 | ARCHITECTURE、THREAT_MODEL、REPO_MAP、handoff |
 | 回归趋势与基线对比 | 同场景终态筛选、默认上一次/切换旧基线、步骤新增异常与恢复、耗时差、证据完整性、单记录空态、浏览器流程 | 历史趋势不外推为当前现场 PASS |
 | 启动脚本或工作目录 | 先核对 43120；验证根目录启动、loopback、配置/runtime 归属 | README、REPO_MAP、handoff |
 | 纯 Markdown | 本地链接、命令、路径、术语、秘密与过期事实检查 | 当前状态变化只改 handoff |

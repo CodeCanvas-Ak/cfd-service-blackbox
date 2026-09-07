@@ -12,6 +12,7 @@
 
 ```powershell
 Get-NetTCPConnection -LocalAddress '127.0.0.1' -LocalPort 43120 -State Listen -ErrorAction SilentlyContinue
+Get-NetTCPConnection -LocalAddress '127.0.0.1' -LocalPort 43121 -State Listen -ErrorAction SilentlyContinue
 if (Test-Path -LiteralPath .git) {
     git status --short --branch
     git remote -v
@@ -39,6 +40,7 @@ if (Test-Path -LiteralPath .git) {
 ## 固定安全边界
 
 - 本机 API 固定监听 `127.0.0.1:43120`。
+- 内网只读状态门户固定监听 `127.0.0.1:43121`，只能由同机企业反向代理发布；不得直接代理 43120、控制能力、runtime 或任何写接口。
 - 源码默认 `blackbox_enabled=false` 且目标地址为空。没有本次明确授权、批准目标和合法专用测试设备身份时，不得访问目标服务。
 - 外部 API 只接受登记过的 `scenario_id`，不得扩展成任意 URL、endpoint、Header、Command ID 或请求体代理。
 - 请求串行、无自动重试。未知结果时停止；产品按协议重连不等于测试编排可以重试。
@@ -50,6 +52,7 @@ if (Test-Path -LiteralPath .git) {
 - `202 Accepted`、HTTP 200、服务在线、单个步骤成功或 `status=completed` 都不是完整业务 PASS。
 - 本地模拟、默认阻断、单个 Runner 场景或历史 PASS 不能写成正式服务器切流 PASS。
 - 不记录或公开完整响应正文、完整设备身份、Prompt、Token、Provider Key、安装包完整 hash 或其他秘密。仓库证据只保存设备别名或脱敏指纹；完整现场值只能留在批准的受控位置。
+- 状态门户只展示 `monitor-suite-v1` 已有结果，不得因浏览、刷新或启动门户而创建 run、访问正式目标或改变调度；数据缺失、过期或不可验证时必须显示 `UNKNOWN`。
 
 ## 事实路由
 
@@ -77,6 +80,12 @@ npm run typecheck --prefix .\frontend
 npm run lint --prefix .\frontend
 npm run test --prefix .\frontend
 npm run build --prefix .\frontend
+
+npm ci --prefix .\status-portal
+npm run typecheck --prefix .\status-portal
+npm run lint --prefix .\status-portal
+npm run test --prefix .\status-portal
+npm run build --prefix .\status-portal
 
 dotnet restore .\CFDServiceBlackbox.sln
 dotnet build .\CFDServiceBlackbox.sln -c Release --no-restore

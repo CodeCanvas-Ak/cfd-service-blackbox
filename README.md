@@ -1,6 +1,6 @@
 # CFD Service Blackbox
 
-这是独立的 Windows/.NET 8 本机黑盒与证据服务，监听 `127.0.0.1:43120`。它承担 Revit Executor 正式服务器切流验收中的固定 HTTP 自动化，不单独替代客户端安装、真实 Revit UI、WebSocket 协议、断线恢复或独立业务 Oracle。当前正式范围为单机 Revit 2019，多设备已从必需验收轨道退休。
+这是独立的 Windows/.NET 8 本机黑盒与证据服务。ProofBoard 控制面固定监听 `127.0.0.1:43120`；独立的内网只读状态门户固定监听 `127.0.0.1:43121`，只能由同机企业反向代理发布。项目承担 Revit Executor 正式服务器切流验收中的固定 HTTP 自动化，但只读门户、客户端安装、真实 Revit UI、WebSocket 协议、断线恢复或独立业务 Oracle 都不能单独替代完整验收。当前正式范围为单机 Revit 2019，多设备已从必需验收轨道退休。
 
 当前正式审计入口是 `http://XZA000766616.lhwork.net/`，产品短主机入口是 `http://XZA000766616/`，均使用默认 HTTP 80；目标版本为 Autodesk Revit 2019、Executor 2.0.6。正式接口与总标准见 [`docs/reference/revit-executor-test-plan.md`](./docs/reference/revit-executor-test-plan.md)，改版增量输入见 [`docs/reference/revit-executor-test-plan1.md`](./docs/reference/revit-executor-test-plan1.md)，Runner 固定契约见 [`docs/BLACKBOX.md`](./docs/BLACKBOX.md)。这些文档中的步骤不自动授权正式联网、安装、Command、AI、代理或协议测试。
 
@@ -50,6 +50,12 @@ npm run test --prefix .\frontend
 npm run build --prefix .\frontend
 npm run test:e2e --prefix .\frontend
 
+npm ci --prefix .\status-portal
+npm run typecheck --prefix .\status-portal
+npm run lint --prefix .\status-portal
+npm run test --prefix .\status-portal
+npm run build --prefix .\status-portal
+
 dotnet restore .\CFDServiceBlackbox.sln
 dotnet build .\CFDServiceBlackbox.sln -c Release --no-restore
 dotnet test .\CFDServiceBlackbox.sln -c Release --no-build --no-restore
@@ -61,6 +67,8 @@ dotnet test .\CFDServiceBlackbox.sln -c Release --no-build --no-restore
 前端源码位于 `frontend/`，使用 React、TypeScript 和 Vite。ProofBoard 按桌面网页端工作台组织，左侧栏依次通过 `#overview`、`#scenarios`、`#schedules`、`#runs`、`#comparison`、`#evidence` 切换模块；一次只显示一个模块，刷新和浏览器前进/后退会恢复当前模块。旧 `#acceptance` 书签会转到“证据索引”；人工验收材料作为按需展开的证据工作区，不再单独占用主导航。生产构建输出 `frontend/dist/`，由 ASP.NET Core 项目复制到输出目录的 `wwwroot/`；`node_modules/`、`dist/`、`bin/`、`obj/` 均不得提交。
 
 这些命令只做离线质量验证，不启动服务、不创建 run、不访问正式入口，也不构成现场 PASS。
+
+`status-portal/` 是独立的只读 React 构建，`src/CFDServiceBlackbox.StatusPortal/` 是独立的 43121 状态投影进程。它只展示 `monitor-suite-v1` 已经产生的七类检查结果，不执行或调度测试。部署、反向代理白名单和状态口径见 [`docs/operations/STATUS_PORTAL.md`](./docs/operations/STATUS_PORTAL.md)。
 
 ## 默认安全态启动
 

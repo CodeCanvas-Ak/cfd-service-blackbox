@@ -1,0 +1,97 @@
+using System.Net;
+using System.Text.Json;
+using CFDServiceBlackbox.StatusPortal;
+using Xunit;
+
+namespace CFDServiceBlackbox.StatusPortal.Tests;
+
+public sealed class RunnerSnapshotSourceTests
+{
+    [Fact]
+    public async Task Source_uses_only_the_fixed_loopback_get_endpoints()
+    {
+        var handler = new RecordingHandler();
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://127.0.0.1:43120") };
+
+        var snapshot = await new RunnerSnapshotSource(client).ReadAsync(default);
+
+        Assert.Empty(snapshot.Runs);
+        Assert.Equal(
+            ["/api/metrics", "/api/runs?page_size=200", "/api/schedules", "/api/status"],
+            handler.Requests.Order(StringComparer.Ordinal).ToArray());
+        Assert.All(handler.Methods, method => Assert.Equal(HttpMethod.Get, method));
+    }
+
+    [Fact]
+    public async Task Failed_read_is_not_retried()
+    {
+        var handler = new RecordingHandler(failMetrics: true);
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://127.0.0.1:43120") };
+
+        await Assert.ThrowsAsync<HttpRequestException>(() =>
+            new RunnerSnapshotSource(client).ReadAsync(default));
+
+        Assert.Equal(1, handler.Requests.Count(path => path == "/api/metrics"));
+    }
+
+    [Fact]
+    public void Run_steps_deserialize_only_case_and_state()
+    {
+        const string json = """
+            {
+              "scenario_id":"service.blackbox.foundation.v3",
+              "state":"FAILED",
+              "steps":[{
+                "case_id":"F3-P001-LANDING",
+                "state":"FAILED",
+                "message":"SECRET_MESSAGE",
+                "path":"/secret/path",
+                "http_status":599,
+                "observed_code":"SECRET_CODE",
+                "response_body":"SECRET_BODY"
+              }]
+            }
+            """;
+
+        var run = JsonSerializer.Deserialize<RunnerRunSource>(json)!;
+        var minimalJson = JsonSerializer.Serialize(run.Steps[0]);
+
+        Assert.Equal("F3-P001-LANDING", run.Steps[0].CaseId);
+        Assert.Equal("FAILED", run.Steps[0].State);
+        Assert.DoesNotContain("SECRET_MESSAGE", minimalJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("/secret/path", minimalJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("599", minimalJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECRET_CODE", minimalJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECRET_BODY", minimalJson, StringComparison.Ordinal);
+    }
+
+    private sealed class RecordingHandler(bool failMetrics = false) : HttpMessageHandler
+    {
+        public List<string> Requests { get; } = [];
+        public List<HttpMethod> Methods { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var path = request.RequestUri!.PathAndQuery;
+            Requests.Add(path);
+            Methods.Add(request.Method);
+            if (failMetrics && path == "/api/metrics")
+                return Task.FromResult(Json(HttpStatusCode.ServiceUnavailable, "{}"));
+
+            var json = path switch
+            {
+                "/api/status" => "{\"service\":\"online\",\"state\":\"READY\"}",
+                "/api/metrics" => "{\"ready\":true,\"service_state\":\"READY\",\"evidence_warning_count\":0,\"schedule_suspended\":false}",
+                "/api/runs?page_size=200" => "{\"runs\":[],\"warnings\":[]}",
+                "/api/schedules" => "{\"schedules\":[]}",
+                _ => throw new InvalidOperationException($"Unexpected request: {path}")
+            };
+            return Task.FromResult(Json(HttpStatusCode.OK, json));
+        }
+
+        private static HttpResponseMessage Json(HttpStatusCode status, string json) => new(status)
+        {
+            Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json")
+        };
+    }
+}

@@ -9,13 +9,20 @@ if ([string]::IsNullOrWhiteSpace($OutputDirectory)) {
     $OutputDirectory = Join-Path $repoRoot 'artifacts/supply-chain'
 }
 
-$frontendLockPath = Join-Path $repoRoot 'frontend/package-lock.json'
+$npmLockPaths = @(
+    Join-Path $repoRoot 'frontend/package-lock.json'
+    Join-Path $repoRoot 'status-portal/package-lock.json'
+)
 $assetsPaths = @(
     Join-Path $repoRoot 'src/CFDServiceBlackbox/obj/project.assets.json'
+    Join-Path $repoRoot 'src/CFDServiceBlackbox.StatusPortal/obj/project.assets.json'
     Join-Path $repoRoot 'tests/CFDServiceBlackbox.Tests/obj/project.assets.json'
+    Join-Path $repoRoot 'tests/CFDServiceBlackbox.StatusPortal.Tests/obj/project.assets.json'
 )
-if (-not (Test-Path -LiteralPath $frontendLockPath -PathType Leaf)) {
-    throw 'frontend/package-lock.json is required for an offline inventory.'
+foreach ($path in $npmLockPaths) {
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        throw "An npm package-lock.json is required for the offline inventory: $path"
+    }
 }
 foreach ($path in $assetsPaths) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
@@ -24,20 +31,25 @@ foreach ($path in $assetsPaths) {
 }
 
 $components = [System.Collections.Generic.List[object]]::new()
-$lock = Get-Content -LiteralPath $frontendLockPath -Raw | ConvertFrom-Json -AsHashtable
-foreach ($entry in $lock.packages.GetEnumerator() | Sort-Object Key) {
-    if ([string]::IsNullOrWhiteSpace($entry.Key) -or -not $entry.Value.version) { continue }
-    $name = if ($entry.Value.name) { [string]$entry.Value.name } else { [IO.Path]::GetFileName($entry.Key) }
-    if ($entry.Key -match 'node_modules/(.+)$') { $name = $Matches[1] }
-    $license = if ($entry.Value.license) { [string]$entry.Value.license } else { 'NOASSERTION' }
-    $components.Add([ordered]@{
-        type = 'library'
-        ecosystem = 'npm'
-        name = $name
-        version = [string]$entry.Value.version
-        license = $license
-        purl = "pkg:npm/$([Uri]::EscapeDataString($name).Replace('%2F','/'))@$($entry.Value.version)"
-    })
+$npmSeen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+foreach ($npmLockPath in $npmLockPaths) {
+    $lock = Get-Content -LiteralPath $npmLockPath -Raw | ConvertFrom-Json -AsHashtable
+    foreach ($entry in $lock.packages.GetEnumerator() | Sort-Object Key) {
+        if ([string]::IsNullOrWhiteSpace($entry.Key) -or -not $entry.Value.version) { continue }
+        $name = if ($entry.Value.name) { [string]$entry.Value.name } else { [IO.Path]::GetFileName($entry.Key) }
+        if ($entry.Key -match 'node_modules/(.+)$') { $name = $Matches[1] }
+        $version = [string]$entry.Value.version
+        if (-not $npmSeen.Add("$name/$version")) { continue }
+        $license = if ($entry.Value.license) { [string]$entry.Value.license } else { 'NOASSERTION' }
+        $components.Add([ordered]@{
+            type = 'library'
+            ecosystem = 'npm'
+            name = $name
+            version = $version
+            license = $license
+            purl = "pkg:npm/$([Uri]::EscapeDataString($name).Replace('%2F','/'))@$version"
+        })
+    }
 }
 
 $nugetSeen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)

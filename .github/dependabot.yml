@@ -8,6 +8,14 @@ updates:
     labels:
       - dependencies
       - test-dependencies
+  - package-ecosystem: nuget
+    directory: "/tests/CFDServiceBlackbox.StatusPortal.Tests"
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 5
+    labels:
+      - dependencies
+      - test-dependencies
   - package-ecosystem: npm
     directory: "/frontend"
     schedule:
@@ -16,6 +24,14 @@ updates:
     labels:
       - dependencies
       - frontend
+  - package-ecosystem: npm
+    directory: "/status-portal"
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 5
+    labels:
+      - dependencies
+      - status-portal
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
