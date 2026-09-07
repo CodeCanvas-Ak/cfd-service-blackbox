@@ -47,6 +47,21 @@ jobs:
       - name: Frontend production build
         run: npm run build --prefix ./frontend
 
+      - name: Install status portal dependencies
+        run: npm ci --prefix ./status-portal
+
+      - name: Status portal typecheck
+        run: npm run typecheck --prefix ./status-portal
+
+      - name: Status portal lint
+        run: npm run lint --prefix ./status-portal
+
+      - name: Status portal tests
+        run: npm run test --prefix ./status-portal
+
+      - name: Status portal production build
+        run: npm run build --prefix ./status-portal
+
       - name: Install Playwright Chromium
         run: npx --prefix ./frontend playwright install chromium
 

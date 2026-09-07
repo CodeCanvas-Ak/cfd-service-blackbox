@@ -8,6 +8,8 @@ coverage/
 [Nn]ode_modules/
 frontend/dist/
 frontend/test-results/
+status-portal/dist/
+status-portal/test-results/
 output/
 *.trx
 *.nupkg

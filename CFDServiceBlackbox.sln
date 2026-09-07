@@ -6,6 +6,10 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CFDServiceBlackbox", "src\C
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CFDServiceBlackbox.Tests", "tests\CFDServiceBlackbox.Tests\CFDServiceBlackbox.Tests.csproj", "{D5F7D1EA-5C7B-4E78-9DC6-6E5C2DD01B42}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CFDServiceBlackbox.StatusPortal", "src\CFDServiceBlackbox.StatusPortal\CFDServiceBlackbox.StatusPortal.csproj", "{5E12030E-D80D-4E02-ACBC-FE8C727C5F35}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CFDServiceBlackbox.StatusPortal.Tests", "tests\CFDServiceBlackbox.StatusPortal.Tests\CFDServiceBlackbox.StatusPortal.Tests.csproj", "{876914DF-467D-4B08-B5ED-154E7AA34AFE}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -20,6 +24,14 @@ Global
 		{D5F7D1EA-5C7B-4E78-9DC6-6E5C2DD01B42}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{D5F7D1EA-5C7B-4E78-9DC6-6E5C2DD01B42}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{D5F7D1EA-5C7B-4E78-9DC6-6E5C2DD01B42}.Release|Any CPU.Build.0 = Release|Any CPU
+		{5E12030E-D80D-4E02-ACBC-FE8C727C5F35}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{5E12030E-D80D-4E02-ACBC-FE8C727C5F35}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{5E12030E-D80D-4E02-ACBC-FE8C727C5F35}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{5E12030E-D80D-4E02-ACBC-FE8C727C5F35}.Release|Any CPU.Build.0 = Release|Any CPU
+		{876914DF-467D-4B08-B5ED-154E7AA34AFE}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{876914DF-467D-4B08-B5ED-154E7AA34AFE}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{876914DF-467D-4B08-B5ED-154E7AA34AFE}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{876914DF-467D-4B08-B5ED-154E7AA34AFE}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

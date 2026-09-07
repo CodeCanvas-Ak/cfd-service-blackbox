@@ -1,0 +1,165 @@
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { CheckDetail, StatusOverview } from "./api";
+import { App } from "./App";
+
+const overview: StatusOverview = {
+  state: "HEALTHY",
+  headline: "近期运行状态稳定",
+  summary: "七项固定检查均已获得可信结果。",
+  source_available: true,
+  generated_at_utc: "2026-09-07T02:00:00Z",
+  source_data_at_utc: "2026-09-07T01:58:00Z",
+  valid_until_utc: "2026-09-07T03:30:00Z",
+  last_complete_check_at_utc: "2026-09-07T01:58:00Z",
+  covered_checks: 7,
+  total_checks: 7,
+  recent_passed_rounds: 4,
+  recent_round_count: 5,
+  environment_ready: true,
+  evidence_healthy: true,
+  recent_rounds: [
+    {
+      state: "HEALTHY",
+      checked_at_utc: "2026-09-07T01:58:00Z",
+      duration_ms: 12_400,
+      covered_checks: 7,
+      total_checks: 7,
+    },
+  ],
+  checks: [
+    {
+      key: "service-entry",
+      name: "服务入口",
+      state: "HEALTHY",
+      checked_at_utc: "2026-09-07T01:58:00Z",
+      duration_ms: 320,
+      reason: "入口响应符合固定检查要求。",
+      recent_states: ["HEALTHY", "HEALTHY"],
+    },
+  ],
+};
+
+const detail: CheckDetail = {
+  ...overview.checks[0],
+  steps: [
+    {
+      name: "入口可访问",
+      state: "HEALTHY",
+      explanation: "最近一次检查获得了预期响应。",
+    },
+  ],
+};
+
+function jsonResponse(value: unknown): Response {
+  return { ok: true, status: 200, json: async () => value } as Response;
+}
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe("status portal", () => {
+  it("keeps the initial hero skeleton structurally aligned with the final overview", () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(() => new Promise<Response>(() => undefined));
+
+    const { container } = render(<App />);
+
+    const hero = container.querySelector(".status-hero.skeleton-panel");
+    expect(hero).toBeInTheDocument();
+    expect(hero?.querySelector(".hero-copy")).toBeInTheDocument();
+    expect(hero?.querySelector(".freshness-panel")).toBeInTheDocument();
+    expect(hero?.querySelectorAll(".freshness-panel > div")).toHaveLength(2);
+  });
+
+  it("shows business status, four metrics, seven fixed checks and the scope notice", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(overview));
+
+    render(<App />);
+
+    expect(await screen.findByRole("heading", { name: "近期运行状态稳定" })).toBeInTheDocument();
+    expect(screen.getByText("7 / 7", { selector: "strong" })).toBeInTheDocument();
+    expect(screen.getByText("4 / 5", { selector: "strong" })).toBeInTheDocument();
+    expect(screen.getByText("均就绪", { selector: "strong" })).toBeInTheDocument();
+    expect(screen.getAllByRole("button").filter((button) => button.classList.contains("check-card"))).toHaveLength(7);
+    expect(screen.getByRole("button", { name: /技能包可用性/ })).toBeInTheDocument();
+    expect(screen.getByText(/不代表完整业务验收或正式切流通过/)).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent("service-entry");
+  });
+
+  it("opens a read-only detail dialog with redacted business explanation", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch");
+    fetchMock.mockResolvedValueOnce(jsonResponse(overview));
+    fetchMock.mockResolvedValueOnce(jsonResponse(detail));
+
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: /服务入口/ }));
+
+    const dialog = await screen.findByRole("dialog", { name: "服务入口" });
+    expect(within(dialog).getByText("入口可访问")).toBeInTheDocument();
+    expect(within(dialog).getByText("最近一次检查获得了预期响应。")).toBeInTheDocument();
+    expect(within(dialog).queryByText(/run|scenario|http/i)).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: /执行|保存|编辑/ })).not.toBeInTheDocument();
+  });
+
+  it("keeps the last snapshot but immediately marks it unknown after a refresh fails", async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.spyOn(globalThis, "fetch");
+    fetchMock.mockResolvedValueOnce(jsonResponse(overview));
+    fetchMock.mockRejectedValueOnce(new Error("offline"));
+
+    render(<App />);
+    await act(async () => Promise.resolve());
+    expect(screen.getByRole("heading", { name: "近期运行状态稳定" })).toBeInTheDocument();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+
+    expect(screen.getByRole("heading", { name: "当前状态未知" })).toBeInTheDocument();
+    expect(screen.getByText(/来自上一次成功获取的记录/)).toBeInTheDocument();
+    expect(screen.getByText("7 / 7", { selector: "strong" })).toBeInTheDocument();
+    expect(screen.getByText("状态未知", { selector: "strong" })).toBeInTheDocument();
+    expect(screen.getAllByText("未知").length).toBeGreaterThanOrEqual(7);
+  });
+
+  it("shows a recoverable error when no snapshot is available", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch");
+    fetchMock.mockRejectedValueOnce(new Error("offline"));
+    fetchMock.mockImplementationOnce(() => new Promise<Response>(() => undefined));
+
+    render(<App />);
+
+    expect(await screen.findByRole("heading", { name: "暂时无法获取运行状态" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "重新加载" }));
+    expect(screen.getByRole("button", { name: "正在重新加载" })).toBeDisabled();
+    expect(screen.getByText("正在更新")).toBeInTheDocument();
+  });
+
+  it("shows an explicit empty state when there are no recent rounds", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse({ ...overview, recent_rounds: [] }));
+
+    render(<App />);
+
+    expect(await screen.findByText("尚无可展示的近期检查记录。")).toBeInTheDocument();
+  });
+
+  it("does not turn unavailable runtime and evidence into an attention conclusion", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse({
+      ...overview,
+      state: "UNKNOWN",
+      headline: "状态未知",
+      source_available: false,
+      environment_ready: false,
+      evidence_healthy: false,
+    }));
+
+    render(<App />);
+
+    expect(await screen.findByRole("heading", { name: "当前状态未知" })).toBeInTheDocument();
+    expect(screen.getByText("状态未知", { selector: "strong" })).toBeInTheDocument();
+    expect(screen.queryByText("需关注", { selector: "strong" })).not.toBeInTheDocument();
+  });
+});

@@ -1,0 +1,256 @@
+using CFDServiceBlackbox.StatusPortal;
+using System.Text.Json;
+using Xunit;
+
+namespace CFDServiceBlackbox.StatusPortal.Tests;
+
+public sealed class StatusSnapshotAggregatorTests
+{
+    private static readonly DateTimeOffset Now = DateTimeOffset.Parse("2026-09-07T01:00:00Z");
+
+    [Fact]
+    public void Complete_verified_fresh_round_is_healthy()
+    {
+        var overview = Aggregate(Source(Round("mon_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "PASSED", "VERIFIED")));
+
+        Assert.Equal(PublicStatusState.HEALTHY, overview.State);
+        Assert.Equal(7, overview.CoveredChecks);
+        Assert.Equal(1, overview.RecentPassedRounds);
+        Assert.True(overview.EnvironmentReady);
+        Assert.True(overview.EvidenceHealthy);
+        Assert.All(overview.Checks, check => Assert.Equal(PublicStatusState.HEALTHY, check.State));
+        Assert.Equal(DateTimeOffset.Parse("2026-09-07T02:30:00Z"), overview.ValidUntilUtc);
+    }
+
+    [Fact]
+    public void Running_round_without_failure_is_checking_and_preserves_missing_checks()
+    {
+        var runs = Round("mon_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "PASSED", "VERIFIED").Take(2).ToList();
+        runs[1] = runs[1] with { State = "RUNNING", EndedAtUtc = null, EvidenceIntegrity = null };
+
+        var overview = Aggregate(Source(runs));
+
+        Assert.Equal(PublicStatusState.CHECKING, overview.State);
+        Assert.Equal(2, overview.CoveredChecks);
+        Assert.Equal(PublicStatusState.CHECKING, overview.Checks[6].State);
+        Assert.Equal("本轮尚未执行到此项。", overview.Checks[6].Reason);
+    }
+
+    [Fact]
+    public void Stop_on_failure_round_is_attention_and_marks_later_checks_not_run()
+    {
+        var runs = Round("mon_cccccccccccccccccccccccccccccccc", "PASSED", "VERIFIED").Take(3).ToList();
+        runs[2] = runs[2] with { State = "FAILED" };
+
+        var overview = Aggregate(Source(runs));
+
+        Assert.Equal(PublicStatusState.ATTENTION, overview.State);
+        Assert.Equal(PublicStatusState.UNKNOWN, overview.Checks[6].State);
+        Assert.Equal("前序检查需要关注，本轮未继续执行。", overview.Checks[6].Reason);
+    }
+
+    [Fact]
+    public void Passed_run_without_verified_evidence_requires_attention()
+    {
+        var runs = Round("mon_dddddddddddddddddddddddddddddddd", "PASSED", "VERIFIED").ToList();
+        runs[4] = runs[4] with { EvidenceIntegrity = "FAILED" };
+
+        var overview = Aggregate(Source(runs));
+
+        Assert.Equal(PublicStatusState.ATTENTION, overview.State);
+        Assert.False(overview.EvidenceHealthy);
+        Assert.Equal("检查已结束，但证据完整性未通过验证。", overview.Checks[4].Reason);
+    }
+
+    [Fact]
+    public void Freshness_expires_after_next_expected_occurrence_plus_grace()
+    {
+        var source = Source(Round("mon_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "PASSED", "VERIFIED"));
+
+        var overview = new StatusSnapshotAggregator(new FixedTimeProvider(
+            DateTimeOffset.Parse("2026-09-07T02:30:01Z"))).Aggregate(source);
+
+        Assert.Equal(PublicStatusState.UNKNOWN, overview.State);
+        Assert.Equal(DateTimeOffset.Parse("2026-09-07T02:30:00Z"), overview.ValidUntilUtc);
+    }
+
+    [Fact]
+    public void Missing_or_unusable_schedule_is_unknown()
+    {
+        var source = Source(Round("mon_ffffffffffffffffffffffffffffffff", "PASSED", "VERIFIED")) with
+        {
+            Schedules = []
+        };
+
+        var overview = Aggregate(source);
+
+        Assert.Equal(PublicStatusState.UNKNOWN, overview.State);
+        Assert.Null(overview.ValidUntilUtc);
+    }
+
+    [Fact]
+    public void Environment_gate_and_history_warning_require_attention()
+    {
+        var source = Source(Round("mon_0123456789abcdef0123456789abcdef", "PASSED", "VERIFIED")) with
+        {
+            Status = ReadyStatus() with { SkillPackageEnabled = false },
+            HistoryWarningCount = 1
+        };
+
+        var overview = Aggregate(source);
+
+        Assert.Equal(PublicStatusState.ATTENTION, overview.State);
+        Assert.False(overview.EnvironmentReady);
+        Assert.False(overview.EvidenceHealthy);
+    }
+
+    [Fact]
+    public void Only_fixed_valid_monitor_suite_runs_are_used()
+    {
+        var runs = Round("mon_11111111111111111111111111111111", "PASSED", "VERIFIED").ToList();
+        runs.Add(Round("mon_22222222222222222222222222222222", "PASSED", "VERIFIED")[0] with
+        {
+            Provenance = new RunnerProvenanceSource
+            {
+                RunOrigin = "MANUAL",
+                MonitorProfileId = "monitor-suite-v1",
+                MonitorRequestId = "mon_22222222222222222222222222222222"
+            }
+        });
+
+        var overview = Aggregate(Source(runs));
+
+        Assert.Equal(7, overview.CoveredChecks);
+        Assert.Equal(PublicStatusState.HEALTHY, overview.State);
+    }
+
+    [Fact]
+    public void Operational_schedule_suspension_requires_attention()
+    {
+        var source = Source(Round("mon_33333333333333333333333333333333", "PASSED", "VERIFIED")) with
+        {
+            Metrics = ReadyMetrics() with { ScheduleSuspended = true }
+        };
+
+        Assert.Equal(PublicStatusState.ATTENTION, Aggregate(source).State);
+    }
+
+    [Fact]
+    public void Known_steps_use_business_names_and_unknown_steps_are_not_exposed()
+    {
+        var runs = Round("mon_44444444444444444444444444444444", "PASSED", "VERIFIED").ToList();
+        runs[0] = runs[0] with
+        {
+            Steps =
+            [
+                new RunnerStepSource { CaseId = "F3-P001-SHORT-ENTRY", State = "PASSED" },
+                new RunnerStepSource { CaseId = "ACS1-COMMAND-LIST", State = "PASSED" },
+                new RunnerStepSource { CaseId = "SECRET-CASE-ID", State = "FAILED" }
+            ]
+        };
+
+        var check = Aggregate(Source(runs)).Checks[0];
+        var detailJson = JsonSerializer.Serialize(StatusCheckDetail.From(check));
+
+        Assert.Equal("产品入口一致性", check.Steps[0].Name);
+        Assert.Equal(PublicStatusState.HEALTHY, check.Steps[0].State);
+        Assert.Equal("未发现问题。", check.Steps[0].Explanation);
+        Assert.Equal("证据校验", check.Steps[1].Name);
+        Assert.DoesNotContain("F3-P001-SHORT-ENTRY", detailJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("可用命令读取", detailJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECRET-CASE-ID", detailJson, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("FAILED", PublicStatusState.ATTENTION, "本项需要维护人员在后台查看详情。")]
+    [InlineData("BLOCKED", PublicStatusState.ATTENTION, "当前条件不足，本项尚未完成。")]
+    [InlineData("RUNNING", PublicStatusState.CHECKING, "正在检查。")]
+    [InlineData("unexpected", PublicStatusState.UNKNOWN, "结果状态暂未确认。")]
+    public void Step_reasons_are_derived_only_from_safe_state(
+        string stepState,
+        PublicStatusState expectedState,
+        string expectedReason)
+    {
+        var runs = Round("mon_55555555555555555555555555555555", "PASSED", "VERIFIED").ToList();
+        runs[2] = runs[2] with
+        {
+            Steps = [new RunnerStepSource { CaseId = "ACS1-COMMAND-LIST", State = stepState }]
+        };
+
+        var step = Aggregate(Source(runs)).Checks[2].Steps[0];
+
+        Assert.Equal("可用命令读取", step.Name);
+        Assert.Equal(expectedState, step.State);
+        Assert.Equal(expectedReason, step.Explanation);
+    }
+
+    private static StatusOverview Aggregate(RunnerSourceSnapshot source) =>
+        new StatusSnapshotAggregator(new FixedTimeProvider(Now)).Aggregate(source);
+
+    private static RunnerSourceSnapshot Source(IEnumerable<RunnerRunSource> runs) => new(
+        ReadyStatus(),
+        ReadyMetrics(),
+        runs.ToArray(),
+        0,
+        [UsableSchedule()],
+        null);
+
+    private static RunnerMetricsSource ReadyMetrics() => new()
+    {
+        Ready = true,
+        ServiceState = "READY",
+        EvidenceWarningCount = 0,
+        ScheduleSuspended = false
+    };
+
+    private static RunnerStatusSource ReadyStatus() => new()
+    {
+        Service = "online",
+        State = "READY",
+        TargetAccessEnabled = true,
+        TargetServiceConfigured = true,
+        ReadOnlyAccessEnabled = true,
+        ReleaseMetadataConfigured = true,
+        AllowExecutorObservation = true,
+        AllowCommandTests = true,
+        AiCommandOrchestrationEnabled = true,
+        SkillPackageEnabled = true
+    };
+
+    private static RunnerScheduleSource UsableSchedule() => new()
+    {
+        ScheduleId = "automated-suite-v1",
+        Enabled = true,
+        State = "READY",
+        Cadence = "DAILY",
+        TimeZone = "Asia/Shanghai",
+        TimeLocal = "10:00",
+        WindowStartLocal = "09:00",
+        WindowEndLocal = "18:00"
+    };
+
+    private static IReadOnlyList<RunnerRunSource> Round(string requestId, string state, string integrity)
+    {
+        var started = DateTimeOffset.Parse("2026-09-07T00:00:00Z");
+        return PublicCheckCatalog.All.Select((definition, index) => new RunnerRunSource
+        {
+            ScenarioId = definition.ScenarioId,
+            State = state,
+            StartedAtUtc = started.AddMinutes(index),
+            EndedAtUtc = started.AddMinutes(index + 1),
+            DurationMs = 60_000,
+            EvidenceIntegrity = integrity,
+            Provenance = new RunnerProvenanceSource
+            {
+                RunOrigin = "MONITOR",
+                MonitorProfileId = "monitor-suite-v1",
+                MonitorRequestId = requestId
+            }
+        }).ToArray();
+    }
+
+    private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+}

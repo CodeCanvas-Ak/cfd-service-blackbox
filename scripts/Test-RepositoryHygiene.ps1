@@ -45,6 +45,7 @@ foreach ($requiredPath in @(
     'docs/operations/RUNTIME_BACKUP_RESTORE.md',
     'docs/operations/INCIDENT_RESPONSE.md',
     'docs/operations/RUNBOOK.md',
+    'docs/operations/STATUS_PORTAL.md',
     'docs/operations/BACKUP_RESTORE.md',
     'docs/operations/RELEASE_ROLLBACK.md',
     'docs/ARCHITECTURE.md',
@@ -75,12 +76,15 @@ foreach ($requiredPath in @(
 }
 $contributing = Read-RequiredFile 'CONTRIBUTING.md'
 Assert-Contains $contributing 'npm run test:e2e --prefix \.\\frontend' 'CONTRIBUTING standard frontend gate must include Playwright E2E'
+Assert-Contains $contributing 'npm run build --prefix \.\\status-portal' 'CONTRIBUTING standard gate must include the status portal build'
 & (Join-Path $repoRoot 'scripts/Test-ReleaseVersion.ps1') | Out-Null
 $dependabot = Read-RequiredFile '.github/dependabot.yml'
 Assert-Contains $dependabot 'package-ecosystem: nuget' 'Dependabot must monitor the NuGet test dependencies'
 Assert-Contains $dependabot 'directory: "/tests/CFDServiceBlackbox\.Tests"' 'Dependabot directory must be the test project'
+Assert-Contains $dependabot 'directory: "/tests/CFDServiceBlackbox\.StatusPortal\.Tests"' 'Dependabot directory must include the status portal test project'
 Assert-Contains $dependabot 'package-ecosystem: npm' 'Dependabot must monitor frontend npm dependencies'
 Assert-Contains $dependabot 'directory: "/frontend"' 'Dependabot npm directory must be frontend'
+Assert-Contains $dependabot 'directory: "/status-portal"' 'Dependabot npm directory must include the status portal'
 Assert-Contains $dependabot 'package-ecosystem: github-actions' 'Dependabot must monitor GitHub Actions'
 Assert-Contains $dependabot 'directory: "/"' 'Dependabot GitHub Actions directory must be repository root'
 $workflowFiles = Get-ChildItem -LiteralPath (Join-Path $repoRoot '.github/workflows') -File -Filter '*.yml'

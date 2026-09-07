@@ -2,7 +2,7 @@
 
 ## 1. 项目定位
 
-`cfd-service-blackbox` 是独立的 Windows/.NET 8 ASP.NET Core 本机服务，固定监听 `127.0.0.1:43120`。它把正式服务器切流方案中适合固定 HTTP 自动化的部分转成版本化场景，并保存脱敏、不可变的本机证据。
+`cfd-service-blackbox` 包含固定监听 `127.0.0.1:43120` 的 Windows/.NET 8 本机控制面，以及固定监听 `127.0.0.1:43121` 的独立只读状态门户。控制面把正式服务器切流方案中适合固定 HTTP 自动化的部分转成版本化场景并保存脱敏、不可变证据；门户只投影已有结果，不执行测试。
 
 当前正式审计目标是 `http://XZA000766616.lhwork.net/`（默认 HTTP 80），产品短主机由固定 authority 使用，版本基线为 Revit 2019 / Executor 2.0.6。正式接口权威见 [`reference/revit-executor-test-plan.md`](./reference/revit-executor-test-plan.md)。人工安装、代理、真实 Revit UI、WebSocket 认证、正常 AI 和独立业务 Oracle 不由本服务单独完成；多设备已从当前单机 Revit 2019 验收范围退休。
 
@@ -18,9 +18,11 @@ cfd-service-blackbox/
 ├─ VERSION / Directory.Build.props   唯一 SemVer 与 .NET 版本绑定
 ├─ CHANGELOG.md / SECURITY.md        版本记录与私密安全报告边界
 ├─ Start-CFDServiceBlackbox.ps1      根目录启动器
+├─ Start-CFDStatusPortal.ps1          只读门户启动器
 ├─ blackbox.config.example.json      fail-closed 配置示例
 ├─ global.json                       .NET SDK 8.0.423
 ├─ frontend/                         React/TypeScript/Vite ProofBoard
+├─ status-portal/                    独立只读 React/TypeScript/Vite 页面
 ├─ src/CFDServiceBlackbox/
 │  ├─ Program.cs                     本机 API、DI、静态文件与安全响应头
 │  ├─ Acceptance/                    schema v2 固定验收批次、legacy 冻结、重新校验与原子状态
@@ -41,6 +43,10 @@ cfd-service-blackbox/
 │  ├─ Transport/BlackboxTransport.cs 固定 allowlist HTTP 传输
 │  ├─ Security/                      本机 Host/写来源防护、路径和秘密脱敏
 │  └─ Storage/                       证据存储和公开路径策略
+├─ src/CFDServiceBlackbox.StatusPortal/
+│  ├─ Program.cs                     43121、只读路由和安全响应头
+│  ├─ RunnerSnapshotSource.cs        仅从 43120 读取固定 GET
+│  └─ StatusSnapshotAggregator.cs    七类投影、四态、新鲜度和脱敏
 ├─ tests/CFDServiceBlackbox.Tests/   xUnit 离线测试
 ├─ tests/frontend/                   旧静态页面回归
 ├─ scripts/                          卫生、发布/runtime、受控证据、固定监测与 WebSocket 探测工具
@@ -58,7 +64,7 @@ cfd-service-blackbox/
 └─ runtime/                          未跟踪现场证据，禁止清理/提交
 ```
 
-`frontend/node_modules/`、`frontend/dist/`、`bin/`、`obj/`、`runtime/` 和本机配置都不提交。`frontend/dist` 由构建生成并复制进应用输出，不是手工源文件。
+两个前端的 `node_modules/`、`dist/`，以及 `bin/`、`obj/`、`runtime/` 和本机配置都不提交。构建生成的 `dist` 会复制进各自 ASP.NET Core 输出，不是手工源文件。
 
 ## 3. 请求生命周期
 
@@ -106,6 +112,18 @@ Invoke-CFDBlackboxMonitor.ps1
 
 该摘要目录与 run 证据和 `runtime_root/schedules/` 分开，既不改写 `automated-suite-v1`，也不产生业务 PASS。WebSocket 探测器则直接使用两个固定 authority/path 的独立协议连接，不进入 HTTP Runner 的 `/api/runs` 生命周期。
 
+内网查看走完全独立的只读链路：
+
+```text
+内网浏览器 -> 企业 HTTPS 反向代理 -> 127.0.0.1:43121
+  -> GET /api/v1/status-overview 或固定 checkKey 详情
+  -> 30 秒缓存的 StatusSnapshotAggregator
+  -> loopback GET 读取 43120 的状态、指标、历史和计划
+  -> 只返回业务名称、四态、时间、最近五轮和脱敏原因
+```
+
+43121 不提供控制能力、运行创建、计划/验收写入或 runtime 文件；浏览器不直接访问 43120。完整发布约束见 [`operations/STATUS_PORTAL.md`](./operations/STATUS_PORTAL.md)。
+
 ## 4. 当前固定场景
 
 | 场景 ID | Case | 作用 |
@@ -144,6 +162,8 @@ Registry 共 11 个场景。`acceptance-suite.v2` 仍只包含原 46 项，schem
 | `scripts/Set-LocalTestDeviceIdentity.ps1` | 从批准的 per-user Revit 2019 身份文件同步本地测试身份；固定路径、原子写、stdout 不回显身份 | 已忽略的 `blackbox.config.local.json` |
 | `scripts/Test-ManualAcceptanceEvidence.ps1` | 用唯一测试批次验证 11 条人工轨道及 fail-closed 分支 | 结束时只删除自己创建的忽略目录，不碰既有现场证据 |
 | `frontend/` | 动态读取场景、状态和历史；展示并编辑受控计划，展示固定主线 suite、按轨道结果和每场景最近结果；不构造目标请求 | `src/api/`、`src/features/schedules/`、`src/features/scenarios/`、`src/features/runs/` |
+| `CFDServiceBlackbox.StatusPortal/` | 固定读取控制面 GET，按监测请求聚合七类结果并输出脱敏公共 DTO | `/api/v1/status-overview`、`/api/v1/checks/{checkKey}` |
+| `status-portal/` | 只读总览、最近五轮和脱敏步骤详情；不导入后台 API 或 mutation | `src/api.ts`、`src/App.tsx` |
 
 ## 6. 配置
 

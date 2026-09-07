@@ -9,6 +9,7 @@
 ```powershell
 Set-Location 'C:\Users\w_ankaieryasen\Desktop\cfd-service-blackbox'
 Get-NetTCPConnection -LocalAddress '127.0.0.1' -LocalPort 43120 -State Listen -ErrorAction SilentlyContinue
+Get-NetTCPConnection -LocalAddress '127.0.0.1' -LocalPort 43121 -State Listen -ErrorAction SilentlyContinue
 if (Test-Path -LiteralPath .git) {
     git status --short --branch
     git remote -v
@@ -74,6 +75,12 @@ npm run lint --prefix .\frontend
 npm run test --prefix .\frontend
 npm run build --prefix .\frontend
 npm run test:e2e --prefix .\frontend
+
+npm ci --prefix .\status-portal
+npm run typecheck --prefix .\status-portal
+npm run lint --prefix .\status-portal
+npm run test --prefix .\status-portal
+npm run build --prefix .\status-portal
 
 dotnet restore .\CFDServiceBlackbox.sln
 dotnet build .\CFDServiceBlackbox.sln -c Release --no-restore
