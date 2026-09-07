@@ -11,11 +11,13 @@ public interface IRunnerSnapshotSource
 
 public sealed class RunnerSnapshotSource(HttpClient client) : IRunnerSnapshotSource
 {
+    private const int MaximumHistoryPages = 50;
+
     public async Task<RunnerSourceSnapshot> ReadAsync(CancellationToken cancellationToken)
     {
         var statusTask = ReadRequiredAsync<RunnerStatusSource>("/api/status", cancellationToken);
         var metricsTask = ReadRequiredAsync<RunnerMetricsSource>("/api/metrics", cancellationToken);
-        var historyTask = ReadRequiredAsync<RunnerHistorySource>("/api/runs?page_size=200", cancellationToken);
+        var historyTask = ReadHistoryAsync(cancellationToken);
         var schedulesTask = ReadRequiredAsync<RunnerSchedulesSource>("/api/schedules", cancellationToken);
 
         await Task.WhenAll(statusTask, metricsTask, historyTask, schedulesTask).ConfigureAwait(false);
@@ -35,6 +37,31 @@ public sealed class RunnerSnapshotSource(HttpClient client) : IRunnerSnapshotSou
             history.Warnings.Count,
             schedules.Schedules,
             activeRun);
+    }
+
+    private async Task<RunnerHistorySource> ReadHistoryAsync(CancellationToken cancellationToken)
+    {
+        var runs = new List<RunnerRunSource>();
+        var warnings = new List<object>();
+        var seenCursors = new HashSet<string>(StringComparer.Ordinal);
+        string? cursor = null;
+
+        for (var pageNumber = 0; pageNumber < MaximumHistoryPages; pageNumber++)
+        {
+            var path = "/api/runs?page_size=200";
+            if (!string.IsNullOrWhiteSpace(cursor))
+                path += $"&cursor={Uri.EscapeDataString(cursor)}";
+
+            var page = await ReadRequiredAsync<RunnerHistorySource>(path, cancellationToken).ConfigureAwait(false);
+            runs.AddRange(page.Runs ?? throw new InvalidDataException("后台运行历史缺少结果列表。"));
+            warnings.AddRange(page.Warnings ?? throw new InvalidDataException("后台运行历史缺少告警列表。"));
+            if (!page.HasMore) return page with { Runs = runs, Warnings = warnings };
+            if (string.IsNullOrWhiteSpace(page.NextCursor) || !seenCursors.Add(page.NextCursor))
+                throw new InvalidDataException("后台运行历史分页游标无效。");
+            cursor = page.NextCursor;
+        }
+
+        throw new InvalidDataException("后台运行历史超过状态门户的安全分页上限。");
     }
 
     private async Task<T> ReadRequiredAsync<T>(string path, CancellationToken cancellationToken)
@@ -104,6 +131,8 @@ public sealed record RunnerHistorySource
 {
     [JsonRequired, JsonPropertyName("runs")] public IReadOnlyList<RunnerRunSource> Runs { get; init; } = [];
     [JsonRequired, JsonPropertyName("warnings")] public IReadOnlyList<object> Warnings { get; init; } = [];
+    [JsonRequired, JsonPropertyName("next_cursor")] public string? NextCursor { get; init; }
+    [JsonRequired, JsonPropertyName("has_more")] public bool HasMore { get; init; }
 }
 
 public sealed record RunnerSchedulesSource

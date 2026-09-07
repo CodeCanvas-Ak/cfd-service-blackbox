@@ -298,7 +298,8 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
     private static DateTimeOffset? NextExpectedOccurrence(RunnerScheduleSource? schedule, DateTimeOffset? after)
     {
         if (schedule is null || after is null || schedule.Legacy || schedule.ReadOnly ||
-            !string.Equals(schedule.TimeZone, "Asia/Shanghai", StringComparison.Ordinal))
+            !string.Equals(schedule.TimeZone, "Asia/Shanghai", StringComparison.Ordinal) ||
+            schedule.State is not ("READY" or "AUTHORIZATION_EXPIRING" or "RUNNING" or "DISABLED"))
             return null;
         if (!TimeOnly.TryParse(schedule.TimeLocal, out var scheduledTime)) return null;
         var timeZone = ResolveChinaTimeZone();

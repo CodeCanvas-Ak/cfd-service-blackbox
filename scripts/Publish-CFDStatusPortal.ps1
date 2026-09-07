@@ -21,6 +21,19 @@ if ([string]::IsNullOrWhiteSpace($OutputDirectory)) {
 & (Join-Path $PSScriptRoot 'Test-SupplyChainPolicy.ps1') `
     -VulnerabilityReportPath $VulnerabilityReportPath `
     -RequireVulnerabilityReport:$FormalRelease | Out-Host
+$solutionPath = Join-Path $repoRoot 'CFDServiceBlackbox.sln'
+if ($Restore) {
+    dotnet restore $solutionPath
+    if ($LASTEXITCODE -ne 0) { throw 'Solution restore failed.' }
+    dotnet restore $projectPath -r $RuntimeIdentifier
+    if ($LASTEXITCODE -ne 0) { throw 'Status portal RID restore failed.' }
+}
+$supplyChainDirectory = Join-Path $repoRoot 'artifacts\supply-chain'
+if (Get-Command pwsh -ErrorAction SilentlyContinue) {
+    & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'New-SupplyChainInventory.ps1') -OutputDirectory $supplyChainDirectory | Out-Host
+} else {
+    & (Join-Path $PSScriptRoot 'New-SupplyChainInventory.ps1') -OutputDirectory $supplyChainDirectory | Out-Host
+}
 
 $version = (Get-Content -LiteralPath (Join-Path $repoRoot 'VERSION') -Raw).Trim()
 $commit = (git -C $repoRoot rev-parse HEAD).Trim()
@@ -90,10 +103,12 @@ try {
     [IO.Directory]::CreateDirectory($stageFull) | Out-Null
     $appDirectory = Join-Path $stageFull 'app'
     $documentationDirectory = Join-Path $stageFull 'documentation'
+    $supplyChainDocumentationDirectory = Join-Path $documentationDirectory 'supply-chain'
     $deploymentDirectory = Join-Path $stageFull 'deployment\iis'
     $toolsDirectory = Join-Path $stageFull 'tools'
     [IO.Directory]::CreateDirectory($appDirectory) | Out-Null
     [IO.Directory]::CreateDirectory($documentationDirectory) | Out-Null
+    [IO.Directory]::CreateDirectory($supplyChainDocumentationDirectory) | Out-Null
     [IO.Directory]::CreateDirectory($deploymentDirectory) | Out-Null
     [IO.Directory]::CreateDirectory($toolsDirectory) | Out-Null
 
@@ -157,6 +172,8 @@ try {
     Copy-Item -LiteralPath (Join-Path $repoRoot 'LICENSE') -Destination $stageFull
     Copy-Item -LiteralPath (Join-Path $repoRoot 'docs\operations\STATUS_PORTAL.md') -Destination $documentationDirectory
     Copy-Item -LiteralPath (Join-Path $repoRoot 'docs\security\THREAT_MODEL.md') -Destination $documentationDirectory
+    Copy-Item -LiteralPath (Join-Path $supplyChainDirectory 'bom.cdx.json') -Destination $supplyChainDocumentationDirectory
+    Copy-Item -LiteralPath (Join-Path $supplyChainDirectory 'third-party-licenses.json') -Destination $supplyChainDocumentationDirectory
     Copy-Item -LiteralPath (Join-Path $repoRoot 'deploy\iis\CFDServiceBlackbox.StatusPortal.web.config.example') -Destination $deploymentDirectory
     Copy-Item -LiteralPath (Join-Path $repoRoot 'scripts\Test-CFDStatusPortalDeployment.ps1') -Destination $toolsDirectory
 
