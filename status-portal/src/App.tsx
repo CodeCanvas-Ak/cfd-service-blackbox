@@ -4,7 +4,6 @@ import {
   ArrowUpRight,
   CalendarClock,
   CheckCheck,
-  FileCheck2,
   History,
   RotateCcw,
   ShieldCheck,
@@ -15,6 +14,8 @@ import { PortalSkeleton } from "./components/PortalSkeleton";
 import { StateMark } from "./components/StateMark";
 import { CHECK_NAMES, formatDateTime, formatDuration, STATE_PRESENTATION } from "./statusPresentation";
 import { useStatusOverview } from "./useStatusOverview";
+
+const ACCEPTANCE_CENTER_URL = "http://127.0.0.1:43120/";
 
 const UNKNOWN_CHECK = (key: CheckKey): CheckSummary => ({
   key,
@@ -237,15 +238,7 @@ export function App() {
           )}
         </section>
 
-        <aside className="scope-notice">
-          <FileCheck2 aria-hidden="true" size={20} />
-          <p>
-            本页展示固定自动检查和运行健康，帮助了解近期状态；不代表完整业务验收或正式切流通过。
-          </p>
-        </aside>
       </main>
-
-      <footer className="site-footer">CFD 服务运行状态 · 内网只读页面</footer>
 
       {selectedCheck ? <CheckDetailDialog checkKey={selectedCheck} onClose={closeDialog} /> : null}
     </div>
@@ -263,10 +256,21 @@ function SiteHeader({ refreshing }: { refreshing: boolean }) {
             <small>运行状态</small>
           </span>
         </a>
-        <span className={`refresh-indicator${refreshing ? " is-active" : ""}`} aria-live="polite">
-          <span aria-hidden="true" />
-          {refreshing ? "正在更新" : "每 30 秒更新"}
-        </span>
+        <div className="site-header-actions">
+          <span className={`refresh-indicator${refreshing ? " is-active" : ""}`} aria-live="polite">
+            <span aria-hidden="true" />
+            {refreshing ? "正在更新" : "每 30 秒更新"}
+          </span>
+          <a
+            className="acceptance-center-link"
+            href={ACCEPTANCE_CENTER_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            进入验收中心
+            <ArrowUpRight aria-hidden="true" size={16} />
+          </a>
+        </div>
       </div>
     </header>
   );

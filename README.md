@@ -72,12 +72,13 @@ dotnet test .\CFDServiceBlackbox.sln -c Release --no-build --no-restore
 
 ## 默认安全态启动
 
-启动前先检查 `43120`。已有监听时必须核对 PID、可执行路径和命令行；未知进程不得终止，本项目已有进程不得重复启动。
+日常从根目录运行统一启动器，它会依次启动或安全复用 `43120` 后台和 `43121` 只读状态门户。启动前先检查两个端口；已有监听时必须核对 PID、可执行路径和命令行，未知进程不得终止，本项目已有健康进程不得重复启动。需要仅调试后台时，才单独运行 `Start-CFDServiceBlackboxBackend.ps1`。
 
 ```powershell
-Get-NetTCPConnection -LocalAddress '127.0.0.1' -LocalPort 43120 -State Listen -ErrorAction SilentlyContinue
+Get-NetTCPConnection -LocalAddress '127.0.0.1' -LocalPort 43120,43121 -State Listen -ErrorAction SilentlyContinue
 .\Start-CFDServiceBlackbox.ps1
 Invoke-RestMethod http://127.0.0.1:43120/api/status
+Invoke-RestMethod http://127.0.0.1:43121/api/v1/status-overview
 Invoke-RestMethod http://127.0.0.1:43120/api/scenarios
 Invoke-RestMethod http://127.0.0.1:43120/health/live
 Invoke-RestMethod http://127.0.0.1:43120/health/ready

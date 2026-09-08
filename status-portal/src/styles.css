@@ -73,8 +73,7 @@ a:focus-visible {
 }
 
 .site-header-inner,
-.portal-main,
-.site-footer {
+.portal-main {
   width: min(1180px, calc(100% - 48px));
   margin-inline: auto;
 }
@@ -123,6 +122,12 @@ a:focus-visible {
   font-size: 12px;
 }
 
+.site-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
 .refresh-indicator {
   display: inline-flex;
   align-items: center;
@@ -141,6 +146,31 @@ a:focus-visible {
 .refresh-indicator.is-active > span {
   background: var(--green);
   box-shadow: 0 0 0 5px rgba(40, 122, 82, 0.1);
+}
+
+.acceptance-center-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border: 1px solid #cbd9d0;
+  border-radius: 10px;
+  color: #245f43;
+  background: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+  transition: border-color 160ms ease, background 160ms ease, transform 160ms ease;
+}
+
+.acceptance-center-link:hover {
+  border-color: #9fbeab;
+  background: #eef6f1;
+}
+
+.acceptance-center-link:active {
+  transform: translateY(1px);
 }
 
 .portal-main {
@@ -507,27 +537,6 @@ a:focus-visible {
   text-align: center;
 }
 
-.scope-notice {
-  display: flex;
-  align-items: flex-start;
-  gap: 11px;
-  padding: 17px 19px;
-  border: 1px solid #d9e1db;
-  border-radius: 14px;
-  color: #5c6860;
-  background: #eef2ef;
-}
-
-.scope-notice svg { flex: none; margin-top: 1px; }
-.scope-notice p { margin: 0; font-size: 13px; line-height: 1.65; }
-
-.site-footer {
-  padding-block: 0 30px;
-  color: #7a857e;
-  font-size: 12px;
-  text-align: center;
-}
-
 .dialog-backdrop {
   position: fixed;
   z-index: 50;
@@ -739,9 +748,11 @@ a:focus-visible {
 
 @media (max-width: 620px) {
   .site-header-inner,
-  .portal-main,
-  .site-footer { width: min(100% - 30px, 1180px); }
+  .portal-main { width: min(100% - 30px, 1180px); }
   .site-header-inner { min-height: 62px; }
+  .site-header-actions { gap: 8px; }
+  .refresh-indicator { display: none; }
+  .acceptance-center-link { padding: 8px 10px; }
   .brand-mark { width: 34px; height: 34px; }
   .freshness-panel { grid-template-columns: 1fr; }
   .portal-main { gap: 32px; padding-block: 24px 42px; }

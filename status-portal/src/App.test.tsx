@@ -74,7 +74,7 @@ describe("status portal", () => {
     expect(hero?.querySelectorAll(".freshness-panel > div")).toHaveLength(2);
   });
 
-  it("shows business status, four metrics, seven fixed checks and the scope notice", async () => {
+  it("shows business status, four metrics and seven fixed checks without internal scope copy", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(overview));
 
     render(<App />);
@@ -85,7 +85,10 @@ describe("status portal", () => {
     expect(screen.getByText("均就绪", { selector: "strong" })).toBeInTheDocument();
     expect(screen.getAllByRole("button").filter((button) => button.classList.contains("check-card"))).toHaveLength(7);
     expect(screen.getByRole("button", { name: /技能包可用性/ })).toBeInTheDocument();
-    expect(screen.getByText(/不代表完整业务验收或正式切流通过/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "进入验收中心" })).toHaveAttribute("href", "http://127.0.0.1:43120/");
+    expect(screen.getByRole("link", { name: "进入验收中心" })).toHaveAttribute("target", "_blank");
+    expect(screen.queryByText(/不代表完整业务验收或正式切流通过/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/内网只读页面/)).not.toBeInTheDocument();
     expect(document.body).not.toHaveTextContent("service-entry");
   });
 

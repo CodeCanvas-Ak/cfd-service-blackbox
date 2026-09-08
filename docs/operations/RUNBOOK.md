@@ -5,7 +5,7 @@
 从仓库根检查监听、进程归属、Git 和 runtime 状态：
 
 ```powershell
-Get-NetTCPConnection -LocalAddress '127.0.0.1' -LocalPort 43120 -State Listen -ErrorAction SilentlyContinue
+Get-NetTCPConnection -LocalAddress '127.0.0.1' -LocalPort 43120,43121 -State Listen -ErrorAction SilentlyContinue
 git status --short --branch
 git remote -v
 ```
@@ -14,7 +14,7 @@ git remote -v
 
 ## 2. 启动与健康
 
-优先从根目录运行 `& .\Start-CFDServiceBlackbox.ps1`。随后只读取本机存活、就绪、指标、状态、场景、计划和验收接口。存活仅说明进程响应；就绪还要求存储可写、单实例成立且坏状态被安全隔离；两者都不证明正式目标已验证。指标中的磁盘、坏证据、活动 run、调度暂停和通知状态用于值守，不构成 PASS。
+日常运行优先从根目录执行 `& .\Start-CFDServiceBlackbox.ps1`，统一启动或安全复用 `43120` 后台和 `43121` 只读状态门户；顺序固定为后台先就绪、门户后启动。仅调试后台时可运行 `& .\Start-CFDServiceBlackboxBackend.ps1`，仅调试门户失联表现时可运行 `& .\Start-CFDStatusPortal.ps1`。随后只读取本机存活、就绪、指标、状态、场景、计划、验收和门户总览接口。存活仅说明进程响应；就绪还要求存储可写、单实例成立且坏状态被安全隔离；两者都不证明正式目标已验证。指标中的磁盘、坏证据、活动 run、调度暂停和通知状态用于值守，不构成 PASS。
 
 ## 3. 暂停与安全停止
 

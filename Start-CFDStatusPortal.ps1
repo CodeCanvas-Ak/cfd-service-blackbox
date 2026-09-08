@@ -35,7 +35,7 @@ if ($listeners) {
             $response = Invoke-WebRequest -Uri "$baseUrl/api/v1/status-overview" -Method Get -TimeoutSec 3 -UseBasicParsing
             if ($response.StatusCode -eq 200) {
                 Write-Output "CFDServiceBlackbox.StatusPortal is already online: $baseUrl"
-                exit 0
+                return
             }
         } catch {
             throw 'The existing 43121 listener belongs to this project but its public overview is not readable. No process was changed.'
@@ -67,7 +67,7 @@ try {
             $response = Invoke-WebRequest -Uri "$baseUrl/api/v1/status-overview" -Method Get -TimeoutSec 3 -UseBasicParsing
             if ($response.StatusCode -eq 200) {
                 Write-Output "CFDServiceBlackbox.StatusPortal online: $baseUrl"
-                exit 0
+                return
             }
         } catch {
             # The portal may still be starting. The bounded loop only reads the
