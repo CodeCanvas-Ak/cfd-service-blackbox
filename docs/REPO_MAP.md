@@ -17,8 +17,9 @@ cfd-service-blackbox/
 ├─ CONTRIBUTING.md                   Git、CI 和变更规范
 ├─ VERSION / Directory.Build.props   唯一 SemVer 与 .NET 版本绑定
 ├─ CHANGELOG.md / SECURITY.md        版本记录与私密安全报告边界
-├─ Start-CFDServiceBlackbox.ps1      根目录启动器
-├─ Start-CFDStatusPortal.ps1          只读门户启动器
+├─ Start-CFDServiceBlackbox.ps1      日常双进程统一启动器
+├─ Start-CFDServiceBlackboxBackend.ps1 后台单独启动器
+├─ Start-CFDStatusPortal.ps1          只读门户单独启动器
 ├─ blackbox.config.example.json      fail-closed 配置示例
 ├─ deploy/iis/                       只读门户 IIS/ARR fail-closed 示例；真实部署值不入库
 ├─ global.json                       .NET SDK 8.0.423
@@ -253,9 +254,9 @@ git diff --check
 
 ## 9. 启动和调试
 
-1. 先检查 `43120`；有监听则核对 PID、路径和命令行。
-2. 无监听时从仓库根运行 `Start-CFDServiceBlackbox.ps1`。
-3. 读取本机 `/api/status` 和 `/api/scenarios`。
+1. 先检查 `43120` 和 `43121`；有监听则核对 PID、路径和命令行。
+2. 从仓库根运行 `Start-CFDServiceBlackbox.ps1`，按后台后门户的顺序启动或安全复用两个进程。
+3. 读取本机 43120 的 `/api/status`、`/api/scenarios` 和 43121 的 `/api/v1/status-overview`。
 4. 场景阻断先检查 Option/门禁，不读取或输出身份值。
 5. 请求不符先对照 `BlackboxCaseCatalog`、Transport 记录器和对应 validator fixture。
 6. 证据异常检查同一 run 的 `result.json`、`events.jsonl`、`final.commit`，不得手工修复历史文件。

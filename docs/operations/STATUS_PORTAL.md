@@ -21,15 +21,15 @@ dotnet restore .\CFDServiceBlackbox.sln
 dotnet build .\CFDServiceBlackbox.sln -c Release --no-restore
 ```
 
-启动前分别确认 43120 和 43121 的监听归属。未知进程不得停止；门户不能代替后台启动。后台已由项目根目录脚本安全启动后，再运行门户：
+启动前分别确认 43120 和 43121 的监听归属。未知进程不得停止。日常本机运行使用统一入口，它会先启动或安全复用后台，再启动或安全复用门户：
 
 ```powershell
 Get-NetTCPConnection -LocalAddress '127.0.0.1' -LocalPort 43120,43121 -State Listen -ErrorAction SilentlyContinue
-& .\Start-CFDStatusPortal.ps1
+& .\Start-CFDServiceBlackbox.ps1
 Invoke-RestMethod http://127.0.0.1:43121/api/v1/status-overview
 ```
 
-门户启动或页面访问不会创建 `run_id`，也不会访问正式目标。后台不可达时门户必须返回 `UNKNOWN`，不能用缓存绿灯代替当前事实。
+统一入口只负责本机进程启动和健康读取，不会创建 `run_id` 或访问正式目标。需要单独调试后台时使用 `Start-CFDServiceBlackboxBackend.ps1`；只有验证门户失联表现时才单独使用 `Start-CFDStatusPortal.ps1`。后台不可达时门户必须返回 `UNKNOWN`，不能用缓存绿灯代替当前事实。
 
 `Start-CFDStatusPortal.ps1` 仅用于仓库内开发预览，它会构建 Debug apphost，不是生产托管方案。交付给部署面的独立 Release 候选包使用：
 
