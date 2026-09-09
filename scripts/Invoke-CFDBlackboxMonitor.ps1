@@ -39,6 +39,12 @@ if ($OfflineFixture -and $env:CFD_BLACKBOX_MONITOR_OFFLINE_SELF_TEST -cne 'ALLOW
 }
 
 $selectedProfile = $profiles[$Profile]
+$protectedScenarioIds = @(
+    'service.blackbox.agent-command-surface.v1',
+    'service.blackbox.executor-readonly.v3',
+    'service.blackbox.command-concurrency.v1',
+    'service.blackbox.ai-command-orchestration.v2'
+)
 $monitorRequestId = 'mon_' + [Guid]::NewGuid().ToString('N')
 $monitorUtc = [DateTimeOffset]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ss.fffZ')
 $resultName = 'Fail'
@@ -356,6 +362,11 @@ try {
 
     foreach ($scenario in $selectedProfile.Scenarios) {
         $failureStage = $scenario.Stage
+        if (-not $OfflineFixture -and $protectedScenarioIds -contains $scenario.Id) {
+            $resultName = 'Not configured'
+            $redactedSummary = '该场景需要另行批准的 Playwright persistent browser Session；无状态 Runner 未发送受保护请求。'
+            throw '受保护场景必须通过认证浏览器轨道执行。'
+        }
         $payload = [ordered]@{ scenario_id = $scenario.Id } | ConvertTo-Json -Compress
         $monitorHeaders = @{
             'X-CFD-Monitor-Profile' = $Profile

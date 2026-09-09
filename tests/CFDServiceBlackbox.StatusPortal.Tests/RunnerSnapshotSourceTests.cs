@@ -17,7 +17,7 @@ public sealed class RunnerSnapshotSourceTests
 
         Assert.Empty(snapshot.Runs);
         Assert.Equal(
-            ["/api/metrics", "/api/runs?page_size=200", "/api/schedules", "/api/status"],
+            ["/api/auth-monitor/status", "/api/metrics", "/api/runs?page_size=200", "/api/schedules", "/api/status"],
             handler.Requests.Order(StringComparer.Ordinal).ToArray());
         Assert.All(handler.Methods, method => Assert.Equal(HttpMethod.Get, method));
     }
@@ -32,6 +32,21 @@ public sealed class RunnerSnapshotSourceTests
             new RunnerSnapshotSource(client).ReadAsync(default));
 
         Assert.Equal(1, handler.Requests.Count(path => path == "/api/metrics"));
+    }
+
+    [Fact]
+    public async Task Failed_authenticated_browser_read_does_not_invalidate_the_seven_checks()
+    {
+        var handler = new RecordingHandler(failAuthenticatedBrowser: true);
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://127.0.0.1:43120") };
+
+        var snapshot = await new RunnerSnapshotSource(client).ReadAsync(default);
+
+        Assert.Null(snapshot.AuthenticatedBrowser);
+        Assert.NotNull(snapshot.Status);
+        Assert.NotNull(snapshot.Metrics);
+        Assert.Empty(snapshot.Runs);
+        Assert.Equal(1, handler.Requests.Count(path => path == "/api/auth-monitor/status"));
     }
 
     [Fact]
@@ -97,7 +112,8 @@ public sealed class RunnerSnapshotSourceTests
     private sealed class RecordingHandler(
         bool failMetrics = false,
         bool omitEvidenceWarningCount = false,
-        bool paginateHistory = false) : HttpMessageHandler
+        bool paginateHistory = false,
+        bool failAuthenticatedBrowser = false) : HttpMessageHandler
     {
         public List<string> Requests { get; } = [];
         public List<HttpMethod> Methods { get; } = [];
@@ -109,10 +125,13 @@ public sealed class RunnerSnapshotSourceTests
             Methods.Add(request.Method);
             if (failMetrics && path == "/api/metrics")
                 return Task.FromResult(Json(HttpStatusCode.ServiceUnavailable, "{}"));
+            if (failAuthenticatedBrowser && path == "/api/auth-monitor/status")
+                return Task.FromResult(Json(HttpStatusCode.ServiceUnavailable, "{}"));
 
             var json = path switch
             {
                 "/api/status" => "{\"service\":\"online\",\"state\":\"READY\",\"target_access_enabled\":false,\"target_service_configured\":false,\"readonly_access_enabled\":false,\"release_metadata_configured\":false,\"allow_executor_observation\":false,\"allow_command_tests\":false,\"ai_command_orchestration_enabled\":false,\"skill_package_enabled\":false}",
+                "/api/auth-monitor/status" => "{\"result\":\"Not configured\",\"observed_at_utc\":null,\"target_accessed\":false,\"profile_configured\":false,\"session_state\":\"NOT_CHECKED\",\"surface\":{\"unauthenticated_gate_checked\":false,\"unauthenticated_gate_passed\":false,\"authenticated_floating_checked\":false,\"authenticated_floating_visible\":false},\"identity\":{\"authenticated\":false,\"account_present\":false,\"device_present\":false},\"ai\":{\"request_sent\":false,\"sse_started\":false,\"terminal_received\":false,\"tool_call_detected\":false,\"provider_or_key_input_required\":false,\"conversation_restored\":false},\"failure_stage\":null}",
                 "/api/metrics" when omitEvidenceWarningCount => "{\"ready\":true,\"service_state\":\"READY\",\"schedule_suspended\":false}",
                 "/api/metrics" => "{\"ready\":true,\"service_state\":\"READY\",\"evidence_warning_count\":0,\"schedule_suspended\":false}",
                 "/api/runs?page_size=200" when paginateHistory => HistoryPage("run-page-1", "cursor-1", true),

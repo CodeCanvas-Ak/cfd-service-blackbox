@@ -30,6 +30,16 @@ describe("ScenarioCard contract", () => {
     expect(onRun).toHaveBeenCalledWith(scenario.id);
   });
 
+  it("explains the authenticated browser execution surface without offering a run", () => {
+    const scenario: BlackboxScenario = { id: "service.blackbox.executor-readonly.v3", enabled: false, blocked_reason: "AUTHENTICATED_BROWSER_SESSION_REQUIRED", execution_surface: "AUTHENTICATED_BROWSER", requires_authenticated_browser_session: true };
+    render(<ScenarioCard scenario={scenario} onRun={vi.fn()} />);
+    expect(screen.getByText(/持久浏览器 SSO\/Django Session/)).toBeVisible();
+    const details = screen.getByText("技术信息").closest("details");
+    details?.setAttribute("open", "");
+    expect(screen.getByText("持久浏览器认证轨道")).toBeVisible();
+    expect(screen.getByRole("button", { name: "当前不可运行" })).toBeDisabled();
+  });
+
   it("keeps the current-run entry visible before polling returns", () => {
     const scenario: BlackboxScenario = { id: "service.blackbox.executor-readonly.v3", title: "只读检查", enabled: true };
     render(<ScenarioCard scenario={scenario} activeRunId="run-pending" activeScenarioId={scenario.id} onRun={vi.fn()} onViewActive={vi.fn()} />);

@@ -56,6 +56,17 @@ $serverJob = Start-Job -ArgumentList $port -ScriptBlock {
     param([int] $Port)
     $ErrorActionPreference = 'Stop'
     $keys = @('service-entry', 'install-update', 'agent-command', 'executor', 'command-isolation', 'ai-session', 'skill-package')
+    $historyDays = @(0..13 | ForEach-Object {
+        [ordered]@{
+            date = ([DateTimeOffset]::Parse('2026-09-07T00:00:00Z').Date.AddDays($_ - 13).ToString('yyyy-MM-dd'))
+            state = 'UNKNOWN'
+            total_runs = 0
+            healthy_runs = 0
+            attention_runs = 0
+            checking_runs = 0
+            unknown_runs = 0
+        }
+    })
     $checks = @($keys | ForEach-Object {
         [ordered]@{
             key = $_
@@ -65,6 +76,7 @@ $serverJob = Start-Job -ArgumentList $port -ScriptBlock {
             duration_ms = $null
             reason = 'No current source data.'
             recent_states = @()
+            history_days = $historyDays
         }
     })
     $overview = [ordered]@{
@@ -84,6 +96,7 @@ $serverJob = Start-Job -ArgumentList $port -ScriptBlock {
         evidence_healthy = $false
         recent_rounds = @()
         checks = $checks
+        history_days = $historyDays
     }
     $listener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, $Port)
     $listener.Start()
@@ -136,6 +149,7 @@ $serverJob = Start-Job -ArgumentList $port -ScriptBlock {
                         reason = 'No current source data.'
                         recent_states = @()
                         steps = @()
+                        history_days = $historyDays
                     }
                 }
 

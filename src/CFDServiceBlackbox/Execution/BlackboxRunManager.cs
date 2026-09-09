@@ -76,6 +76,14 @@ public sealed class BlackboxRunManager : IBlackboxRunManager, IAsyncDisposable
             !_scenarios.ContainsKey(scenarioId.Trim()))
             return new BlackboxStartRunResult(false, null, "SCENARIO_NOT_FOUND", "未知黑盒测试场景。");
 
+        var scenario = _scenarios[scenarioId.Trim()];
+        if (scenario.RequiresAuthenticatedBrowserSession)
+            return new BlackboxStartRunResult(
+                false,
+                null,
+                "AUTHENTICATED_BROWSER_SESSION_REQUIRED",
+                "该场景必须在真实 Playwright persistent browser/Django Session 轨道执行；本机无状态 Runner 未创建运行。");
+
         await _startGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {

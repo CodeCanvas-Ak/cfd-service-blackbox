@@ -49,6 +49,12 @@ public static class BlackboxScenarioIds
     public const string ReadOnlyCommandId = "revit.Copilot.Context.GetCurrentDocumentInfoCommand";
 }
 
+public static class BlackboxExecutionSurfaces
+{
+    public const string StatelessHttp = "STATELESS_HTTP";
+    public const string AuthenticatedBrowser = "AUTHENTICATED_BROWSER";
+}
+
 public sealed class BlackboxRunRequest
 {
     [JsonPropertyName("scenario_id")]
@@ -89,6 +95,12 @@ public sealed class BlackboxScenarioDefinition
 
     [JsonPropertyName("included_scenario_ids")]
     public IReadOnlyList<string> IncludedScenarioIds { get; init; } = [];
+
+    [JsonPropertyName("execution_surface")]
+    public string ExecutionSurface { get; init; } = BlackboxExecutionSurfaces.StatelessHttp;
+
+    [JsonPropertyName("requires_authenticated_browser_session")]
+    public bool RequiresAuthenticatedBrowserSession { get; init; }
 }
 
 public sealed class BlackboxAssertionSummary

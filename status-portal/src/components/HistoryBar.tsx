@@ -1,0 +1,78 @@
+import type { StatusHistoryDay, PublicState } from "../api";
+import { STATE_PRESENTATION } from "../statusPresentation";
+
+interface HistoryBarProps {
+  days: StatusHistoryDay[];
+  stale?: boolean;
+  compact?: boolean;
+  label?: string;
+}
+
+const EMPTY_DAY = (date: string): StatusHistoryDay => ({
+  date,
+  state: "UNKNOWN",
+  total_runs: 0,
+  healthy_runs: 0,
+  attention_runs: 0,
+  checking_runs: 0,
+  unknown_runs: 0,
+});
+
+function formatDay(date: string): string {
+  const parsed = new Date(`${date}T00:00:00+08:00`);
+  return Number.isNaN(parsed.getTime()) ? date : new Intl.DateTimeFormat("zh-CN", {
+    timeZone: "Asia/Shanghai", month: "short", day: "numeric", weekday: "short",
+  }).format(parsed);
+}
+
+function stateFor(day: StatusHistoryDay, stale: boolean): PublicState {
+  return stale ? "UNKNOWN" : day.state;
+}
+
+export function HistoryBar({ days, stale = false, compact = false, label = "状态历史" }: HistoryBarProps) {
+  const normalized = days.length > 0 ? days.slice(-14) : [];
+  const bars = normalized.length >= 14
+    ? normalized
+    : [...Array.from({ length: 14 - normalized.length }, (_, index) => EMPTY_DAY(`unknown-${index}`)), ...normalized];
+  const totals = normalized.reduce((result, day) => ({
+    total: result.total + day.total_runs,
+    healthy: result.healthy + day.healthy_runs,
+    attention: result.attention + day.attention_runs,
+    checking: result.checking + day.checking_runs,
+    unknown: result.unknown + day.unknown_runs,
+  }), { total: 0, healthy: 0, attention: 0, checking: 0, unknown: 0 });
+  const visibleTotals = stale
+    ? { ...totals, healthy: 0, attention: 0, checking: 0, unknown: totals.total }
+    : totals;
+
+  return (
+    <div className={`history-bar${compact ? " history-bar--compact" : ""}`}>
+      <div className="history-bar-heading">
+        <span>{label}</span>
+        <span className="history-bar-summary">
+          正常 {visibleTotals.healthy} 次 · 需关注 {visibleTotals.attention} 次 · 未知 {visibleTotals.unknown} 次
+        </span>
+      </div>
+      <div className="history-bar-track" role="list" aria-label={`${label}，最近 ${normalized.length || 14} 天`}>
+        {bars.map((day, index) => {
+          const state = stateFor(day, stale);
+          const presentation = STATE_PRESENTATION[state];
+          const isPlaceholder = day.date.startsWith("unknown-");
+          return (
+            <span
+              className={`history-bar-day history-bar-day--${presentation.tone}${isPlaceholder ? " is-placeholder" : ""}`}
+              key={`${day.date}-${index}`}
+              role="listitem"
+              tabIndex={isPlaceholder ? -1 : 0}
+              title={isPlaceholder ? "暂无记录" : `${formatDay(day.date)}：${presentation.shortLabel}，${day.total_runs} 次`}
+              aria-label={isPlaceholder ? "暂无记录" : `${formatDay(day.date)}：${presentation.shortLabel}，${day.total_runs} 次`}
+            />
+          );
+        })}
+      </div>
+      {normalized.length > 0 ? (
+        <div className="history-bar-range"><span>{formatDay(normalized[0].date)}</span><span>{formatDay(normalized[normalized.length - 1].date)}</span></div>
+      ) : <p className="history-bar-empty">暂无可展示的历史记录</p>}
+    </div>
+  );
+}

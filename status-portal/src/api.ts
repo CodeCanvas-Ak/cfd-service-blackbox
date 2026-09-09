@@ -1,5 +1,67 @@
 export type PublicState = "HEALTHY" | "CHECKING" | "ATTENTION" | "UNKNOWN";
 
+export const AUTHENTICATED_BROWSER_RESULTS = [
+  "Pass",
+  "Fail",
+  "Not configured",
+  "Re-authentication required",
+  "Not authorized",
+  "Deferred by design",
+] as const;
+
+export type AuthenticatedBrowserResult = (typeof AUTHENTICATED_BROWSER_RESULTS)[number];
+export type AuthenticatedBrowserSessionState =
+  | "NOT_CHECKED"
+  | "AUTHENTICATED"
+  | "REAUTHENTICATION_REQUIRED"
+  | "NOT_AUTHORIZED"
+  | "ERROR";
+
+export interface AuthenticatedBrowserStatus {
+  result: AuthenticatedBrowserResult;
+  observed_at_utc: string | null;
+  target_accessed: boolean;
+  profile_configured: boolean;
+  session_state: AuthenticatedBrowserSessionState;
+  surface: {
+    unauthenticated_gate_checked: boolean;
+    unauthenticated_gate_passed: boolean;
+    authenticated_floating_checked: boolean;
+    authenticated_floating_visible: boolean;
+  };
+  identity: {
+    authenticated: boolean;
+    account_present: boolean;
+    device_present: boolean;
+  };
+  ai: {
+    request_sent: boolean;
+    sse_started: boolean;
+    terminal_received: boolean;
+    tool_call_detected: boolean;
+    provider_or_key_input_required: boolean;
+    conversation_restored: boolean;
+  };
+  failure_stage: string | null;
+  summary: string;
+}
+
+export interface StatusHistoryDay {
+  date: string;
+  state: PublicState;
+  total_runs: number;
+  healthy_runs: number;
+  attention_runs: number;
+  checking_runs: number;
+  unknown_runs: number;
+}
+
+export interface StatusCheckAssertion {
+  label: string;
+  state: PublicState;
+  explanation: string;
+}
+
 export interface RecentRound {
   state: PublicState;
   checked_at_utc: string | null;
@@ -16,6 +78,7 @@ export interface CheckSummary {
   duration_ms: number | null;
   reason: string;
   recent_states: PublicState[];
+  history_days?: StatusHistoryDay[];
 }
 
 export interface StatusOverview {
@@ -35,12 +98,15 @@ export interface StatusOverview {
   evidence_healthy: boolean;
   recent_rounds: RecentRound[];
   checks: CheckSummary[];
+  history_days?: StatusHistoryDay[];
+  authenticated_browser: AuthenticatedBrowserStatus | null;
 }
 
 export interface CheckStep {
   name: string;
   state: PublicState;
   explanation: string;
+  assertions?: StatusCheckAssertion[];
 }
 
 export interface CheckDetail extends CheckSummary {
@@ -69,6 +135,14 @@ function assertOk(response: Response): Response {
 }
 
 const PUBLIC_STATES = new Set<PublicState>(["HEALTHY", "CHECKING", "ATTENTION", "UNKNOWN"]);
+const AUTHENTICATED_BROWSER_RESULT_SET = new Set<string>(AUTHENTICATED_BROWSER_RESULTS);
+const AUTHENTICATED_BROWSER_SESSION_STATE_SET = new Set<string>([
+  "NOT_CHECKED",
+  "AUTHENTICATED",
+  "REAUTHENTICATION_REQUIRED",
+  "NOT_AUTHORIZED",
+  "ERROR",
+]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -76,6 +150,71 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isPublicState(value: unknown): value is PublicState {
   return typeof value === "string" && PUBLIC_STATES.has(value as PublicState);
+}
+
+function hasExactKeys(value: Record<string, unknown>, expectedKeys: string[]): boolean {
+  const actualKeys = Object.keys(value).sort();
+  return actualKeys.length === expectedKeys.length &&
+    actualKeys.every((key, index) => key === [...expectedKeys].sort()[index]);
+}
+
+function isBoundedText(value: unknown, maximumLength: number): value is string {
+  return typeof value === "string" && value.length > 0 && value.length <= maximumLength;
+}
+
+function parseAuthenticatedBrowserStatus(value: unknown): AuthenticatedBrowserStatus | null {
+  if (value === null) return null;
+  if (!isRecord(value) || !hasExactKeys(value, [
+    "result", "observed_at_utc", "target_accessed", "profile_configured", "session_state",
+    "surface", "identity", "ai", "failure_stage", "summary",
+  ]) || typeof value.result !== "string" || !AUTHENTICATED_BROWSER_RESULT_SET.has(value.result) ||
+      (value.observed_at_utc !== null && !isBoundedText(value.observed_at_utc, 80)) ||
+      typeof value.target_accessed !== "boolean" || typeof value.profile_configured !== "boolean" ||
+      typeof value.session_state !== "string" || !AUTHENTICATED_BROWSER_SESSION_STATE_SET.has(value.session_state) ||
+      !isRecord(value.surface) || !hasExactKeys(value.surface, [
+        "unauthenticated_gate_checked", "unauthenticated_gate_passed",
+        "authenticated_floating_checked", "authenticated_floating_visible",
+      ]) || typeof value.surface.unauthenticated_gate_checked !== "boolean" ||
+      typeof value.surface.unauthenticated_gate_passed !== "boolean" ||
+      typeof value.surface.authenticated_floating_checked !== "boolean" ||
+      typeof value.surface.authenticated_floating_visible !== "boolean" ||
+      !isRecord(value.identity) || !hasExactKeys(value.identity, ["authenticated", "account_present", "device_present"]) ||
+      typeof value.identity.authenticated !== "boolean" || typeof value.identity.account_present !== "boolean" ||
+      typeof value.identity.device_present !== "boolean" ||
+      !isRecord(value.ai) || !hasExactKeys(value.ai, [
+        "request_sent", "sse_started", "terminal_received", "tool_call_detected",
+        "provider_or_key_input_required", "conversation_restored",
+      ]) || typeof value.ai.request_sent !== "boolean" || typeof value.ai.sse_started !== "boolean" ||
+      typeof value.ai.terminal_received !== "boolean" || typeof value.ai.tool_call_detected !== "boolean" ||
+      typeof value.ai.provider_or_key_input_required !== "boolean" || typeof value.ai.conversation_restored !== "boolean" ||
+      (value.failure_stage !== null && !isBoundedText(value.failure_stage, 80)) ||
+      !isBoundedText(value.summary, 300)) {
+    throw new Error("认证监测状态返回格式无效");
+  }
+  return value as unknown as AuthenticatedBrowserStatus;
+}
+
+function parseHistoryDays(value: unknown): StatusHistoryDay[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) throw new Error("状态接口返回格式无效");
+  const isCount = (count: unknown): count is number => typeof count === "number" && Number.isFinite(count) && count >= 0;
+  if (!value.every((day) => isRecord(day) && typeof day.date === "string" &&
+      /^\d{4}-\d{2}-\d{2}$/.test(day.date) && isPublicState(day.state) &&
+      isCount(day.total_runs) && isCount(day.healthy_runs) && isCount(day.attention_runs) &&
+      isCount(day.checking_runs) && isCount(day.unknown_runs))) {
+    throw new Error("状态接口返回格式无效");
+  }
+  return value as StatusHistoryDay[];
+}
+
+function parseAssertions(value: unknown): StatusCheckAssertion[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || !value.every((assertion) => isRecord(assertion) &&
+      typeof assertion.label === "string" && isPublicState(assertion.state) &&
+      typeof assertion.explanation === "string")) {
+    throw new Error("检查详情返回格式无效");
+  }
+  return value as StatusCheckAssertion[];
 }
 
 function parseCheckSummary(value: unknown): CheckSummary {
@@ -87,7 +226,7 @@ function parseCheckSummary(value: unknown): CheckSummary {
       !value.recent_states.every(isPublicState)) {
     throw new Error("状态接口返回格式无效");
   }
-  return value as unknown as CheckSummary;
+  return { ...value, history_days: parseHistoryDays(value.history_days) } as unknown as CheckSummary;
 }
 
 function parseOverview(value: unknown): StatusOverview {
@@ -108,7 +247,12 @@ function parseOverview(value: unknown): StatusOverview {
       !Array.isArray(value.checks)) {
     throw new Error("状态接口返回格式无效");
   }
-  return { ...value, checks: value.checks.map(parseCheckSummary) } as unknown as StatusOverview;
+  return {
+    ...value,
+    checks: value.checks.map(parseCheckSummary),
+    history_days: parseHistoryDays(value.history_days),
+    authenticated_browser: parseAuthenticatedBrowserStatus(value.authenticated_browser),
+  } as unknown as StatusOverview;
 }
 
 function parseCheckDetail(value: unknown): CheckDetail {
@@ -118,7 +262,13 @@ function parseCheckDetail(value: unknown): CheckDetail {
       isPublicState(step.state) && typeof step.explanation === "string")) {
     throw new Error("检查详情返回格式无效");
   }
-  return { ...summary, steps: value.steps as CheckDetail["steps"] };
+  return {
+    ...summary,
+    steps: value.steps.map((step) => ({
+      ...(step as object),
+      assertions: parseAssertions((step as Record<string, unknown>).assertions),
+    })) as CheckDetail["steps"],
+  };
 }
 
 export async function getStatusOverview(signal?: AbortSignal): Promise<StatusOverview> {

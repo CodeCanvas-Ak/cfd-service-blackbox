@@ -33,6 +33,9 @@ function New-FakeProbeOperation {
         if ($Uri.Scheme -ne 'ws' -or $Uri.Port -ne 80) {
             throw 'The probe attempted a non-approved scheme or port.'
         }
+        if ($Uri.DnsSafeHost -ine 'XZA000766616.lhwork.net') {
+            throw 'The probe attempted a non-canonical WebSocket authority.'
+        }
         if ($Uri.AbsolutePath -notin @('/ws/executor/', '/ws/client/')) {
             throw 'The probe attempted a non-approved WebSocket path.'
         }
@@ -102,7 +105,7 @@ try {
         -CloseCode 1000 `
         -ExpectedAuthenticationPayload $payload
     $acceptedResult = Invoke-CFDWebSocketProbeCore `
-        -AuthorityName Product `
+        -AuthorityName Audit `
         -EndpointName Client `
         -AuthenticationPath $payloadPath `
         -Timeout 3 `
@@ -189,6 +192,14 @@ try {
         -Timeout 3 `
         -ProbeOperation $failedUpgrade
     Assert-Condition ($invalidTarget.result -eq 'Fail' -and $invalidTarget.error_code -eq 'TARGET_NOT_ALLOWLISTED') 'An arbitrary authority was not rejected before transport.'
+
+    $shortHostTarget = Invoke-CFDWebSocketProbeCore `
+        -AuthorityName 'XZA000766616' `
+        -EndpointName Executor `
+        -AuthenticationPath $null `
+        -Timeout 3 `
+        -ProbeOperation { throw 'Transport must not run for the historical short host.' }
+    Assert-Condition ($shortHostTarget.result -eq 'Fail' -and $shortHostTarget.error_code -eq 'TARGET_NOT_ALLOWLISTED') 'The historical short host was not rejected before transport.'
 
     $invalidEndpoint = Invoke-CFDWebSocketProbeCore `
         -AuthorityName Audit `

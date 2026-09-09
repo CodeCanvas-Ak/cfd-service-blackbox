@@ -53,6 +53,19 @@ describe("AcceptanceSuitePanel", () => {
     expect(onRun).toHaveBeenCalledWith(suite.id);
   });
 
+  it("keeps compatibility-only suite cases visible in the foundation track", () => {
+    render(<AcceptanceSuitePanel
+      scenario={{ ...suite, case_ids: [...(suite.case_ids ?? []), "F3-COMPAT-01"] }}
+      scenarios={scenarios}
+      onRun={vi.fn()}
+    />);
+
+    const foundationTrack = screen.getByText("基础连接检查").closest(".suite-track-item");
+    expect(foundationTrack).not.toBeNull();
+    expect(within(foundationTrack as HTMLElement).getByText("3 项检查")).toBeInTheDocument();
+    expect(within(foundationTrack as HTMLElement).getByText("0/3")).toBeInTheDocument();
+  });
+
   it("includes later registered scenarios in the run-all scope without changing the fixed suite run", () => {
     const onRunAll = vi.fn();
     const additional: BlackboxScenario = {

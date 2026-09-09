@@ -50,6 +50,7 @@ public sealed record BlackboxResponse(
     bool HasImmutableCache = false,
     bool HasNoIndex = false,
     bool HasNoStore = false,
+    bool HasNoCache = false,
     long? DeclaredContentLength = null,
     IReadOnlyList<string>? AllowMethods = null,
     bool? SameApprovedEntry = null,
@@ -155,6 +156,7 @@ public sealed class HttpBlackboxTransport : IBlackboxTransport
             var hasImmutableCache = HeaderContains(response, "Cache-Control", "immutable");
             var hasNoIndex = HeaderContains(response, "X-Robots-Tag", "noindex");
             var hasNoStore = HeaderContains(response, "Cache-Control", "no-store");
+            var hasNoCache = HeaderContains(response, "Cache-Control", "no-cache");
             var allowMethods = ReadAllowMethods(response);
             var body = await ReadBodyWithLimitAsync(
                 response,
@@ -183,6 +185,7 @@ public sealed class HttpBlackboxTransport : IBlackboxTransport
                 HasImmutableCache: hasImmutableCache,
                 HasNoIndex: hasNoIndex,
                 HasNoStore: hasNoStore,
+                HasNoCache: hasNoCache,
                 DeclaredContentLength: declaredContentLength,
                 AllowMethods: allowMethods,
                 SameApprovedEntry: sameApprovedEntry,

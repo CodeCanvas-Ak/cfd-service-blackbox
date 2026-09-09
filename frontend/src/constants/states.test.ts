@@ -11,6 +11,7 @@ describe("state helpers", () => {
     expect(getBlockedReasonLabel("SECOND_READONLY_COMMAND_NOT_APPROVED")).toContain("第二个只读");
     expect(getBlockedReasonLabel("SKILL_PACKAGE_METADATA_NOT_CONFIGURED")).toContain("技能包");
     expect(getBlockedReasonLabel("PRECONDITION_NOT_PASSED")).toContain("前置检查");
+    expect(getBlockedReasonLabel("AUTHENTICATED_BROWSER_SESSION_REQUIRED")).toContain("持久浏览器");
   });
   it("identifies terminal states and formats duration", () => {
     expect(isTerminalState("FAILED")).toBe(true);

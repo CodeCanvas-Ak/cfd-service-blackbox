@@ -1,6 +1,6 @@
 # 测试与切流验收规范
 
-本文档规定离线质量门、分轨现场验收、停止规则和最终切流判断。当前接口与总验收标准来自 [`reference/revit-executor-test-plan.md`](./reference/revit-executor-test-plan.md)，[`reference/revit-executor-test-plan1.md`](./reference/revit-executor-test-plan1.md) 只作为本轮改版增量输入；本项目的固定场景和证据字段见 [`BLACKBOX.md`](./BLACKBOX.md)；当前监听、Git 和迁移状态只写入 [`NEXT_SESSION_HANDOFF.md`](./NEXT_SESSION_HANDOFF.md)。
+本文档规定离线质量门、分轨现场验收、停止规则和最终切流判断。当前接口与总验收标准唯一来自 [`reference/revit-executor-test-plan2.0.md`](./reference/revit-executor-test-plan2.0.md)；本项目的固定场景和证据字段见 [`BLACKBOX.md`](./BLACKBOX.md)；当前监听、Git 和迁移状态只写入 [`NEXT_SESSION_HANDOFF.md`](./NEXT_SESSION_HANDOFF.md)。
 
 ## 1. 总原则
 
@@ -10,7 +10,7 @@
 - 受控调度默认关闭；服务器在线、处于 `09:00–18:00` 窗口或存在旧授权都不能自动启用。调度触发状态与 run 终态分别验证。
 - 每个自动化现场场景使用唯一 `run_id`；上一阶段出现 Sev-0/Sev-1、未知终态或证据不完整时停止后续阶段。
 - HTTP 200、202、服务 healthy/online、`completed`、页面可见或开发人员能够操作，都不能单独形成完整 PASS。
-- 不保存完整响应、完整设备身份、Credential、Token、Prompt、Provider Key、安装包完整 hash、完整 Registry 或内部堆栈。
+- 不保存完整响应、完整设备身份、Credential、Token、Prompt、任何 Provider/API key、安装包完整 hash、完整 Registry 或内部堆栈；项目不配置或发送个人 API key。
 - 正式方案中的 P0/P1/P2/P3 表示缺陷严重度。新自动化 case 使用 F2/E2/C2/S1 前缀，避免与旧环境的 P0-01/P1-01 混淆。
 
 ## 2. 测试分轨
@@ -22,6 +22,7 @@
 | Executor/Registry | 本项目固定场景 + 人工 UI 对照 | 正式 API 的版本、在线状态、Registry 摘要符合契约 | UI 汇总一致、Command 业务正确 |
 | 固定只读 Command | 本项目固定场景 + 独立 Revit Oracle | 固定请求的外部生命周期和结构化结果符合契约 | 仅凭 completed 证明结果正确或模型未修改 |
 | SSE 安全负例 | 本项目固定场景 | OPTIONS、空对象、非法 JSON 安全终止且不发送 Prompt | 正常 AI、模型回复或工具调用 |
+| SSO/受保护浏览器会话 | 受控 Playwright persistent context；首次由测试人员本人 headed 登录，后续复用同一 Profile | 未登录门禁、认证后 Floating 主界面、Django Session、脱敏 `/api/me`、固定无工具文字 AI、会话恢复和重新认证提示 | 无状态 HTTP、`X-Device-MAC` 或 HTTP 200 单独证明已认证 |
 | 人工客户端链路 | 测试人员在受控 Windows/Revit 2019 环境实操 | 下载、安装、首次连接、页面可理解、失败提示、退出重启 | 服务端全部接口长期稳定 |
 | WebSocket 协议 | 真实 Executor/Floating 或固定协议工具 | 升级、认证、上下线和重连 | Command 业务结果正确 |
 | 切流汇总 | 汇总上述全部轨道和问题关闭证据 | 是否具备切流基础 | 自动取得切流授权 |
@@ -58,6 +59,7 @@ dotnet test .\CFDServiceBlackbox.sln -c Release --no-build --no-restore
 & .\scripts\Test-SupplyChainPolicy.ps1
 & .\scripts\Test-RepositoryHygiene.ps1
 & .\scripts\Test-CFDBlackboxMonitor.ps1
+& .\scripts\Test-CFDAuthenticatedMonitor.ps1
 & .\scripts\Test-CFDWebSocketProbe.ps1
 git diff --check
 ```
@@ -78,7 +80,7 @@ git diff --check
 | Command concurrency | 两个批准只读 Command 近同时发出、独立 request ID/终态、单请求失败不覆盖另一结果；无服务端可靠时间字段时不宣称产品侧不重入 | BLACKBOX、REPO_MAP、handoff |
 | AI 编排/会话绑定 | v1 兼容回归；v2 多行/转义 SSE ID、会话列表唯一差集、缺失/歧义时不查询旧历史、第三个 Command/retry/断流/错误后无 terminal | BLACKBOX、REPO_MAP、handoff |
 | 技能包合同 | canonical 路径、20160 字节/Content-Length、文件名、类型、SHA、内存 ZIP 条目、四项安全头、canonical 405 与旧别名全方法 404 | BLACKBOX、REPO_MAP、handoff |
-| 固定监测与 WebSocket 脚本 | 唯一 profile、六字段摘要、首个失败阶段、秘密扫描、非零退出码；两个固定 endpoint 的升级/认证/关闭/事件/隔离 fake fixture | README、BLACKBOX、REPO_MAP、handoff |
+| 固定监测与 WebSocket 脚本 | 唯一 profile、认证监测严格脱敏摘要/原子写入/非法摘要 fail-closed、完整未登录门禁、Floating UI 固定输入/非空回复/正常 terminal/UI 历史恢复、任一同源 401 重新认证、未授权与明确延期零访问、秘密扫描、非零退出码；两个固定 endpoint 的升级/认证/关闭/事件/隔离 fake fixture | README、BLACKBOX、REPO_MAP、handoff |
 | 证据格式或 EvidenceStore | 最终提交、两份 SHA 绑定、提交后不可写、篡改隔离、脱敏 | BLACKBOX、ADR、handoff |
 | run provenance / `evidence_integrity` | MANUAL/SCHEDULED/MONITOR 来源、场景契约、Runner 版本、目标/设备/授权脱敏指纹、监测 profile/请求编号、版本基线；目录 `run_id` 绑定、SHA/最终提交篡改后 fail-closed | BLACKBOX、REPO_MAP、handoff |
 | 本机 API 或响应模型 | 允许/拒绝路由、只接受登记 `scenario_id`、查询和取消 | README、BLACKBOX、REPO_MAP |
@@ -86,10 +88,10 @@ git diff --check
 | 历史分页/索引 | 稳定 cursor 不重不漏、筛选绑定、坏索引回退且原证据字节不变、终态缓存/锁释放、1,000/10,000 容量基准 | BLACKBOX、HISTORY_CAPACITY、handoff |
 | 健康、日志或本机身份 | liveness/readiness/metrics、结构化脱敏日志与 correlation、能力过期/恶意 Origin、第二实例写盘前退出、通知禁用和目标重试 0 | ARCHITECTURE、RUNBOOK、THREAT_MODEL、handoff |
 | 验收批次 | schema v2 固定 7 自动+11 人工/外部轨道（共 18 条，含 AI→Command 编排和技能包下载）、legacy v1 冻结、新状态/风险例外、自动 run 完整性/授权窗/冻结环境校验、读取时重新校验；受控人工证据脚本的固定布尔键、拒绝秘密/自由文本、忽略目录与原子写；`READY_FOR_OWNER_REVIEW` 不映射为 PASS | README、BLACKBOX、REPO_MAP、handoff |
-| 调度配置、计划或台账 | 默认零请求、固定 `automated-suite-v1`/46 项主线、三种 cadence、最长 7 天独立授权、授权撤销、occurrence 最近 20/最大 100、安全恢复、单次触发、防重复、无排队/重试/补跑、非 PASS/坏证据暂停、重启恢复；旧 Foundation 计划只读冻结 | README、BLACKBOX、TESTING、REPO_MAP、handoff |
-| React 前端 | typecheck、lint、Vitest、build；桌面网页端 hash 模块导航、单模块显示、刷新和浏览器历史；Playwright 只用模拟 API 或默认阻断态 | 不把页面测试写成现场 PASS |
-| 内网只读状态门户 | 独立 bundle 只调用 public GET；四态、七类覆盖、最近五轮、脱敏详情、数据过期；控制面/capability/runtime/写方法不可达 | ARCHITECTURE、THREAT_MODEL、REPO_MAP、handoff |
-| 状态门户部署工具 | 离线 fake portal 验证公共字段白名单、七类键、写方法/控制面/runtime 拒绝及失联 UNKNOWN；Release 包与 43120 apphost 保持分离 | STATUS_PORTAL、THREAT_MODEL、发布 manifest；不构成现场 PASS |
+| 调度配置、计划或台账 | 固定 `automated-suite-v1`/46 项冻结兼容 suite、认证浏览器门禁下零 run/零目标请求、三种 cadence、最长 7 天独立授权、授权撤销、occurrence、防重复、无排队/重试/补跑；旧计划只读冻结 | README、BLACKBOX、TESTING、REPO_MAP、handoff |
+| React 前端 | typecheck、lint、Vitest、build；认证摘要 Not configured/重新认证/通过/失败、秘密字段拒绝和刷新失败保留旧快照；桌面网页端 hash 模块导航、单模块显示、刷新和浏览器历史；Playwright 只用模拟 API 或默认阻断态 | 不把页面测试写成现场 PASS |
+| 内网只读状态门户 | 独立 bundle 只调用 public GET；四态、七类历史覆盖、独立认证浏览器脱敏投影、最近五轮、数据过期；控制面/capability/runtime/写方法不可达 | ARCHITECTURE、THREAT_MODEL、REPO_MAP、handoff |
+| 状态门户部署工具 | 离线 fake portal 验证公共字段白名单、七类键、认证摘要、写方法/控制面/runtime 拒绝及失联 UNKNOWN；Release 包与 43120 apphost 保持分离 | STATUS_PORTAL、THREAT_MODEL、发布 manifest；不构成现场 PASS |
 | 回归趋势与基线对比 | 同场景终态筛选、默认上一次/切换旧基线、步骤新增异常与恢复、耗时差、证据完整性、单记录空态、浏览器流程 | 历史趋势不外推为当前现场 PASS |
 | 启动脚本或工作目录 | 先核对 43120；验证根目录启动、loopback、配置/runtime 归属 | README、REPO_MAP、handoff |
 | 纯 Markdown | 本地链接、命令、路径、术语、秘密与过期事实检查 | 当前状态变化只改 handoff |
@@ -99,7 +101,7 @@ git diff --check
 每条现场轨道开始前同时满足：
 
 - 负责人明确授权本次轨道、目标、时间和设备；
-- 目标精确为 `http://XZA000766616.lhwork.net/`，默认 HTTP 80；短主机只能由固定场景选择；
+- 目标精确为 `http://XZA000766616.lhwork.net/`，默认 HTTP 80；当前场景和监测不得选择短主机、IP 或其他 authority；
 - 使用 Windows 64 位、Revit 2019、WebView2、公司内网和非生产项目或副本；
 - 安装轨道具有管理员权限，且 Revit/Revit.exe 已退出；
 - 身份来自本设备首次安装或批准的一次性测试身份，不复制生产身份；
@@ -120,7 +122,7 @@ git diff --check
 6. **外部接口可用**：HTTP、WebSocket、SSE 安全负例、结果持久化。
 7. **切流前复核**：问题关闭、证据归档和直接切流授权。
 
-对应正式方案前三个阶段时，步骤 1 的 P0-01～P0-05 使用 `foundation.v3`，下载/发布部分的 P0-06～P0-09 使用 `release-contract.v1`；步骤 2 中的 2.0.6 干净安装、首次 Revit 启动与 enrollment 属于人工/安装器轨道，不由 HTTP Runner 代执行。前两条 Runner 场景即使 `PASSED`，也不能跳过第三阶段或形成正式切流 PASS。
+对应正式方案公开入口阶段时，PLAN2-7.1 使用 `foundation.v3`，下载/发布部分使用 `release-contract.v1`；2.0.6 干净安装、首次 Revit 启动与 enrollment 属于人工/安装器轨道，不由 HTTP Runner 代执行。公开 Runner 场景即使 `PASSED`，也不能跳过现场轨道或形成正式切流 PASS。
 
 后续阶段中可离线执行的更新安全部分由 `scripts/Test-UpdateRollbackFixture.ps1` 覆盖：脚本在 `%TEMP%` 合成 2.0.6→2.0.7 的更新生命周期，并验证五个提交阶段故障、八个 payload/路径/摘要/运行状态变异、transient 清理及旧文件和用户数据保留。输出固定标记 `field_acceptance=NOT_EXECUTED`，不能替代真实代理、安装器、Revit、WebSocket 或正式服务器验收。
 
@@ -138,9 +140,9 @@ git diff --check
 6. 只审阅脱敏摘要和最终提交，不输出原始身份或正文。
 7. 超时、断连、响应过大、没有终态、目标不符、证据不完整或执行器异常时停止。
 
-场景 Registry 当前共 11 个版本化场景。主线 suite 仍固定覆盖 Foundation v3、Release v1、Executor v3 和 Command v3 原 46 项；Command 场景复用紧邻的 Executor 前置，不先额外运行独立 Executor 场景。Agent/Command surface、Command concurrency 和 AI v2 不会隐式进入 suite，验收批次也仍保留原 7 条自动化 + 11 条人工/外部轨道。case 数量和 requirement 映射来自后端目录；SSE 继续单独运行和授权。
+场景 Registry 当前共 11 个版本化场景。冻结 46 项兼容 suite 及所有 Agent、Executor、Command、SSE、AI 场景均要求认证浏览器 Session；生产 `/api/runs`、RunManager 与 Executor 必须在目标请求前 fail-closed。公开 Foundation 为 PLAN2-7.1 的 4 项，Release 和技能包下载仍属于公开无状态轨道；历史 46 项运行只读兼容。
 
-ProofBoard 的“运行全部检查”不修改上述 suite：前端先提交一次 `acceptance-suite.v2`，再按 Registry 顺序串行提交其余已启用场景，每个场景使用独立 `run_id`。首个非 `PASSED`、异常或未知结果会停止后续提交；页面聚合只是操作视图，不构成单一 run、单一证据提交或完整业务 PASS。
+ProofBoard 对认证浏览器轨道显示固定阻断原因和执行轨道，不提供无状态运行按钮；历史 run 仍可查看。浏览器认证摘要卡片只读本机脱敏文件，不通过页面触发真实监测。
 
 原因确认、契约或实现修复、离线回归和新的明确授权都完成后，才能在新的测试时点创建新的唯一 run。该规则不是自动重试。
 
@@ -148,7 +150,7 @@ ProofBoard 的“运行全部检查”不修改上述 suite：前端先提交一
 
 ### 受控定时计划
 
-定时回归只能使用代码登记的 `automated-suite-v1` / `automated-suite.v1`，目标固定为 `service.blackbox.acceptance-suite.v2` 的 46 项自动主线（Foundation 9 + Release 34 + Executor 2 + Command 1）。cadence 只接受 `DAILY`、`WEEKDAYS` 或 `HOURLY_WEEKDAYS`；均使用 `Asia/Shanghai` 和 `09:00–18:00` 窗口，小时 cadence 在工作日按 `time_local` 的分钟锚点每 60 分钟一次。窗口只是时间门禁，不是测试授权。
+定时配置只引用代码登记的 `automated-suite-v1` / `automated-suite.v1` 与冻结 46 项兼容 suite。由于目标场景要求认证浏览器 Session，状态为 `GATE_BLOCKED`，调度不得创建 run 或访问目标；三种 cadence、时间窗和旧台账仍按原合同解析，不能改成任意场景或 Cron。
 
 该计划使用独立授权引用和 UTC 起止。起始必须早于结束，区间最长不超过 7 天；“7 天”是上限，不是默认授权时长。旧 `weekday.foundation.v2`、`hourly.foundation.v1` 及更早 `weekday.foundation.v1` 状态和 ledger 全部以 `HISTORICAL_READ_ONLY` 只读保留，开关和授权不得继承。
 
@@ -159,7 +161,7 @@ ProofBoard 的“运行全部检查”不修改上述 suite：前端先提交一
 - 授权起止倒置、相等或超过 7 天时拒绝保存；
 - 授权引用在写盘前转为 `sha256:` 脱敏指纹，原引用不得出现在状态、台账、API 响应或 run provenance；
 - `WEEKDAYS` / `HOURLY_WEEKDAYS` 在周末不执行，三种 cadence 在 `09:00–18:00` 窗口外或授权有效期外都不执行；
-- 定时计划只能启动固定 46 项 suite，任意场景、场景数组、Cron 或自定义间隔都 fail-closed；
+- 定时计划只登记冻结 46 项兼容 suite，认证浏览器 Session 门禁下不能创建无状态 run；任意场景、场景数组、Cron 或自定义间隔都 fail-closed；
 - 同一个 `schedule_id + scheduled_for_utc` occurrence 最多启动一次；
 - 已有活动 run 时标记 `SKIPPED_ACTIVE_RUN`，不排队；
 - 服务停机错过的 occurrence 不补跑；
@@ -202,7 +204,7 @@ ProofBoard 的“运行全部检查”不修改上述 suite：前端先提交一
 
 ### WebSocket
 
-- `scripts/Invoke-CFDWebSocketProbe.ps1` 只允许批准的审计/产品主机和 `/ws/executor/`、`/ws/client/`，两个 endpoint 分开验证入口升级与协议认证；任意 URL、旧端口和未知路径必须在联网前拒绝。
+- `scripts/Invoke-CFDWebSocketProbe.ps1` 只允许 canonical FQDN 和 `/ws/executor/`、`/ws/client/`，两个 endpoint 分开验证入口升级与协议认证；任意 URL、短主机、旧端口和未知路径必须在联网前拒绝。
 - 不发送真实身份时，101 后按协议关闭只证明入口可升级。
 - 认证只能从已忽略的 `runtime/websocket-auth/` 中读取批准的一次性测试身份，拒绝目录外文件和链接；正文只在内存中使用且发送受超时约束，不得进入文本/JSON输出、日志或证据。认证成功还必须观察到安全协议版本。
 - 固定记录 protocol version、认证成功/失败、关闭码/类别、服务端错误码、online/offline/reconnect 事件顺序、重复会话和状态串用；这些字段未确认前不能编写宽松自动化断言。
@@ -213,6 +215,7 @@ ProofBoard 的“运行全部检查”不修改上述 suite：前端先提交一
 - 只执行 OPTIONS、空对象和非法 JSON，不发送 Prompt。
 - 空请求不得创建正常会话或无限等待；非法 JSON 不得泄露内部堆栈、Token 或 Credential。
 - 普通无工具正常 SSE 仍由 `ai_session` 外部轨道复核；固定工具调用只接受代码登记的测试消息和两个只读 Command，不接受调用者提供任意 Prompt 或 Command。
+- `ai_session` 新提交 `PASSED` 时必须显式确认 `provider_or_key_input_not_required=true`；旧 schema v2 字段缺失只读兼容、不回写，页面显示为“历史材料未记录”。
 - `service.blackbox.ai-command-orchestration.v1` 保留为既有验收批次自动轨道：要求两个只读 Command 串行完成、assistant/terminal 和 SSE conversation ID，并验证该 ID 的 conversation/message 持久化。
 - `service.blackbox.ai-command-orchestration.v2` 在请求前冻结会话列表；SSE 无可验证 ID 时只接受前后集合恰好一个新增会话，零个/多个新增或仍缺失 ID 时在“会话恢复”停止，绝不选择旧记录替代。多行 SSE、转义 envelope、第三个 Command、retry、静默断流和错误后无 terminal 都必须有离线 fixture。
 - 两个 AI 场景都不能替代独立 Revit Oracle；v2 供 `monitor-suite-v1` 使用，不迁移 v1 历史证据或验收轨道。

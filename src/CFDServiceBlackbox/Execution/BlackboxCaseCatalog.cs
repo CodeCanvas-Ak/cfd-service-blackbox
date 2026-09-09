@@ -28,13 +28,19 @@ public static class BlackboxCaseCatalog
 
     public static IReadOnlyList<BlackboxCase> FoundationCases { get; } =
     [
-        new("F3-P001-SHORT-ENTRY", HttpMethod.Get, "/", "短主机与 FQDN 指向同一批准入口",
-            o => new BlackboxRequest(HttpMethod.Get, "/", null, false, o.RequestTimeoutSeconds,
-                Authority: BlackboxAuthority.ApprovedShortHost, ObserveDnsAlias: true)),
         new("F3-P001-LANDING", HttpMethod.Get, "/", "FQDN 落地页可达", o => Get("/", o)),
         new("F3-P001-FLOATING", HttpMethod.Get, "/floating.html", "Floating 页面可达", o => Get("/floating.html", o)),
         new("F3-P002-LIVE", HttpMethod.Get, "/health/live", "目标 liveness", o => Get("/health/live", o)),
-        new("F3-P002-READY", HttpMethod.Get, "/health/ready", "目标 readiness", o => Get("/health/ready", o)),
+        new("F3-P002-READY", HttpMethod.Get, "/health/ready", "目标 readiness", o => Get("/health/ready", o))
+    ];
+
+    // Retains the frozen 46-case suite shape for historical evidence and validator fixtures.
+    // The suite is AUTHENTICATED_BROWSER and production RunManager/Executor reject it before transport.
+    private static IReadOnlyList<BlackboxCase> AcceptanceSuiteCompatibilityFoundationCases { get; } =
+    [
+        new("F3-P001-SHORT-ENTRY", HttpMethod.Get, "/", "历史短主机入口一致性",
+            o => new BlackboxRequest(HttpMethod.Get, "/", null, false, o.RequestTimeoutSeconds,
+                Authority: BlackboxAuthority.ApprovedShortHost, ObserveDnsAlias: true)),
         new("F3-P003-AGENT-STATE", HttpMethod.Post, "/api/agent/state", "Agent Runtime 状态",
             o => new BlackboxRequest(HttpMethod.Post, "/api/agent/state", "{}", true, o.AgentStateTimeoutSeconds)),
         new("F3-P004-PING", HttpMethod.Post, "/api/agent/action", "system/ping",
@@ -173,7 +179,7 @@ public static class BlackboxCaseCatalog
     ];
 
     public static IReadOnlyList<BlackboxCase> AcceptanceSuiteCases { get; } =
-        [.. FoundationCases, .. ReleaseContractCases, .. CommandReadOnlyCases];
+        [.. FoundationCases, .. AcceptanceSuiteCompatibilityFoundationCases, .. ReleaseContractCases, .. CommandReadOnlyCases];
 
     public static IReadOnlyList<BlackboxScenarioDefinition> Scenarios { get; } =
     [
@@ -181,39 +187,39 @@ public static class BlackboxCaseCatalog
             "固定主线按一个 run_id 严格串行执行；SSE 与外部人工轨道不包含在内。", AcceptanceSuiteCases,
             ["P0-01","P0-02","P0-03","P0-04","P0-05","P0-06","P0-07","P0-08","P0-09","P0-10","P0-11","P0-12"],
             "ACCEPTANCE_SUITE_FIXED_READ_ONLY", true,
-            [BlackboxScenarioIds.Foundation, BlackboxScenarioIds.ReleaseContract, BlackboxScenarioIds.ExecutorReadOnly, BlackboxScenarioIds.CommandReadOnly]),
-        Scenario(BlackboxScenarioIds.Foundation, "正式服务器 Foundation v3 黑盒基线", "双入口、health 与 Agent HTTP 安全基线",
-            "只使用固定 authority、路径、方法和请求体；DNS 证据只保留同源布尔结论。", FoundationCases,
-            ["P0-01","P0-02","P0-03","P0-04","P0-05"], "FOUNDATION_V3_READ_ONLY"),
+            [BlackboxScenarioIds.Foundation, BlackboxScenarioIds.ReleaseContract, BlackboxScenarioIds.ExecutorReadOnly, BlackboxScenarioIds.CommandReadOnly], true),
+        Scenario(BlackboxScenarioIds.Foundation, "正式服务器 Foundation v3 黑盒基线", "双入口、Floating shell、health 与公开 404 基线",
+            "只使用 canonical FQDN、固定路径和方法；Floating 同时校验禁止缓存边界。", FoundationCases,
+            ["PLAN2-7.1"], "FOUNDATION_V3_PUBLIC_HTTP"),
         Scenario(BlackboxScenarioIds.ReleaseContract, "Executor 2.0.6 Release contract v1", "canonical Setup、Update ZIP 与 production 更新通道",
             "制品仅流式验证标记、大小和摘要；正文及完整摘要不进入运行证据。", ReleaseContractCases,
             ["P0-06","P0-07","P0-08","P0-09"], "RELEASE_V1_STREAMING_READ_ONLY"),
         Scenario(BlackboxScenarioIds.ExecutorReadOnly, "Executor/Registry v3 前置验收", "Revit 2019、Executor 2.0.6 与 Registry 9/66",
             "读取状态与 Registry，不执行 Command，不保存完整 descriptor。", ExecutorReadOnlyCases,
-            ["P0-10","P0-11"], "EXECUTOR_V3_READ_ONLY"),
+            ["PLAN2-6.2", "PLAN2-9.1"], "EXECUTOR_V3_READ_ONLY", requiresAuthenticatedBrowserSession: true),
         Scenario(BlackboxScenarioIds.CommandReadOnly, "固定只读 Command v3 验收", "Executor/Registry 前置与固定只读执行",
             "只允许登记的 GetCurrentDocumentInfoCommand；业务值由独立 Revit Oracle 判定。", CommandReadOnlyCases,
-            ["P0-10","P0-11","P0-12"], "COMMAND_V3_FIXED_READ_ONLY"),
+            ["PLAN2-6.2", "PLAN2-6.3", "PLAN2-9.1"], "COMMAND_V3_FIXED_READ_ONLY", requiresAuthenticatedBrowserSession: true),
         Scenario(BlackboxScenarioIds.CommandConcurrency, "同设备只读 Command 串行隔离 v1", "近同时提交两个已批准只读 Command",
-            "两个请求并发发出以观察产品侧同设备串行化；分别校验独立 request_id、终态和结果，不覆盖原 46 项主线。", CommandConcurrencyCases,
-            ["PLAN1-6.4.6"], "COMMAND_CONCURRENCY_FIXED_READ_ONLY"),
+            "两个请求并发发出以观察产品侧同设备串行化；分别校验独立 request_id、终态和结果，不属于冻结 46 项兼容 suite。", CommandConcurrencyCases,
+            ["PLAN2-6.5", "PLAN2-9.1"], "COMMAND_CONCURRENCY_FIXED_READ_ONLY", requiresAuthenticatedBrowserSession: true),
         Scenario(BlackboxScenarioIds.SseNegative, "SSE 安全负例 v2", "OPTIONS、空请求与非法 JSON",
             "不发送真实 Prompt，不创建正常 AI 请求。", SseNegativeCases,
-            ["P0-14","P0-15"], "SSE_NEGATIVE_NO_PROMPT"),
+            ["PLAN2-6.6", "PLAN2-9.1"], "SSE_NEGATIVE_AUTHENTICATED_BROWSER", requiresAuthenticatedBrowserSession: true),
         Scenario(BlackboxScenarioIds.AiCommandOrchestration, "AI → Command 编排 v1", "对话中串行调用两个只读 Revit Command",
             "验证固定 AI 对话请求产生两次 tool_call、命令结果、assistant 文本和 terminal 事件；第二个命令未登记时安全阻断。", AiCommandOrchestrationCases,
-            ["P0-18"], "AI_COMMAND_ORCHESTRATION_V1"),
+            ["PLAN2-6.4", "PLAN2-9.1"], "AI_COMMAND_ORCHESTRATION_V1", requiresAuthenticatedBrowserSession: true),
         Scenario(BlackboxScenarioIds.AiCommandOrchestrationManaged, "AI → Command 编排与会话绑定 v2", "对话前后差集绑定唯一会话",
             "先冻结会话列表，再执行固定两 Command 编排；SSE 不含 conversation_id 时只接受唯一新增会话，不猜测旧记录。", AiCommandOrchestrationManagedCases,
-            ["PLAN1-6.4.2", "PLAN1-6.4.3"], "AI_COMMAND_ORCHESTRATION_V2"),
+            ["PLAN2-6.4", "PLAN2-6.7", "PLAN2-9.1"], "AI_COMMAND_ORCHESTRATION_V2", requiresAuthenticatedBrowserSession: true),
         Scenario(BlackboxScenarioIds.RevitCommandSkillPackage, "Revit 命令开发技能包 v1", "固定接口下载非空 ZIP 技能包",
             "只验证已登记 canonical GET 接口的响应头、非空 ZIP 标记、大小和摘要，不执行安装。", RevitCommandSkillPackageCases,
             ["P0-20"], "SKILL_PACKAGE_V1_STREAMING_READ_ONLY"),
         Scenario(BlackboxScenarioIds.AgentCommandSurface, "Agent/Command 外部接口 v1", "固定 Agent action 与兼容下载拒绝面",
             "验证非法 JSON、Command 列表与 schema，以及兼容下载路径的方法和文件名拒绝；不接受任意 endpoint、Command ID 或请求体。",
             AgentCommandSurfaceCases,
-            ["PLAN1-6.1.3", "PLAN1-6.2.4", "PLAN1-6.4.1", "PLAN1-6.4.4"],
-            "AGENT_COMMAND_SURFACE_V1_FIXED_READ_ONLY")
+            ["PLAN2-6.3", "PLAN2-9.1"],
+            "AGENT_COMMAND_SURFACE_V1_FIXED_READ_ONLY", requiresAuthenticatedBrowserSession: true)
     ];
 
     private static IReadOnlyList<BlackboxCase> BuildReleaseCases()
@@ -302,7 +308,8 @@ public static class BlackboxCaseCatalog
 
     private static BlackboxScenarioDefinition Scenario(
         string id, string title, string @short, string detail, IReadOnlyList<BlackboxCase> cases,
-        IReadOnlyList<string> requirements, string risk, bool isSuite = false, IReadOnlyList<string>? included = null) => new()
+        IReadOnlyList<string> requirements, string risk, bool isSuite = false, IReadOnlyList<string>? included = null,
+        bool requiresAuthenticatedBrowserSession = false) => new()
         {
             Id = id,
             ContractId = BlackboxScenarioIds.ContractId,
@@ -314,6 +321,15 @@ public static class BlackboxCaseCatalog
             CaseIds = cases.Select(item => item.CaseId).ToArray(),
             Risk = risk,
             IsSuite = isSuite,
-            IncludedScenarioIds = included ?? []
+            IncludedScenarioIds = included ?? [],
+            ExecutionSurface = requiresAuthenticatedBrowserSession
+                ? BlackboxExecutionSurfaces.AuthenticatedBrowser
+                : BlackboxExecutionSurfaces.StatelessHttp,
+            RequiresAuthenticatedBrowserSession = requiresAuthenticatedBrowserSession
         };
+
+    public static BlackboxScenarioDefinition? FindScenario(string? scenarioId) =>
+        string.IsNullOrWhiteSpace(scenarioId)
+            ? null
+            : Scenarios.SingleOrDefault(item => string.Equals(item.Id, scenarioId.Trim(), StringComparison.OrdinalIgnoreCase));
 }

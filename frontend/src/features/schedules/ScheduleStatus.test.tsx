@@ -49,7 +49,7 @@ describe("ScheduleStatus", () => {
     const legacy = { ...baseSchedule, legacy: true, read_only: true, schedule_id: "weekday-foundation-v2", plan_id: "weekday.foundation.v2", scenario_ids: ["service.blackbox.foundation.v3"], scenario_id: "service.blackbox.foundation.v3", enabled: false, state: "HISTORICAL_READ_ONLY" };
     render(<ScheduleStatus loading={false} schedules={[baseSchedule, legacy]} onRetry={vi.fn()} onSave={noopSave} />);
     expect(screen.getByRole("heading", { name: "完整自动检查定时运行" })).toBeVisible();
-    expect(screen.getByText("固定 46 项 · 一个 run_id")).toBeVisible();
+    expect(screen.getByText("冻结 46 项兼容检查 · 一个 run_id")).toBeVisible();
     expect(screen.getByText("历史计划（1）")).toBeVisible();
     expect(screen.getByText("Foundation 历史计划")).not.toBeVisible();
     expect(screen.queryByText("立即运行")).not.toBeInTheDocument();

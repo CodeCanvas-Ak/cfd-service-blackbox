@@ -122,6 +122,28 @@ public sealed class BlackboxScheduleTests
         });
     }
 
+    [Fact]
+    public async Task Authenticated_browser_gate_prevents_scheduled_suite_run_without_retry()
+    {
+        await WithSchedulerAsync(Beijing("2026-09-02 09:00"), async (scheduler, runs, _, clock) =>
+        {
+            await EnableAsync(scheduler, clock);
+            runs.RequiresAuthenticatedBrowserSession = true;
+            clock.SetUtcNow(Beijing("2026-09-02 10:00"));
+
+            await scheduler.TickAsync();
+            await scheduler.TickAsync();
+
+            var snapshot = await CurrentAsync(scheduler);
+            Assert.Equal(0, runs.StartCount);
+            Assert.Equal("GATE_BLOCKED", snapshot.State);
+            Assert.Equal("SKIPPED_GATE", snapshot.LastTrigger!.Status);
+            Assert.Equal("AUTHENTICATED_BROWSER_SESSION_REQUIRED", snapshot.LastTrigger.Reason);
+            Assert.Null(snapshot.SuspendedReason);
+            Assert.Equal("AUTHENTICATED_BROWSER_SESSION_REQUIRED", snapshot.UnavailableReason);
+        });
+    }
+
     [Theory]
     [InlineData("09:00")]
     [InlineData("18:00")]
@@ -534,9 +556,11 @@ public sealed class BlackboxScheduleTests
         private readonly Dictionary<string, BlackboxRunResult> _runs = new(StringComparer.OrdinalIgnoreCase);
         private string? _externalActive;
         public bool ThrowOnStart { get; set; }
+        public bool RequiresAuthenticatedBrowserSession { get; set; }
         public int StartCount { get; private set; }
         public List<string> StartedScenarioIds { get; } = [];
-        public IReadOnlyCollection<BlackboxScenarioDefinition> Scenarios { get; } = [new() { Id = BlackboxScenarioIds.AcceptanceSuite }];
+        public IReadOnlyCollection<BlackboxScenarioDefinition> Scenarios =>
+            [new() { Id = BlackboxScenarioIds.AcceptanceSuite, RequiresAuthenticatedBrowserSession = RequiresAuthenticatedBrowserSession }];
         public string? ActiveRunId => _externalActive ?? _runs.Values.FirstOrDefault(item => !item.State.IsTerminal())?.RunId;
 
         public Task InitializeAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;

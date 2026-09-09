@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 
 test.beforeEach(async ({ page }) => {
+  await page.route("**/api/auth-monitor/status", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ schema_version: 1, monitor_name: "Copilot for Design 认证与固定文字 AI 监测", result: "Not configured", observed_at_utc: null, target_accessed: false, profile_configured: false, session_state: "NOT_CHECKED", surface: { unauthenticated_gate_checked: false, unauthenticated_gate_passed: false, authenticated_floating_checked: false, authenticated_floating_visible: false }, identity: { authenticated: false, account_present: false, device_present: false }, ai: { request_sent: false, sse_started: false, terminal_received: false, tool_call_detected: false, provider_or_key_input_required: false, conversation_restored: false }, failure_stage: null, redacted_summary: "尚无可验证的认证监测脱敏摘要。" }) }));
   await page.route("**/api/schedules", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ schedules: [] }) }));
   await page.route("**/api/schedules/automated-suite-v1/occurrences?limit=20", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ occurrences: [] }) }));
   await page.route("**/api/acceptance-batches", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ batches: [] }) }));
@@ -14,6 +15,10 @@ test("dashboard renders only mocked same-origin data", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "质量总览" })).toBeVisible();
   await expect(page.getByText("完整切流仍需人工实操与协议验收")).toHaveCount(0);
   await expect(page.getByText("本机服务在线，目标访问仍受授权门控制")).toBeVisible();
+  const authTrack = page.getByRole("article", { name: "浏览器认证轨道" });
+  await expect(authTrack.getByText("尚未启用认证监测")).toBeVisible();
+  await expect(authTrack.getByText("无需用户输入 Provider / Model / API key")).toContainText("未检查");
+  await expect(authTrack.locator("input")).toHaveCount(0);
   await expect(page.locator("#scenarios h2")).toBeHidden();
   await page.getByRole("link", { name: "检查场景" }).click();
   await expect(page).toHaveURL(/#scenarios$/);
@@ -112,8 +117,9 @@ test("regression comparison uses terminal runs from the same scenario", async ({
   await expect(comparisonTable.getByText("F3-P001-LANDING")).toHaveCount(0);
 });
 
-test("one click starts the fixed mainline suite as a single run", async ({ page }) => {
-  const foundationCaseIds = Array.from({ length: 9 }, (_, index) => `F3-${index + 1}`);
+test("the frozen suite stays visible but cannot start without an authenticated browser session", async ({ page }) => {
+  const foundationCaseIds = Array.from({ length: 4 }, (_, index) => `F3-${index + 1}`);
+  const compatibilityCaseIds = Array.from({ length: 5 }, (_, index) => `F3-COMPAT-${index + 1}`);
   const releaseCaseIds = Array.from({ length: 34 }, (_, index) => `R1-${index + 1}`);
   const executorCaseIds = ["E3-P010-STATUS", "E3-P011-REGISTRY"];
   const childScenarios = [
@@ -122,16 +128,15 @@ test("one click starts the fixed mainline suite as a single run", async ({ page 
     { id: "service.blackbox.executor-readonly.v3", title: "Executor", case_ids: executorCaseIds },
     { id: "service.blackbox.command-readonly.v3", title: "Command", case_ids: [...executorCaseIds, "C3-P012-EXECUTE"] },
   ];
-  const caseIds = [...foundationCaseIds, ...releaseCaseIds, ...childScenarios[3].case_ids];
-  const suite = { id: "service.blackbox.acceptance-suite.v2", contract_id: "revit-executor-formal-2.0.6", requirement_ids: ["P0-01", "P0-12"], title: "正式服务器主线验收批次", is_suite: true, included_scenario_ids: childScenarios.map((item) => item.id), case_ids: caseIds, enabled: true };
-  const accepted = { run_id: "suite-run", scenario_id: suite.id, state: "PENDING", started_at_utc: "2026-08-25T04:00:00Z", target_accessed: false, steps: [] };
-  let submittedBody = "";
+  const caseIds = [...foundationCaseIds, ...compatibilityCaseIds, ...releaseCaseIds, ...childScenarios[3].case_ids];
+  const suite = { id: "service.blackbox.acceptance-suite.v2", contract_id: "revit-executor-formal-2.0.6", requirement_ids: ["P0-01", "P0-12"], title: "正式服务器主线验收批次", is_suite: true, included_scenario_ids: childScenarios.map((item) => item.id), case_ids: caseIds, enabled: false, execution_surface: "AUTHENTICATED_BROWSER", requires_authenticated_browser_session: true, blocked_reason: "AUTHENTICATED_BROWSER_SESSION_REQUIRED" };
+  let runPosts = 0;
   await page.route("**/api/status", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ service: "online", state: "READY", active_run_id: null, target_access_enabled: true, target_service_configured: true, readonly_access_enabled: true }) }));
   await page.route("**/api/scenarios", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([suite, ...childScenarios]) }));
   await page.route(/\/api\/runs(?:\?.*)?$/, (route) => {
     if (route.request().method() === "POST") {
-      submittedBody = route.request().postData() || "";
-      return route.fulfill({ status: 202, contentType: "application/json", body: JSON.stringify(accepted) });
+      runPosts += 1;
+      return route.fulfill({ status: 500 });
     }
     return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ runs: [], warnings: [] }) });
   });
@@ -144,10 +149,9 @@ test("one click starts the fixed mainline suite as a single run", async ({ page 
   await expect(suitePanel.getByText("安装与更新检查")).toBeVisible();
   await expect(suitePanel.getByText("Revit 客户端连接检查")).toBeVisible();
   await expect(suitePanel.getByText("Revit 信息读取检查")).toBeVisible();
-  await page.getByRole("button", { name: "运行全部 46 项检查" }).click();
-
-  await expect(page.getByRole("dialog")).toBeVisible();
-  expect(JSON.parse(submittedBody)).toEqual({ scenario_id: suite.id });
+  await expect(page.getByText("此受保护场景必须转到持久浏览器 SSO/Django Session 轨道，本机无状态 Runner 不会发送请求。")).toBeVisible();
+  await expect(page.getByRole("button", { name: "完整检查当前不可运行" })).toBeDisabled();
+  expect(runPosts).toBe(0);
 });
 
 test("terminal results remain reachable from both scenario cards", async ({ page }) => {
@@ -204,7 +208,7 @@ test("scheduled complete suite is configured once, discovered in the background,
   let runPosts = 0;
   let backgroundRunVisible = false;
   await page.route("**/api/status", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ service: "online", state: "READY", active_run_id: backgroundRunVisible ? scheduledRun.run_id : null }) }));
-  await page.route("**/api/scenarios", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([{ id: suiteId, title: "完整自动检查", is_suite: true, case_ids: Array.from({ length: 46 }, (_, index) => `case-${index + 1}`), enabled: true }]) }));
+  await page.route("**/api/scenarios", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([{ id: suiteId, title: "完整自动检查", is_suite: true, case_ids: Array.from({ length: 43 }, (_, index) => `case-${index + 1}`), enabled: true }]) }));
   await page.route(/\/api\/runs(?:\?.*)?$/, (route) => {
     if (route.request().method() === "POST") runPosts += 1;
     return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ runs: [], warnings: [] }) });
@@ -222,7 +226,7 @@ test("scheduled complete suite is configured once, discovered in the background,
   await page.goto("/");
   await page.getByRole("link", { name: "定时计划" }).click();
   await expect(page.getByRole("heading", { name: "完整自动检查定时运行" })).toBeVisible();
-  await expect(page.getByText("固定 46 项 · 一个 run_id")).toBeVisible();
+  await expect(page.getByText("冻结 46 项兼容检查 · 一个 run_id")).toBeVisible();
   await page.getByRole("button", { name: "配置计划" }).click();
   await page.getByLabel(/工作日每小时/).check();
   await page.getByLabel("起始时间 · 北京时间").fill("09:00");
@@ -321,7 +325,7 @@ test("acceptance batch workspace uses only mocked controlled APIs", async ({ pag
   await page.getByRole("button", { name: "新建材料组" }).click();
   await page.getByLabel("材料组名称").fill(batch.label);
   await page.getByLabel("设备别名").fill(batch.device_alias);
-  await page.getByLabel("测试模型别名").fill(batch.test_model_alias);
+  await page.getByLabel("Revit 测试模型副本别名").fill(batch.test_model_alias);
   await page.getByLabel("授权引用").fill("approval-ticket-secret-value");
   await page.getByLabel("授权生效时间（UTC）").fill("2026-08-26T00:00");
   await page.getByLabel("授权失效时间（UTC）").fill("2026-08-27T00:00");

@@ -8,6 +8,13 @@ namespace CFDServiceBlackbox.Acceptance;
 
 internal sealed class AcceptanceBatchStore
 {
+    private const string PreviousFoundationTitle = "基础服务契约";
+    private const string PreviousFoundationDescription =
+        "验证正式入口、健康状态、Agent、ping 与 JSON 404。";
+
+    private static readonly string[] PreviousFoundationRequirementIds =
+        ["P0-01", "P0-02", "P0-03", "P0-04", "P0-05"];
+
     private const string PreviousReleaseDeploymentDescription =
         "复核 2.0.6 源码、发布提交、metadata 与部署证据。";
 
@@ -298,7 +305,7 @@ internal sealed class AcceptanceBatchStore
         if (track.AiSessionSummary is null) return true;
         return AcceptanceBatchService.IsValidAiSessionSummary(track.AiSessionSummary) &&
                (!string.Equals(track.Status, AcceptanceManualTrackStatuses.Passed, StringComparison.Ordinal) ||
-                AcceptanceBatchService.IsPassingAiSessionSummary(track.AiSessionSummary));
+                AcceptanceBatchService.IsPassingPersistedAiSessionSummary(track.AiSessionSummary));
     }
 
     private static void RetireCurrentMultiDeviceTracks(AcceptanceBatchPersistentState state)
@@ -359,6 +366,8 @@ internal sealed class AcceptanceBatchStore
         AcceptanceTrack track,
         AcceptanceTrackDefinition definition)
     {
+        if (MatchesPreviousFoundationDefinition(track)) return true;
+
         var descriptionMatches = string.Equals(
             track.Description,
             definition.Description,
@@ -370,6 +379,13 @@ internal sealed class AcceptanceBatchStore
                track.RequirementIds.SequenceEqual(definition.RequirementIds, StringComparer.Ordinal) &&
                track.AllowedStatuses.SequenceEqual(definition.AllowedStatuses, StringComparer.Ordinal);
     }
+
+    private static bool MatchesPreviousFoundationDefinition(AcceptanceTrack track) =>
+        string.Equals(track.TrackId, AcceptanceTrackIds.Foundation, StringComparison.Ordinal) &&
+        string.Equals(track.Title, PreviousFoundationTitle, StringComparison.Ordinal) &&
+        string.Equals(track.Description, PreviousFoundationDescription, StringComparison.Ordinal) &&
+        track.RequirementIds.SequenceEqual(PreviousFoundationRequirementIds, StringComparer.Ordinal) &&
+        track.AllowedStatuses.Count == 0;
 
     private static bool IsValidEnvironment(AcceptanceAutomatedEnvironment environment) =>
         IsProvenanceFingerprint(environment.TargetEndpointFingerprint) &&

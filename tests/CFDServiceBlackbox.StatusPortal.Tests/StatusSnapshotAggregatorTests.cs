@@ -23,6 +23,100 @@ public sealed class StatusSnapshotAggregatorTests
     }
 
     [Fact]
+    public void Authenticated_browser_summary_is_projected_with_fixed_public_copy_and_boolean_facts()
+    {
+        var source = Source(Round("mon_a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1", "PASSED", "VERIFIED")) with
+        {
+            AuthenticatedBrowser = new RunnerAuthenticatedBrowserSource
+            {
+                Result = "Pass",
+                ObservedAtUtc = Now,
+                TargetAccessed = true,
+                ProfileConfigured = true,
+                SessionState = "AUTHENTICATED",
+                Surface = new RunnerAuthenticatedSurfaceSource
+                {
+                    UnauthenticatedGateChecked = true,
+                    UnauthenticatedGatePassed = true,
+                    AuthenticatedFloatingChecked = true,
+                    AuthenticatedFloatingVisible = true
+                },
+                Identity = new RunnerAuthenticatedIdentitySource
+                {
+                    Authenticated = true,
+                    AccountPresent = true,
+                    DevicePresent = true
+                },
+                Ai = new RunnerAuthenticatedAiSource
+                {
+                    RequestSent = true,
+                    SseStarted = true,
+                    TerminalReceived = true,
+                    ToolCallDetected = false,
+                    ProviderOrKeyInputRequired = false,
+                    ConversationRestored = true
+                },
+                FailureStage = null
+            }
+        };
+
+        var projected = Aggregate(source).AuthenticatedBrowser!;
+
+        Assert.Equal("Pass", projected.Result);
+        Assert.Equal("AUTHENTICATED", projected.SessionState);
+        Assert.True(projected.Identity.Authenticated);
+        Assert.True(projected.Surface.UnauthenticatedGatePassed);
+        Assert.True(projected.Surface.AuthenticatedFloatingVisible);
+        Assert.True(projected.Ai.ConversationRestored);
+        Assert.False(projected.Ai.ProviderOrKeyInputRequired);
+        Assert.Equal("认证 Session 与固定文字 AI 流程满足脱敏监测合同。", projected.Summary);
+    }
+
+    [Fact]
+    public void Unknown_authenticated_browser_values_fail_closed_without_exposing_source_text()
+    {
+        var source = Source([]) with
+        {
+            AuthenticatedBrowser = new RunnerAuthenticatedBrowserSource
+            {
+                Result = "SECRET_RESULT",
+                SessionState = "SECRET_SESSION",
+                FailureStage = "SECRET_STAGE"
+            }
+        };
+
+        var json = JsonSerializer.Serialize(Aggregate(source).AuthenticatedBrowser);
+
+        Assert.Contains("\"result\":\"Fail\"", json, StringComparison.Ordinal);
+        Assert.Contains("\"session_state\":\"ERROR\"", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("SECRET", json, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Contradictory_authenticated_browser_pass_is_sanitized_and_never_projected_green()
+    {
+        var source = Source([]) with
+        {
+            AuthenticatedBrowser = new RunnerAuthenticatedBrowserSource
+            {
+                Result = "Pass",
+                ObservedAtUtc = Now,
+                TargetAccessed = false,
+                ProfileConfigured = false,
+                SessionState = "NOT_CHECKED"
+            }
+        };
+
+        var projected = Aggregate(source).AuthenticatedBrowser!;
+
+        Assert.Equal("Fail", projected.Result);
+        Assert.Equal("ERROR", projected.SessionState);
+        Assert.False(projected.Identity.Authenticated);
+        Assert.False(projected.Ai.RequestSent);
+        Assert.Equal("认证监测证据", projected.FailureStage);
+    }
+
+    [Fact]
     public void Running_round_without_failure_is_checking_and_preserves_missing_checks()
     {
         var runs = Round("mon_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "PASSED", "VERIFIED").Take(2).ToList();
@@ -96,6 +190,8 @@ public sealed class StatusSnapshotAggregatorTests
 
         Assert.Equal(PublicStatusState.UNKNOWN, overview.State);
         Assert.Equal(DateTimeOffset.Parse("2026-09-07T02:30:00Z"), overview.ValidUntilUtc);
+        Assert.All(overview.HistoryDays, day => Assert.Equal(PublicStatusState.UNKNOWN, day.State));
+        Assert.All(overview.Checks.SelectMany(check => check.HistoryDays), day => Assert.Equal(PublicStatusState.UNKNOWN, day.State));
     }
 
     [Fact]
@@ -230,6 +326,77 @@ public sealed class StatusSnapshotAggregatorTests
         Assert.DoesNotContain("F3-P001-SHORT-ENTRY", detailJson, StringComparison.Ordinal);
         Assert.DoesNotContain("可用命令读取", detailJson, StringComparison.Ordinal);
         Assert.DoesNotContain("SECRET-CASE-ID", detailJson, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void History_contains_fourteen_beijing_days_and_aggregates_component_states()
+    {
+        var healthy = Round("mon_66666666666666666666666666666666", "PASSED", "VERIFIED")
+            .Select(run => run with
+            {
+                StartedAtUtc = Now,
+                EndedAtUtc = Now.AddSeconds(1)
+            });
+        var attention = Round("mon_77777777777777777777777777777777", "PASSED", "VERIFIED")
+            .Select((run, index) => run with
+            {
+                StartedAtUtc = Now.AddDays(-1),
+                EndedAtUtc = Now.AddDays(-1).AddSeconds(1),
+                State = index == 0 ? "FAILED" : "PASSED",
+                EvidenceIntegrity = index == 0 ? "FAILED" : "VERIFIED"
+            });
+
+        var overview = Aggregate(Source(healthy.Concat(attention)));
+
+        Assert.Equal(14, overview.HistoryDays.Count);
+        Assert.Equal("2026-09-06", overview.HistoryDays[12].Date);
+        Assert.Equal(PublicStatusState.ATTENTION, overview.HistoryDays[12].State);
+        Assert.Equal(1, overview.HistoryDays[12].AttentionRuns);
+        Assert.Equal("2026-09-07", overview.HistoryDays[13].Date);
+        Assert.Equal(PublicStatusState.HEALTHY, overview.HistoryDays[13].State);
+        Assert.Equal(1, overview.HistoryDays[13].HealthyRuns);
+        Assert.Equal(14, overview.Checks[0].HistoryDays.Count);
+        Assert.Equal(PublicStatusState.ATTENTION, overview.Checks[0].HistoryDays[12].State);
+    }
+
+    [Fact]
+    public void Safe_step_assertions_are_mapped_without_exposing_internal_names()
+    {
+        var runs = Round("mon_88888888888888888888888888888888", "PASSED", "VERIFIED").ToList();
+        runs[0] = runs[0] with
+        {
+            Steps =
+            [
+                new RunnerStepSource
+                {
+                    CaseId = "F3-P001-SHORT-ENTRY",
+                    State = "FAILED",
+                    Assertions =
+                    [
+                        new RunnerAssertionSource { Name = "http_200", Passed = false },
+                        new RunnerAssertionSource { Name = "secret_token_match", Passed = true }
+                    ]
+                }
+            ]
+        };
+
+        var step = Aggregate(Source(runs)).Checks[0].Steps[0];
+
+        Assert.Single(step.Assertions);
+        Assert.Equal("HTTP 成功响应", step.Assertions[0].Label);
+        Assert.Equal(PublicStatusState.ATTENTION, step.Assertions[0].State);
+    }
+
+    [Fact]
+    public void Source_unavailable_replaces_component_history_with_unknown_days()
+    {
+        var previous = Aggregate(Source(Round("mon_99999999999999999999999999999999", "PASSED", "VERIFIED")));
+
+        var unavailable = new StatusSnapshotAggregator(new FixedTimeProvider(Now))
+            .SourceUnavailable(previous, Now.AddMinutes(1));
+
+        Assert.All(unavailable.HistoryDays, day => Assert.Equal(PublicStatusState.UNKNOWN, day.State));
+        Assert.All(unavailable.Checks.SelectMany(check => check.HistoryDays), day => Assert.Equal(PublicStatusState.UNKNOWN, day.State));
     }
 
     [Theory]

@@ -10,6 +10,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
+    "test:auth-fixture": "node --test ../scripts/AuthenticatedMonitorFixtures.test.mjs",
+    "monitor:auth": "node ../scripts/Invoke-CFDAuthenticatedMonitor.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

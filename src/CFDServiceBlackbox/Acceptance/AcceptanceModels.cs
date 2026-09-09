@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using CFDServiceBlackbox.Execution;
 using CFDServiceBlackbox.Models;
 
 namespace CFDServiceBlackbox.Acceptance;
@@ -168,7 +169,7 @@ public static class AcceptanceTrackCatalog
 {
     public static IReadOnlyList<AcceptanceTrackDefinition> Current { get; } =
     [
-        Automated(AcceptanceTrackIds.Foundation, "基础服务契约", "验证正式入口、健康状态、Agent、ping 与 JSON 404。", BlackboxScenarioIds.Foundation, "P0-01", "P0-02", "P0-03", "P0-04", "P0-05"),
+        Automated(AcceptanceTrackIds.Foundation, "公开入口与健康契约", "验证正式入口、Floating shell 与公开健康状态；不访问 Agent 或其他受保护 API。", BlackboxScenarioIds.Foundation, "PLAN2-7.1"),
         Automated(AcceptanceTrackIds.Release, "发布与更新契约", "验证 canonical Setup、Update ZIP、方法矩阵与 production 更新接口。", BlackboxScenarioIds.ReleaseContract, "P0-06", "P0-07", "P0-08", "P0-09"),
         Automated(AcceptanceTrackIds.Executor, "Executor 与 Registry", "验证 Executor 2.0.6 状态以及固定 Registry 约束。", BlackboxScenarioIds.ExecutorReadOnly, "P0-10", "P0-11"),
         Automated(AcceptanceTrackIds.Command, "只读 Command", "关联固定 GetCurrentDocumentInfoCommand 自动化证据。", BlackboxScenarioIds.CommandReadOnly, "P0-12"),
@@ -316,6 +317,11 @@ public sealed class AcceptanceAiSessionSummary
 
     [JsonPropertyName("conversation_persisted")]
     public bool ConversationPersisted { get; set; }
+
+    // Nullable only for read-only compatibility with historical schema-v2 evidence.
+    // Every newly submitted PASSED review must explicitly set this to true.
+    [JsonPropertyName("provider_or_key_input_not_required")]
+    public bool? ProviderOrKeyInputNotRequired { get; set; }
 }
 
 public sealed class AcceptanceAiCommandOrchestrationSummary
@@ -367,6 +373,13 @@ public sealed class AcceptanceTrack
     [JsonPropertyName("scenario_id")]
     public string? ScenarioId { get; set; }
 
+    [JsonPropertyName("execution_surface")]
+    public string? ExecutionSurface => ScenarioDefinition?.ExecutionSurface;
+
+    [JsonPropertyName("requires_authenticated_browser_session")]
+    public bool RequiresAuthenticatedBrowserSession =>
+        ScenarioDefinition?.RequiresAuthenticatedBrowserSession == true;
+
     [JsonPropertyName("status")]
     public string Status { get; set; } = string.Empty;
 
@@ -402,6 +415,10 @@ public sealed class AcceptanceTrack
 
     [JsonPropertyName("skill_package_summary")]
     public AcceptanceSkillPackageSummary? SkillPackageSummary { get; set; }
+
+    [JsonIgnore]
+    private BlackboxScenarioDefinition? ScenarioDefinition =>
+        string.IsNullOrWhiteSpace(ScenarioId) ? null : BlackboxCaseCatalog.FindScenario(ScenarioId);
 }
 
 public sealed class AcceptanceBatch

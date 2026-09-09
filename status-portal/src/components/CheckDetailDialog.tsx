@@ -107,18 +107,33 @@ export function CheckDetailDialog({ checkKey, onClose }: CheckDetailDialogProps)
               </div>
 
               <div className="detail-steps">
-                <h3>检查说明</h3>
+                <h3>测试项与断言</h3>
                 {detail.steps.length === 0 ? (
                   <p className="empty-copy">本次没有可公开的步骤说明。</p>
                 ) : (
                   <ol>
                     {detail.steps.map((step, index) => (
                       <li key={`${step.name}-${index}`}>
-                        <div className="step-heading">
-                          <span>{step.name}</span>
-                          <StateMark state={step.state} compact />
-                        </div>
-                        <p>{step.explanation || "没有可公开的补充说明。"}</p>
+                        <details className="step-details">
+                          <summary className="step-heading">
+                            <span>{step.name}</span>
+                            <StateMark state={step.state} compact />
+                          </summary>
+                          <p>{step.explanation || "没有可公开的补充说明。"}</p>
+                          {(step.assertions ?? []).length > 0 ? (
+                            <ul className="assertion-list">
+                              {(step.assertions ?? []).map((assertion, assertionIndex) => (
+                                <li key={`${assertion.label}-${assertionIndex}`}>
+                                  <div className="assertion-heading">
+                                    <span>{assertion.label}</span>
+                                    <StateMark state={assertion.state} compact />
+                                  </div>
+                                  <p>{assertion.explanation || "没有可公开的补充说明。"}</p>
+                                </li>
+                              ))}
+                            </ul>
+                          ) : null}
+                        </details>
                       </li>
                     ))}
                   </ol>

@@ -20,6 +20,7 @@ public sealed class BlackboxScenarioExecutor
     private readonly IBlackboxTransport _transport;
     private readonly ILogger<BlackboxScenarioExecutor> _logger;
     private readonly OperationalMetrics _metrics;
+    private readonly bool _allowAuthenticatedBrowserFixture;
 
     public BlackboxScenarioExecutor(
         BlackboxOptions options,
@@ -27,13 +28,31 @@ public sealed class BlackboxScenarioExecutor
         IBlackboxTransport transport,
         ILogger<BlackboxScenarioExecutor>? logger = null,
         OperationalMetrics? metrics = null)
+        : this(options, evidence, transport, logger, metrics, allowAuthenticatedBrowserFixture: false)
+    {
+    }
+
+    private BlackboxScenarioExecutor(
+        BlackboxOptions options,
+        IBlackboxEvidenceStore evidence,
+        IBlackboxTransport transport,
+        ILogger<BlackboxScenarioExecutor>? logger,
+        OperationalMetrics? metrics,
+        bool allowAuthenticatedBrowserFixture)
     {
         _options = options;
         _evidence = evidence;
         _transport = transport;
         _logger = logger ?? NullLogger<BlackboxScenarioExecutor>.Instance;
         _metrics = metrics ?? new OperationalMetrics();
+        _allowAuthenticatedBrowserFixture = allowAuthenticatedBrowserFixture;
     }
+
+    internal static BlackboxScenarioExecutor CreateAuthenticatedFixtureForTests(
+        BlackboxOptions options,
+        IBlackboxEvidenceStore evidence,
+        IBlackboxTransport transport) =>
+        new(options, evidence, transport, null, null, allowAuthenticatedBrowserFixture: true);
 
     public async Task<BlackboxExecutionOutcome> ExecuteAsync(
         BlackboxRunResult run,
@@ -42,6 +61,14 @@ public sealed class BlackboxScenarioExecutor
         var cases = ResolveCases(run.ScenarioId);
         if (cases is null)
             return await BlockAsync(run, "SCENARIO_NOT_SUPPORTED", "当前黑盒执行器未登记该场景。", cancellationToken).ConfigureAwait(false);
+
+        if (!_allowAuthenticatedBrowserFixture &&
+            BlackboxCaseCatalog.FindScenario(run.ScenarioId)?.RequiresAuthenticatedBrowserSession == true)
+            return await BlockAsync(
+                run,
+                "AUTHENTICATED_BROWSER_SESSION_REQUIRED",
+                "该场景必须在真实 Playwright persistent browser/Django Session 轨道执行；无状态 Transport 未发送请求。",
+                cancellationToken).ConfigureAwait(false);
 
         if (!_options.HasFoundationAccess)
         {
@@ -692,7 +719,7 @@ public sealed class BlackboxScenarioExecutor
                 : string.Equals(scenarioId, BlackboxScenarioIds.RevitCommandSkillPackage, StringComparison.OrdinalIgnoreCase)
                     ? (BlackboxRunState.PASSED, "SKILL_PACKAGE_ALL_PASSED", "Revit 命令开发技能包下载接口满足固定 ZIP 契约。")
                 : string.Equals(scenarioId, BlackboxScenarioIds.AgentCommandSurface, StringComparison.OrdinalIgnoreCase)
-                    ? (BlackboxRunState.PASSED, "AGENT_COMMAND_SURFACE_ALL_PASSED", "Agent action、Command 查询和兼容下载拒绝面满足 plan1 固定契约。")
-                    : (BlackboxRunState.PASSED, "FOUNDATION_V3_ALL_PASSED", "P0-01～P0-05 全部满足正式服务器 Foundation v3 契约。");
+                    ? (BlackboxRunState.PASSED, "AGENT_COMMAND_SURFACE_ALL_PASSED", "Agent action、Command 查询和兼容下载拒绝面满足 plan2 固定契约。")
+                    : (BlackboxRunState.PASSED, "FOUNDATION_V3_ALL_PASSED", "公开入口、Floating 禁止缓存与 health 检查全部满足 Foundation v3 契约。");
     }
 }

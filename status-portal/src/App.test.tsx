@@ -3,6 +3,16 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CheckDetail, StatusOverview } from "./api";
 import { App } from "./App";
 
+const historyDays = Array.from({ length: 14 }, (_, index) => ({
+  date: `2026-09-${String(index + 1).padStart(2, "0")}`,
+  state: index === 12 ? "ATTENTION" as const : "HEALTHY" as const,
+  total_runs: 1,
+  healthy_runs: index === 12 ? 0 : 1,
+  attention_runs: index === 12 ? 1 : 0,
+  checking_runs: 0,
+  unknown_runs: 0,
+}));
+
 const overview: StatusOverview = {
   state: "HEALTHY",
   headline: "近期运行状态稳定",
@@ -27,6 +37,26 @@ const overview: StatusOverview = {
       total_checks: 7,
     },
   ],
+  authenticated_browser: {
+    result: "Pass",
+    observed_at_utc: "2026-09-07T01:59:00Z",
+    target_accessed: true,
+    profile_configured: true,
+    session_state: "AUTHENTICATED",
+    surface: { unauthenticated_gate_checked: true, unauthenticated_gate_passed: true, authenticated_floating_checked: true, authenticated_floating_visible: true },
+    identity: { authenticated: true, account_present: true, device_present: true },
+    ai: {
+      request_sent: true,
+      sse_started: true,
+      terminal_received: true,
+      tool_call_detected: false,
+      provider_or_key_input_required: false,
+      conversation_restored: true,
+    },
+    failure_stage: null,
+    summary: "认证 Session 与固定文字 AI 流程满足脱敏监测合同。",
+  },
+  history_days: historyDays,
   checks: [
     {
       key: "service-entry",
@@ -36,6 +66,7 @@ const overview: StatusOverview = {
       duration_ms: 320,
       reason: "入口响应符合固定检查要求。",
       recent_states: ["HEALTHY", "HEALTHY"],
+      history_days: historyDays,
     },
   ],
 };
@@ -47,6 +78,9 @@ const detail: CheckDetail = {
       name: "入口可访问",
       state: "HEALTHY",
       explanation: "最近一次检查获得了预期响应。",
+      assertions: [
+        { label: "HTTP 成功响应", state: "HEALTHY", explanation: "断言满足。" },
+      ],
     },
   ],
 };
@@ -83,13 +117,26 @@ describe("status portal", () => {
     expect(screen.getByText("7 / 7", { selector: "strong" })).toBeInTheDocument();
     expect(screen.getByText("4 / 5", { selector: "strong" })).toBeInTheDocument();
     expect(screen.getByText("均就绪", { selector: "strong" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "SSO 与固定文字 AI" })).toBeInTheDocument();
+    expect(screen.getByText("无需输入")).toBeInTheDocument();
+    expect(screen.getByText("未检测到")).toBeInTheDocument();
     expect(screen.getAllByRole("button").filter((button) => button.classList.contains("check-card"))).toHaveLength(7);
     expect(screen.getByRole("button", { name: /技能包可用性/ })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "进入验收中心" })).toHaveAttribute("href", "http://127.0.0.1:43120/");
-    expect(screen.getByRole("link", { name: "进入验收中心" })).toHaveAttribute("target", "_blank");
+    expect(screen.queryByRole("link", { name: "进入验收中心" })).not.toBeInTheDocument();
     expect(screen.queryByText(/不代表完整业务验收或正式切流通过/)).not.toBeInTheDocument();
     expect(screen.queryByText(/内网只读页面/)).not.toBeInTheDocument();
     expect(document.body).not.toHaveTextContent("service-entry");
+  });
+
+  it("places the Copilot prerequisite card after the seven fixed checks", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(overview));
+
+    render(<App />);
+
+    const checksHeading = await screen.findByRole("heading", { name: "七项固定检查" });
+    const authHeading = screen.getByRole("heading", { name: "SSO 与固定文字 AI" });
+    expect(Boolean(checksHeading.compareDocumentPosition(authHeading) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    expect(screen.getByText("查看 SSO 与固定文字 AI 详情")).toBeInTheDocument();
   });
 
   it("opens a read-only detail dialog with redacted business explanation", async () => {
@@ -103,8 +150,26 @@ describe("status portal", () => {
     const dialog = await screen.findByRole("dialog", { name: "服务入口" });
     expect(within(dialog).getByText("入口可访问")).toBeInTheDocument();
     expect(within(dialog).getByText("最近一次检查获得了预期响应。")).toBeInTheDocument();
-    expect(within(dialog).queryByText(/run|scenario|http/i)).not.toBeInTheDocument();
+    fireEvent.click(within(dialog).getByText("入口可访问"));
+    expect(within(dialog).getByText("HTTP 成功响应")).toBeInTheDocument();
+    expect(within(dialog).queryByText(/run|scenario|token/i)).not.toBeInTheDocument();
     expect(within(dialog).queryByRole("button", { name: /执行|保存|编辑/ })).not.toBeInTheDocument();
+  });
+
+  it("renders the fourteen-day history bar and expands a component history row", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(overview));
+
+    const { container } = render(<App />);
+
+    expect(await screen.findByRole("heading", { name: "近期运行状态稳定" })).toBeInTheDocument();
+    expect(container.querySelectorAll(".history-bar-track")).toHaveLength(8);
+    expect(container.querySelectorAll(".history-bar-day")).toHaveLength(112);
+    const component = screen.getByText("服务入口", { selector: ".component-history-name" });
+    fireEvent.click(component);
+    const firstComponent = container.querySelector(".component-history");
+    expect(firstComponent).toBeInTheDocument();
+    expect(firstComponent?.querySelectorAll(".history-bar-day")).toHaveLength(14);
+    expect(within(firstComponent as HTMLElement).getByRole("button", { name: "查看当前测试项" })).toBeInTheDocument();
   });
 
   it("keeps the last snapshot but immediately marks it unknown after a refresh fails", async () => {
@@ -125,6 +190,7 @@ describe("status portal", () => {
     expect(screen.getByText(/来自上一次成功获取的记录/)).toBeInTheDocument();
     expect(screen.getByText("7 / 7", { selector: "strong" })).toBeInTheDocument();
     expect(screen.getByText("状态未知", { selector: "strong" })).toBeInTheDocument();
+    expect(screen.getByText("上次记录：通过")).toBeInTheDocument();
     expect(screen.getAllByText("未知").length).toBeGreaterThanOrEqual(7);
   });
 
@@ -163,6 +229,7 @@ describe("status portal", () => {
 
     expect(await screen.findByRole("heading", { name: "当前状态未知" })).toBeInTheDocument();
     expect(screen.getByText("状态未知", { selector: "strong" })).toBeInTheDocument();
+    expect(screen.getByText("上次记录：通过")).toBeInTheDocument();
     expect(screen.queryByText("需关注", { selector: "strong" })).not.toBeInTheDocument();
   });
 });

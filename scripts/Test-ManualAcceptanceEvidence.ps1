@@ -71,7 +71,7 @@ $trackCases = [ordered]@{
         restart_observed = $true; online_restored = $true
     } }
     ai_session = [ordered]@{ status = 'PASSED'; checklist = @{
-        test_key_configured_outside_evidence = $true; fixed_tool_free_prompt_used = $true
+        provider_or_key_input_not_required = $true; fixed_tool_free_prompt_used = $true
         response_lifecycle_verified = $true; secret_and_prompt_content_excluded = $true
     }; ai_session_summary = $validAiSessionSummary }
     p0_p1_closure = [ordered]@{ status = 'PASSED'; checklist = @{

@@ -2,18 +2,18 @@
 
 这是独立的 Windows/.NET 8 本机黑盒与证据服务。ProofBoard 控制面固定监听 `127.0.0.1:43120`；独立的内网只读状态门户固定监听 `127.0.0.1:43121`，只能由同机企业反向代理发布。项目承担 Revit Executor 正式服务器切流验收中的固定 HTTP 自动化，但只读门户、客户端安装、真实 Revit UI、WebSocket 协议、断线恢复或独立业务 Oracle 都不能单独替代完整验收。当前正式范围为单机 Revit 2019，多设备已从必需验收轨道退休。
 
-当前正式审计入口是 `http://XZA000766616.lhwork.net/`，产品短主机入口是 `http://XZA000766616/`，均使用默认 HTTP 80；目标版本为 Autodesk Revit 2019、Executor 2.0.6。正式接口与总标准见 [`docs/reference/revit-executor-test-plan.md`](./docs/reference/revit-executor-test-plan.md)，改版增量输入见 [`docs/reference/revit-executor-test-plan1.md`](./docs/reference/revit-executor-test-plan1.md)，Runner 固定契约见 [`docs/BLACKBOX.md`](./docs/BLACKBOX.md)。这些文档中的步骤不自动授权正式联网、安装、Command、AI、代理或协议测试。
+当前唯一 canonical 正式入口是 `http://XZA000766616.lhwork.net/`，使用默认 HTTP 80；短主机、IP 和历史端口不进入当前客户端或监测配置。目标版本为 Autodesk Revit 2019、Executor 2.0.6。正式接口与总标准见唯一方案 [`docs/reference/revit-executor-test-plan2.0.md`](./docs/reference/revit-executor-test-plan2.0.md)，Runner 固定契约见 [`docs/BLACKBOX.md`](./docs/BLACKBOX.md)。无状态 HTTP Runner 仅覆盖公开入口/下载和本机固定契约，受保护 API 必须转到持久浏览器会话轨道；项目所有者的持续执行授权与仍保留的硬边界见 [`docs/NEXT_SESSION_HANDOFF.md`](./docs/NEXT_SESSION_HANDOFF.md)。
 
 项目默认 fail-closed：源码默认目标为空且 `blackbox_enabled=false`；未获得本次授权、未配置精确目标或缺少专用测试设备身份时，只返回 `BLOCKED`，不会访问正式服务器。
 
 ## 当前固定场景
 
-当前场景 Registry 共登记 11 个版本化场景。新增场景不会隐式进入既有一键主线或验收批次：`service.blackbox.acceptance-suite.v2` 仍是原 46 项，schema v2 验收批次仍是原 7 条自动化轨道和 11 条人工/外部轨道。
+当前场景 Registry 共登记 11 个版本化场景。`service.blackbox.acceptance-suite.v2` 保留固定 46 项历史兼容形状，现整体标记为 `AUTHENTICATED_BROWSER`；生产无状态 Runner、手工 `/api/runs` 和调度器均不能为它创建新 run。公开 `service.blackbox.foundation.v3` 已独立收敛为 4 项，不再把短主机或受保护 API 混入公开轨道。schema v2 验收批次仍兼容 7 条自动化轨道和 11 条人工/外部轨道，其中受保护轨道拒绝关联历史无状态 run。
 
-- `service.blackbox.acceptance-suite.v2`：一键主线验收；在同一 `run_id` 下依次执行 Foundation 9 项、Release 34 项、Executor 2 项和固定只读 Command 1 项，共 46 项。请求数由后端登记场景派生，不接受客户端场景数组；SSE 仍保持独立授权。
+- `service.blackbox.acceptance-suite.v2`：固定 46 项历史兼容合同（Foundation 兼容 9 + Release 34 + Executor 2 + Command 1）；仅供轨道展示、历史证据读取和离线验证器 fixture，不由生产无状态 Runner 执行。
 
-“检查场景 → 运行全部检查”在前端保留上述 46 项主线作为第一个独立 run，然后按 Registry 顺序串行运行其余已启用场景（每项使用独立 `run_id`）。任一场景返回非 `PASSED`、异常或结果未知时停止后续提交；页面只聚合展示这些子 run，不改变 `acceptance-suite.v2`、定时计划或单次 run 的证据和通过含义。
-- `service.blackbox.foundation.v3`：固定 DNS/入口、Floating、目标 live/ready、Agent state/ping 和 JSON 404 等轻量只读契约。
+“检查场景”页面会把该冻结 suite 和全部受保护场景显示为“持久浏览器认证轨道 / 当前不可运行”，不会提交无状态 run；仍可单独运行已启用的公开场景。
+- `service.blackbox.foundation.v3`：4 项公开 canonical Landing、Floating、目标 live/ready 契约；Floating 还校验 `no-store/no-cache`，不再包含短主机、Agent、未知受保护 API 或登录态断言。
 - `service.blackbox.release-contract.v1`：canonical/兼容 Setup、Update ZIP、GET-only、固定拒绝和 production update API；制品只做流式观察，不保存正文或完整摘要。
 - `service.blackbox.executor-readonly.v3`：Revit 2019、Executor 2.0.6、9 Addin / 66 Command 和 `software=Revit` 在线 Registry。
 - `service.blackbox.command-readonly.v3`：紧邻 Executor/Registry 前置和固定 `GetCurrentDocumentInfoCommand` 只读执行；需要独立 Oracle 才能判定业务正确。
@@ -26,7 +26,7 @@
 
 旧 Foundation v1/v2、Executor/Command v2、SSE v1 与主线 suite v1 只保留在历史证据中，不再登记为新运行。历史结果不能外推为 2.0.6/default-80 契约 PASS。
 
-正式方案 P0 前三阶段的落地边界：第一阶段 P0-01～P0-05 已由 `foundation.v3` 固定 HTTP 场景覆盖，第二阶段 P0-06～P0-09 已由 `release-contract.v1` 覆盖；两者都必须在配置批准目标和 release metadata 后才可形成现场证据。第三阶段 2.0.6 干净安装、首次 Revit 启动与 enrollment 不由本机 HTTP Runner 执行，`scripts/Test-CleanInstallFixture.ps1` 只验证脱敏离线清单，真实安装必须在 Revit 2019 + WebView2 隔离设备上人工复核。前两阶段的本地 `PASSED`、服务 `READY`、下载响应或离线 fixture 均不等于正式服务器切流 PASS。
+正式方案公开入口阶段的落地边界：PLAN2-7.1 已由 `foundation.v3` 固定 HTTP 场景覆盖，Setup/Update 与方法矩阵由 `release-contract.v1` 覆盖；两者都必须在配置批准目标和 release metadata 后才可形成现场证据。2.0.6 干净安装、首次 Revit 启动与 enrollment 不由本机 HTTP Runner 执行，`scripts/Test-CleanInstallFixture.ps1` 只验证脱敏离线清单，真实安装必须在 Revit 2019 + WebView2 隔离设备上人工复核。公开 Runner 的本地 `PASSED`、服务 `READY`、下载响应或离线 fixture 均不等于正式服务器切流 PASS。
 
 后续可离线验证的更新门禁位于 `scripts/Test-UpdateRollbackFixture.ps1`：它仅使用 `%TEMP%` 合成目录覆盖 2.0.6→2.0.7 的版本发现、摘要/大小、pending/partial/staging 生命周期和更新失败回滚，并确保缺失/额外 payload、路径安全、旧文件与用户数据保留。脚本输出 `field_acceptance=NOT_EXECUTED`；真实代理绕过、WebSocket、正常 AI SSE、退出恢复、安装器和正式部署仍不在本机 Runner 范围内。
 
@@ -34,7 +34,7 @@
 
 `GET /api/monitor-profiles` 只公开一个代码登记 profile：`monitor-suite-v1`。`scripts/Invoke-CFDBlackboxMonitor.ps1` 按 Foundation → Release 下载合同 → Agent/Command surface → Executor/Registry → Command concurrency → AI v2 会话恢复 → 技能包共七个场景严格串行运行；遇到第一个非 `PASSED` 或证据不完整即停止，提交重试为 0，也不接受任意场景数组、Cron、间隔或立即执行参数。脚本先逐字段校验服务端 profile，随后用固定 Header 将子 run 标为 `MONITOR` 并关联本次 profile/请求编号。文本和 JSON 都只含“监测名称、结果、UTC 时间、请求编号、失败阶段、脱敏摘要”六个字段；摘要原子写入已忽略的 `runtime/monitor-summaries/`，与 `runtime/blackbox-runs/` 分开。该请求编号不是可用于替代现场证据的 `run_id`；监测摘要也不是业务 PASS。
 
-`scripts/Invoke-CFDWebSocketProbe.ps1` 是独立的固定协议探测器，只能选择批准的审计/产品主机与 `/ws/executor/`、`/ws/client/`。它可记录升级、受控认证、协议版本、关闭码/类别、服务端错误码、online/offline/reconnect 事件顺序、重复会话和状态串用结论；认证 JSON 只允许放在已忽略的 `runtime/websocket-auth/`，正文只在内存读取且发送受超时约束，不写入输出。认证通过但未观察到安全协议版本仍判定失败。当前实现和离线假传输自测不等于已经执行现场 WebSocket 认证或恢复验收。
+`scripts/Invoke-CFDWebSocketProbe.ps1` 是独立的固定协议探测器，只能使用 canonical FQDN 与 `/ws/executor/`、`/ws/client/`。它可记录升级、受控认证、协议版本、关闭码/类别、服务端错误码、online/offline/reconnect 事件顺序、重复会话和状态串用结论；认证 JSON 只允许放在已忽略的 `runtime/websocket-auth/`，正文只在内存读取且发送受超时约束，不写入输出。认证通过但未观察到安全协议版本仍判定失败。当前实现和离线假传输自测不等于已经执行现场 WebSocket 认证或恢复验收。
 
 ## 离线构建与测试
 
@@ -61,14 +61,17 @@ dotnet build .\CFDServiceBlackbox.sln -c Release --no-restore
 dotnet test .\CFDServiceBlackbox.sln -c Release --no-build --no-restore
 
 & .\scripts\Test-CFDBlackboxMonitor.ps1
+& .\scripts\Test-CFDAuthenticatedMonitor.ps1
 & .\scripts\Test-CFDWebSocketProbe.ps1
 ```
+
+认证浏览器监测默认关闭。准备好测试人员本人持久 Profile 后，可在 `frontend/` 下设置 `CFD_FORMAL_AUTH_MONITOR_ENABLED=1`、`CFD_FORMAL_AUTH_MONITOR_DECISION=AUTHORIZED` 和绝对路径 `CFD_MONITOR_PROFILE_DIR`，再运行 `npm run monitor:auth`；未启用返回 `Not configured`，决策为 `NOT_AUTHORIZED` 或 `DEFERRED_BY_DESIGN` 时分别返回对应结论，三者均不会访问目标。命令固定使用不继承系统代理的内网直连浏览器上下文，在真实 Floating UI 中检查完整未登录门禁、认证后主界面、固定文字输入/回复渲染并从 UI 历史恢复会话，再以原子方式更新 `runtime/auth-monitor/status.json` 的严格脱敏摘要；本机只读 API、ProofBoard 和 43121 状态门户只读取该摘要，不会从页面启动监测。两套页面均显示未登录门禁、认证后 Floating、Profile/Session、脱敏 `/api/me`、固定文字 AI/SSE、工具调用、无需用户输入 Provider/Model/API key 和会话恢复结果，不显示 Cookie、Token、Prompt、回复或 conversation ID。
 
 前端源码位于 `frontend/`，使用 React、TypeScript 和 Vite。ProofBoard 按桌面网页端工作台组织，左侧栏依次通过 `#overview`、`#scenarios`、`#schedules`、`#runs`、`#comparison`、`#evidence` 切换模块；一次只显示一个模块，刷新和浏览器前进/后退会恢复当前模块。旧 `#acceptance` 书签会转到“证据索引”；人工验收材料作为按需展开的证据工作区，不再单独占用主导航。生产构建输出 `frontend/dist/`，由 ASP.NET Core 项目复制到输出目录的 `wwwroot/`；`node_modules/`、`dist/`、`bin/`、`obj/` 均不得提交。
 
 这些命令只做离线质量验证，不启动服务、不创建 run、不访问正式入口，也不构成现场 PASS。
 
-`status-portal/` 是独立的只读 React 构建，`src/CFDServiceBlackbox.StatusPortal/` 是独立的 43121 状态投影进程。它只展示 `monitor-suite-v1` 已经产生的七类检查结果，不执行或调度测试。`scripts/Publish-CFDStatusPortal.ps1` 生成不含控制面 apphost 的独立候选/正式包，`scripts/Test-CFDStatusPortalDeployment.ps1` 从本机或批准的内网机器验证公共 DTO、写方法拒绝、敏感字段和端口隔离；这些工具都不会创建 run 或访问正式目标。部署、反向代理白名单和状态口径见 [`docs/operations/STATUS_PORTAL.md`](./docs/operations/STATUS_PORTAL.md)。
+`status-portal/` 是独立的只读 React 构建，`src/CFDServiceBlackbox.StatusPortal/` 是独立的 43121 状态投影进程。它展示 `monitor-suite-v1` 已经产生的七类检查结果，并以独立面板显示认证浏览器脱敏摘要；认证面板不计入七类总状态，也不执行或调度测试。`scripts/Publish-CFDStatusPortal.ps1` 生成不含控制面 apphost 的独立候选/正式包，`scripts/Test-CFDStatusPortalDeployment.ps1` 从本机或批准的内网机器验证公共 DTO、写方法拒绝、敏感字段和端口隔离；这些工具都不会创建 run 或访问正式目标。部署、反向代理白名单和状态口径见 [`docs/operations/STATUS_PORTAL.md`](./docs/operations/STATUS_PORTAL.md)。
 
 ## 默认安全态启动
 
@@ -118,7 +121,7 @@ Copy-Item .\blackbox.config.example.json .\blackbox.config.local.json
 
 ## 受控定时计划
 
-定时执行是固定 46 项自动主线的受控入口，不是通用 Cron 或任意请求编排器。当前只登记 `automated-suite-v1` / `automated-suite.v1`，目标固定为 `service.blackbox.acceptance-suite.v2`。cadence 只能是 `DAILY`（每日）、`WEEKDAYS`（工作日）或 `HOURLY_WEEKDAYS`（工作日每小时）；时区固定 `Asia/Shanghai`，运行窗口固定 `09:00–18:00`。旧 `weekday.foundation.v2`、`hourly.foundation.v1` 和 `weekday.foundation.v1` 计划及 ledger 全部只读保留，API 标记为 `HISTORICAL_READ_ONLY`，开关和授权不会继承。
+定时配置仍只引用固定 `automated-suite-v1` / `automated-suite.v1` 与冻结的 46 项兼容 suite，不是通用 Cron 或任意请求编排器。由于该 suite 要求真实浏览器 Session，生产调度状态固定为 `GATE_BLOCKED`，不会创建 run 或访问目标。历史运行证据与旧计划/ledger 继续只读保留。
 
 新 v3 计划首次初始化默认关闭；旧配置中的 plan、weekdays、开关和授权不会流入 v3。即使服务器在线，也只有在以下条件同时满足时才允许创建新的唯一 `run_id`：
 
@@ -133,7 +136,7 @@ Copy-Item .\blackbox.config.example.json .\blackbox.config.local.json
 
 本机可用性监控是另一条独立的本地观察链路。`local_availability_monitor_enabled=false` 默认关闭；启用后默认每 `900` 秒（15 分钟）读取本机 liveness/readiness/status，并把脱敏摘要写入 `runtime/availability-monitor/`（与 `runtime/blackbox-runs/` 并列）。它不访问正式目标、不创建黑盒 run、不写入 `PASSED` 或切流证据。需要更高频率时只能在 `60–86400` 秒范围内配置，并仍应由负责人确认本机资源和告警策略。
 
-定时 46 项 suite 的 `PASSED` 仍只代表该固定自动主线在该次 `run_id` 下通过，不能汇总为系统 PASS，也不能替代 SSE/AI、人工安装、WebSocket、代理恢复、Revit Oracle、验收批次或直接切流授权。
+历史 46 项 suite 的旧 `PASSED` 只代表对应旧 `run_id`，不证明当前 Django Session 或正式现场；新结论必须来自公开无状态轨道与受保护浏览器/人工轨道各自的新证据。
 
 ## 版本、发布与 runtime 生命周期
 
@@ -144,12 +147,11 @@ Copy-Item .\blackbox.config.example.json .\blackbox.config.local.json
 ## 阅读路线
 
 1. [`AGENTS.md`](./AGENTS.md)：现场保护、当前目标和安全边界。
-2. [`docs/reference/revit-executor-test-plan.md`](./docs/reference/revit-executor-test-plan.md)：当前正式接口、限制和切流标准。
-3. [`docs/reference/revit-executor-test-plan1.md`](./docs/reference/revit-executor-test-plan1.md)：本轮改版迭代输入；不替代正式授权或现场证据。
-4. [`docs/NEXT_SESSION_HANDOFF.md`](./docs/NEXT_SESSION_HANDOFF.md)：当前迁移状态和未完成事项。
-5. [`docs/BLACKBOX.md`](./docs/BLACKBOX.md)：固定场景、请求、断言和证据契约。
-6. [`docs/TESTING.md`](./docs/TESTING.md)：离线质量门、分轨现场验收和切流判定。
-7. [`docs/REPO_MAP.md`](./docs/REPO_MAP.md)：代码入口、模块和调试路线。
-8. [`CONTRIBUTING.md`](./CONTRIBUTING.md)：分支、提交、CI 和 PR 规范。
+2. [`docs/reference/revit-executor-test-plan2.0.md`](./docs/reference/revit-executor-test-plan2.0.md)：当前正式接口、限制和切流标准。
+3. [`docs/NEXT_SESSION_HANDOFF.md`](./docs/NEXT_SESSION_HANDOFF.md)：当前迁移状态和未完成事项。
+4. [`docs/BLACKBOX.md`](./docs/BLACKBOX.md)：固定场景、请求、断言和证据契约。
+5. [`docs/TESTING.md`](./docs/TESTING.md)：离线质量门、分轨现场验收和切流判定。
+6. [`docs/REPO_MAP.md`](./docs/REPO_MAP.md)：代码入口、模块和调试路线。
+7. [`CONTRIBUTING.md`](./CONTRIBUTING.md)：分支、提交、CI 和 PR 规范。
 
 唯一批准远端是私有 [`CodeCanvas-Ak/cfd-service-blackbox`](https://github.com/CodeCanvas-Ak/cfd-service-blackbox)。未经明确授权，不新增/替换 remote、不改公开性、不 fork、不 force-push、不删除远端内容。

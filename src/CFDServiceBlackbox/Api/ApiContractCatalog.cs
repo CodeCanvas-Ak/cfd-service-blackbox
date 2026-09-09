@@ -9,6 +9,7 @@ public static class ApiContractCatalog
         Endpoint("GET", "/status", false),
         Endpoint("GET", "/scenarios", false),
         Endpoint("GET", "/monitor-profiles", false),
+        Endpoint("GET", "/auth-monitor/status", false),
         Endpoint("GET", "/runs", false),
         Endpoint("POST", "/runs", true),
         Endpoint("GET", "/runs/{runId}", false),
@@ -52,6 +53,8 @@ public static class ApiContractCatalog
             requirement_ids = scenario.RequirementIds,
             risk = scenario.Risk,
             is_suite = scenario.IsSuite,
+            execution_surface = scenario.ExecutionSurface,
+            requires_authenticated_browser_session = scenario.RequiresAuthenticatedBrowserSession,
             included_scenario_ids = scenario.IncludedScenarioIds
         })
     };

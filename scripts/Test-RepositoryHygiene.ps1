@@ -182,25 +182,24 @@ if ($options -match '10\.30\.1\.106|AllowAiTests|AllowBrowserTests|TestConversat
 
 $catalog = Read-RequiredFile 'src/CFDServiceBlackbox/Execution/BlackboxCaseCatalog.cs'
 if (([regex]::Matches($catalog, 'new\("F3-P\d{3}-')).Count -ne 9) {
-    Fail 'Foundation v3 scenario must contain exactly nine registered fixed cases'
+    Fail 'Foundation v3 public scenario plus frozen suite compatibility cases must total nine fixed cases'
 }
 if (([regex]::Matches($catalog, '(?m)^\s*Scenario\(BlackboxScenarioIds\.')).Count -ne 11) {
-    Fail 'scenario catalog must contain exactly eleven registered 2.0.6/plan1 scenarios'
+    Fail 'scenario catalog must contain exactly eleven registered 2.0.6/plan2 scenarios'
 }
-Assert-Contains $catalog 'AcceptanceSuiteCases \{ get; \} =\s*\[\.\. FoundationCases, \.\. ReleaseContractCases, \.\. CommandReadOnlyCases\]' 'acceptance suite must contain Foundation, Release, and Command with immediate Executor prechecks'
+Assert-Contains $catalog 'AcceptanceSuiteCases \{ get; \} =\s*\[\.\. FoundationCases, \.\. AcceptanceSuiteCompatibilityFoundationCases, \.\. ReleaseContractCases, \.\. CommandReadOnlyCases\]' 'acceptance suite must retain the frozen 46-case shape while the production Runner blocks its authenticated-browser surface'
 Assert-Contains $catalog '\[BlackboxScenarioIds\.Foundation, BlackboxScenarioIds\.ReleaseContract, BlackboxScenarioIds\.ExecutorReadOnly, BlackboxScenarioIds\.CommandReadOnly\]' 'acceptance suite must identify the four mainline scenario groups'
 Assert-Contains $catalog '\{"software":"Revit"\}' 'Registry request must keep the fixed Revit request body'
 Assert-Contains $catalog 'ReadOnlyCommandId' 'Command execution must keep the fixed registered read-only Command id'
-Assert-Contains $catalog '/api/blackbox/unknown' 'Foundation v3 must include the fixed JSON 404 case'
 Assert-Contains $catalog '/static/updates/revit/production/2\.0\.6/' 'Release contract must include the static update bypass rejection'
 Assert-Contains $catalog '/api/update/check\?software=revit&amp;current_version=2\.0\.5&amp;channel=production|/api/update/check\?software=revit&current_version=2\.0\.5&channel=production' 'Release contract must include the production update check'
 Assert-Contains $catalog 'AiCommandOrchestrationCases' 'fixed AI-to-Command orchestration scenario is missing'
 Assert-Contains $catalog '"/api/conversations"' 'fixed AI orchestration conversation persistence check is missing'
 Assert-Contains $catalog '"/api/conversations/<conversation_id>/messages"' 'fixed AI orchestration message persistence check is missing'
 Assert-Contains $catalog 'ArtifactKind: BlackboxArtifactKind\.SkillPackageZip' 'skill package scenario must keep streaming ZIP validation'
-Assert-Contains $catalog 'AgentCommandSurfaceCases' 'plan1 Agent/Command external surface scenario is missing'
-Assert-Contains $catalog 'CommandConcurrencyCases' 'plan1 same-device Command concurrency scenario is missing'
-Assert-Contains $catalog 'AiCommandOrchestrationManagedCases' 'plan1 managed AI conversation scenario is missing'
+Assert-Contains $catalog 'AgentCommandSurfaceCases' 'plan2 Agent/Command external surface scenario is missing'
+Assert-Contains $catalog 'CommandConcurrencyCases' 'plan2 same-device Command concurrency scenario is missing'
+Assert-Contains $catalog 'AiCommandOrchestrationManagedCases' 'plan2 managed AI conversation scenario is missing'
 $monitorScript = Read-RequiredFile 'scripts/Invoke-CFDBlackboxMonitor.ps1'
 $monitorTest = Read-RequiredFile 'scripts/Test-CFDBlackboxMonitor.ps1'
 $webSocketScript = Read-RequiredFile 'scripts/Invoke-CFDWebSocketProbe.ps1'
@@ -208,7 +207,11 @@ $webSocketTest = Read-RequiredFile 'scripts/Test-CFDWebSocketProbe.ps1'
 Assert-Contains $monitorScript "ValidateSet\('monitor-suite-v1'\)" 'fixed monitor profile allowlist is missing'
 Assert-Contains $monitorScript 'service\.blackbox\.release-contract\.v1' 'monitor profile must cover canonical Setup and Update downloads'
 Assert-Contains $monitorScript 'service\.blackbox\.ai-command-orchestration\.v2' 'monitor profile must use managed AI conversation recovery'
-Assert-Contains $webSocketScript "ValidateSet\('Audit', 'Product'\)" 'WebSocket authority allowlist is missing'
+Assert-Contains $webSocketScript "ValidateSet\('Audit'\)" 'WebSocket authority allowlist must contain only the canonical target alias'
+Assert-Contains $webSocketScript "Audit = 'XZA000766616\.lhwork\.net'" 'WebSocket authority must resolve to the canonical FQDN'
+if ($webSocketScript -match "Product\s*=\s*'XZA000766616'" -or $webSocketScript -match "ValidateSet\([^\r\n]*'Product'") {
+    Fail 'historical short-host WebSocket authority remains selectable'
+}
 Assert-Contains $webSocketScript "ValidateSet\('Executor', 'Client'\)" 'WebSocket endpoint allowlist is missing'
 if ($catalog -match '请只回复|AllowBrowserTests|AllowAiTests') {
     Fail 'obsolete free-form Prompt, browser, or AI execution controls remain active'

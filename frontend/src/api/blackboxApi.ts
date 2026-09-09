@@ -1,4 +1,5 @@
 import { requestJson } from "./client";
+import { AuthMonitorName, AuthMonitorResults } from "./types";
 import type {
   AcceptanceBatch,
   AcceptanceAiSessionSummary,
@@ -17,10 +18,16 @@ import type {
   BlackboxScheduleUpdateRequest,
   BlackboxSchedulesResult,
   BlackboxStatus,
+  AuthMonitorStatus,
 } from "./types";
 
 export const blackboxApi = {
   getStatus: () => requestJson<BlackboxStatus>("/api/status"),
+  getAuthMonitorStatus: async (): Promise<AuthMonitorStatus> => {
+    const payload = await requestJson<unknown>("/api/auth-monitor/status");
+    if (!isAuthMonitorStatus(payload)) throw new Error("服务返回的认证监测摘要不完整。");
+    return payload;
+  },
   getScenarios: () => requestJson<BlackboxScenario[]>("/api/scenarios"),
   getSchedules: async (): Promise<BlackboxSchedulesResult> => {
     const payload = await requestJson<unknown>("/api/schedules");
@@ -103,6 +110,95 @@ export const blackboxApi = {
   },
   cancelRun: (runId: string) => requestJson<BlackboxCancelResult>(`/api/runs/${encodeURIComponent(runId)}/cancel`, { method: "POST" }),
 };
+
+const authMonitorResultSet = new Set<string>(AuthMonitorResults);
+const authMonitorSessionStateSet = new Set<string>([
+  "NOT_CHECKED",
+  "AUTHENTICATED",
+  "REAUTHENTICATION_REQUIRED",
+  "NOT_AUTHORIZED",
+  "ERROR",
+]);
+
+/** Strict, fail-closed validation for the redacted local authentication summary. */
+export function isAuthMonitorStatus(value: unknown): value is AuthMonitorStatus {
+  if (!isRecord(value)) return false;
+  const expectedKeys = [
+    "schema_version",
+    "monitor_name",
+    "result",
+    "observed_at_utc",
+    "target_accessed",
+    "profile_configured",
+    "session_state",
+    "surface",
+    "identity",
+    "ai",
+    "failure_stage",
+    "redacted_summary",
+  ];
+  if (!hasExactKeys(value, expectedKeys)) return false;
+  if (value.schema_version !== 1
+    || value.monitor_name !== AuthMonitorName
+    || typeof value.result !== "string"
+    || !authMonitorResultSet.has(value.result)
+    || (value.observed_at_utc !== null && (typeof value.observed_at_utc !== "string" || !isUtcTimestamp(value.observed_at_utc)))
+    || typeof value.target_accessed !== "boolean"
+    || typeof value.profile_configured !== "boolean"
+    || typeof value.session_state !== "string"
+    || !authMonitorSessionStateSet.has(value.session_state)
+    || !isAuthMonitorSurface(value.surface)
+    || !isAuthMonitorIdentity(value.identity)
+    || !isAuthMonitorAiSummary(value.ai)
+    || (value.failure_stage !== null && (typeof value.failure_stage !== "string" || !isBoundedSafeText(value.failure_stage, 120)))
+    || typeof value.redacted_summary !== "string"
+    || !isBoundedSafeText(value.redacted_summary, 500)) return false;
+  return true;
+}
+
+function isAuthMonitorSurface(value: unknown): value is AuthMonitorStatus["surface"] {
+  return isRecord(value)
+    && hasExactKeys(value, ["unauthenticated_gate_checked", "unauthenticated_gate_passed", "authenticated_floating_checked", "authenticated_floating_visible"])
+    && typeof value.unauthenticated_gate_checked === "boolean"
+    && typeof value.unauthenticated_gate_passed === "boolean"
+    && typeof value.authenticated_floating_checked === "boolean"
+    && typeof value.authenticated_floating_visible === "boolean";
+}
+
+function isAuthMonitorIdentity(value: unknown): value is AuthMonitorStatus["identity"] {
+  return isRecord(value)
+    && hasExactKeys(value, ["authenticated", "account_present", "device_present"])
+    && typeof value.authenticated === "boolean"
+    && typeof value.account_present === "boolean"
+    && typeof value.device_present === "boolean";
+}
+
+function isAuthMonitorAiSummary(value: unknown): value is AuthMonitorStatus["ai"] {
+  return isRecord(value)
+    && hasExactKeys(value, ["request_sent", "sse_started", "terminal_received", "tool_call_detected", "provider_or_key_input_required", "conversation_restored"])
+    && typeof value.request_sent === "boolean"
+    && typeof value.sse_started === "boolean"
+    && typeof value.terminal_received === "boolean"
+    && typeof value.tool_call_detected === "boolean"
+    && typeof value.provider_or_key_input_required === "boolean"
+    && typeof value.conversation_restored === "boolean";
+}
+
+function hasExactKeys(value: Record<string, unknown>, keys: string[]) {
+  const actual = Object.keys(value).sort();
+  return actual.length === keys.length && actual.every((key, index) => key === [...keys].sort()[index]);
+}
+
+function isBoundedSafeText(value: string, maxLength: number) {
+  return value.length > 0 && value.length <= maxLength && !/\p{Cc}/u.test(value);
+}
+
+function isUtcTimestamp(value: string) {
+  return value.length <= 80
+    && !/\p{Cc}/u.test(value)
+    && /(?:Z|\+00:00)$/.test(value)
+    && Number.isFinite(Date.parse(value));
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -289,7 +385,8 @@ function isAcceptanceAiSessionSummary(value: unknown): value is AcceptanceAiSess
     && isBoundedInteger(terminalEventMs, 86_400_000)
     && (textEventCount > 0 || firstBusinessEventMs === 0)
     && (textEventCount === 0 || terminalEventMs >= firstBusinessEventMs)
-    && typeof value.conversation_persisted === "boolean";
+    && typeof value.conversation_persisted === "boolean"
+    && (value.provider_or_key_input_not_required == null || typeof value.provider_or_key_input_not_required === "boolean");
 }
 
 function isPassingAiSessionSummary(summary: AcceptanceAiSessionSummary) {
@@ -302,5 +399,6 @@ function isPassingAiSessionSummary(summary: AcceptanceAiSessionSummary) {
     && summary.terminal_event_ms <= 120_000
     && summary.tool_event_count === 0
     && summary.retry_event_count === 0
-    && summary.conversation_persisted;
+    && summary.conversation_persisted
+    && summary.provider_or_key_input_not_required !== false;
 }

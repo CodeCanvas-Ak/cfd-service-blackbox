@@ -3,15 +3,17 @@ namespace CFDServiceBlackbox.Tests;
 public sealed class AgentCommandSurfaceTests
 {
     [Fact]
-    public void Scenario_is_registered_with_plan1_requirements_and_fixed_requests()
+    public void Scenario_is_registered_with_plan2_requirements_and_fixed_requests()
     {
         var scenario = Assert.Single(
             BlackboxCaseCatalog.Scenarios,
             item => item.Id == BlackboxScenarioIds.AgentCommandSurface);
 
         Assert.Equal(
-            ["PLAN1-6.1.3", "PLAN1-6.2.4", "PLAN1-6.4.1", "PLAN1-6.4.4"],
+            ["PLAN2-6.3", "PLAN2-9.1"],
             scenario.RequirementIds);
+        Assert.True(scenario.RequiresAuthenticatedBrowserSession);
+        Assert.Equal(BlackboxExecutionSurfaces.AuthenticatedBrowser, scenario.ExecutionSurface);
         Assert.Equal(BlackboxCaseCatalog.AgentCommandSurfaceCases.Select(item => item.CaseId), scenario.CaseIds);
         Assert.Equal(5, scenario.CaseIds.Count);
 
@@ -39,7 +41,7 @@ public sealed class AgentCommandSurfaceTests
             var transport = new FakeBlackboxTransport(ResponseFor);
             var store = new BlackboxEvidenceStore(testRoot);
             await store.InitializeAsync();
-            var executor = new BlackboxScenarioExecutor(options, store, transport);
+            var executor = BlackboxScenarioExecutor.CreateAuthenticatedFixtureForTests(options, store, transport);
             var run = new BlackboxRunResult
             {
                 RunId = Guid.NewGuid().ToString("D"),
@@ -73,7 +75,7 @@ public sealed class AgentCommandSurfaceTests
             var transport = new FakeBlackboxTransport(ResponseFor);
             var store = new BlackboxEvidenceStore(testRoot);
             await store.InitializeAsync();
-            var executor = new BlackboxScenarioExecutor(options, store, transport);
+            var executor = BlackboxScenarioExecutor.CreateAuthenticatedFixtureForTests(options, store, transport);
             var run = new BlackboxRunResult
             {
                 RunId = Guid.NewGuid().ToString("D"),
