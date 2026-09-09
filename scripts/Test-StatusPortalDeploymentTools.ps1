@@ -175,7 +175,9 @@ $serverJob = Start-Job -ArgumentList $port -ScriptBlock {
 
 try {
     $ready = $false
-    $deadline = (Get-Date).AddSeconds(10)
+    # Hosted Windows runners can take several seconds to initialize a
+    # background PowerShell job; keep the fixture startup bounded but stable.
+    $deadline = (Get-Date).AddSeconds(30)
     do {
         $messages = @(Receive-Job -Job $serverJob)
         if ($messages -match "READY:$port") {
