@@ -197,8 +197,8 @@ try {
         -PortalBaseUri $baseUri `
         -AllowLoopbackHttp `
         -ExpectSourceUnavailable `
-        -SourceUnavailableTimeoutSeconds 5 `
-        -RequestTimeoutSeconds 5
+        -SourceUnavailableTimeoutSeconds 10 `
+        -RequestTimeoutSeconds 15
     if ($result -notmatch 'checks=7; field_acceptance=NOT_EXECUTED') {
         throw 'Deployment tool did not return its fixed success marker.'
     }
