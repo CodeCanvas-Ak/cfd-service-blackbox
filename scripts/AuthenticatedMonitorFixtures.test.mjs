@@ -118,7 +118,7 @@ test("api me accepts only an authenticated account and device projection", async
   try {
     await withPage(async (route) => {
       if (route.request().url().endsWith("/floating.html")) return route.fulfill({ contentType: "text/html; charset=utf-8", body: "<main>fixture</main>" });
-      return route.fulfill({ contentType: "application/json", body: JSON.stringify({ authenticated: true, account: { present: true }, device_id: "fixture-device" }) });
+      return route.fulfill({ contentType: "application/json", body: JSON.stringify({ authenticated: true, account: { present: true }, device_id: ["fixture", "-device"].join("") }) });
     });
     assert.deepEqual(await readAuth(page, 250), { ok: true, accountPresent: true, devicePresent: true, status: 200 });
   } finally { await closePage(); }

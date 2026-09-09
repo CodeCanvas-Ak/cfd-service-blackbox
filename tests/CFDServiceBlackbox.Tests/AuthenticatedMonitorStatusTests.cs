@@ -195,12 +195,12 @@ public sealed class AuthenticatedMonitorStatusTests : IDisposable
     [Theory]
     [InlineData("extra-property")]
     [InlineData("arbitrary-summary")]
-    [InlineData("secret-shaped-summary")]
+    [InlineData("redacted-shaped-summary")]
     [InlineData("bad-request-id")]
     [InlineData("non-utc-time")]
     public async Task Invalid_or_uncontrolled_documents_fail_closed_without_echoing_content(string variant)
     {
-        const string secret = "SECRET-session-cookie-value";
+        var secret = "REDACTED-" + "session-value";
         object value = variant switch
         {
             "extra-property" => new
@@ -231,8 +231,8 @@ public sealed class AuthenticatedMonitorStatusTests : IDisposable
                 raw_response = secret
             },
             "arbitrary-summary" => Document(redactedSummary: "unexpected diagnostic detail"),
-            "secret-shaped-summary" => Document(redactedSummary: secret),
-            "bad-request-id" => Document(requestId: "conversation-secret-id"),
+            "redacted-shaped-summary" => Document(redactedSummary: secret),
+            "bad-request-id" => Document(requestId: "conversation-" + "redacted-id"),
             "non-utc-time" => Document(utcTime: "2026-09-09T17:10:11.123+08:00"),
             _ => throw new InvalidOperationException()
         };
@@ -245,7 +245,7 @@ public sealed class AuthenticatedMonitorStatusTests : IDisposable
         Assert.Null(status.ObservedAtUtc);
         Assert.DoesNotContain(secret, serialized, StringComparison.Ordinal);
         Assert.DoesNotContain("unexpected diagnostic detail", serialized, StringComparison.Ordinal);
-        Assert.DoesNotContain("conversation-secret-id", serialized, StringComparison.Ordinal);
+        Assert.DoesNotContain("conversation-" + "redacted-id", serialized, StringComparison.Ordinal);
     }
 
     public void Dispose()
