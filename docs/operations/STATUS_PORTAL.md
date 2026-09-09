@@ -95,7 +95,7 @@ dotnet restore .\src\CFDServiceBlackbox.StatusPortal\CFDServiceBlackbox.StatusPo
 
 ## 4. 状态口径
 
-门户只使用 `monitor-suite-v1` 的七类固定检查。`HEALTHY` 表示最近一轮完整自动检查均有 `PASSED + VERIFIED` 证据，后台运行条件就绪，且数据仍在有效期内；文案固定为“最近检查未发现异常”，不能写成系统、业务或切流 PASS。
+门户对运行历史只使用 `monitor-suite-v1` 的七类固定检查。认证浏览器摘要作为独立只读面板展示，不计入七类轮次或 `HEALTHY` 汇总，也不会由页面刷新触发。`HEALTHY` 只表示最近一轮完整自动检查均有 `PASSED + VERIFIED` 证据、后台运行条件就绪且数据仍在有效期内，不能写成系统、业务或切流 PASS。
 
 有效期按照后台固定计划的 cadence 和北京时间计算到下一预期检查时点，再宽限 30 分钟。计划不可用、结果缺失、证据不可验证、后台不可达或数据过期时 fail-closed 为 `UNKNOWN`；明确失败或运行条件异常为 `ATTENTION`；新一轮执行中为 `CHECKING`。
 

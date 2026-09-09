@@ -25,6 +25,9 @@ public sealed class StatusPortalApiTests
         Assert.False(response.Headers.Contains("Set-Cookie"));
         Assert.Contains("\"state\":\"HEALTHY\"", json, StringComparison.Ordinal);
         Assert.Contains("\"key\":\"service-entry\"", json, StringComparison.Ordinal);
+        using var document = JsonDocument.Parse(json);
+        Assert.Equal(14, document.RootElement.GetProperty("history_days").GetArrayLength());
+        Assert.Equal(14, document.RootElement.GetProperty("checks")[0].GetProperty("history_days").GetArrayLength());
         Assert.DoesNotContain("run_id", json, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("scenario_id", json, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("monitor_request_id", json, StringComparison.OrdinalIgnoreCase);
@@ -47,6 +50,10 @@ public sealed class StatusPortalApiTests
         using var options = await client.SendAsync(optionsRequest);
 
         Assert.Equal(HttpStatusCode.OK, get.StatusCode);
+        using var detailDocument = JsonDocument.Parse(await get.Content.ReadAsStringAsync());
+        Assert.Equal(14, detailDocument.RootElement.GetProperty("history_days").GetArrayLength());
+        Assert.All(detailDocument.RootElement.GetProperty("steps").EnumerateArray(), step =>
+            Assert.True(step.TryGetProperty("assertions", out _)));
         Assert.Equal(HttpStatusCode.OK, head.StatusCode);
         Assert.Empty(await head.Content.ReadAsByteArrayAsync());
         Assert.Equal(HttpStatusCode.NoContent, options.StatusCode);

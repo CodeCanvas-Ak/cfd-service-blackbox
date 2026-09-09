@@ -108,6 +108,8 @@ builder.Services.AddSingleton<OperationalHealthService>();
 builder.Services.AddSingleton<ILocalAvailabilitySnapshotStore>(_ =>
     new LocalAvailabilitySnapshotStore(options.RuntimeRoot));
 builder.Services.AddSingleton<LocalAvailabilityMonitorService>();
+builder.Services.AddSingleton<IAuthenticatedMonitorStatusReader>(_ =>
+    new AuthenticatedMonitorStatusReader(launchDirectory));
 builder.Services.AddSingleton<IAcceptanceBatchService, AcceptanceBatchService>();
 builder.Services.AddSingleton<IBlackboxScheduleService, BlackboxScheduleService>();
 builder.Services.AddHostedService<BlackboxScheduleWorker>();
@@ -232,6 +234,11 @@ app.MapGet("/api/metrics", async (
     CancellationToken cancellationToken) =>
     Results.Ok(await health.ReadAsync(cancellationToken).ConfigureAwait(false)));
 
+app.MapGet("/api/auth-monitor/status", async (
+    IAuthenticatedMonitorStatusReader reader,
+    CancellationToken cancellationToken) =>
+    Results.Ok(await reader.ReadAsync(cancellationToken).ConfigureAwait(false)));
+
 app.MapGet("/api/scenarios", (IBlackboxRunManager runs, BlackboxOptions cfg) =>
     Results.Ok(runs.Scenarios.Select(scenario => new
     {
@@ -246,7 +253,10 @@ app.MapGet("/api/scenarios", (IBlackboxRunManager runs, BlackboxOptions cfg) =>
         risk = scenario.Risk,
         is_suite = scenario.IsSuite,
         included_scenario_ids = scenario.IncludedScenarioIds,
-        enabled = string.Equals(scenario.Id, BlackboxScenarioIds.AcceptanceSuite, StringComparison.OrdinalIgnoreCase)
+        execution_surface = scenario.ExecutionSurface,
+        requires_authenticated_browser_session = scenario.RequiresAuthenticatedBrowserSession,
+        enabled = !scenario.RequiresAuthenticatedBrowserSession &&
+            (string.Equals(scenario.Id, BlackboxScenarioIds.AcceptanceSuite, StringComparison.OrdinalIgnoreCase)
             ? cfg.HasReadOnlyAccess && cfg.HasReleaseMetadata
             : string.Equals(scenario.Id, BlackboxScenarioIds.ReleaseContract, StringComparison.OrdinalIgnoreCase)
             ? cfg.HasFoundationAccess && cfg.HasReleaseMetadata
@@ -263,8 +273,10 @@ app.MapGet("/api/scenarios", (IBlackboxRunManager runs, BlackboxOptions cfg) =>
                         ? cfg.HasAiCommandOrchestrationAccess
                     : string.Equals(scenario.Id, BlackboxScenarioIds.RevitCommandSkillPackage, StringComparison.OrdinalIgnoreCase)
                         ? cfg.HasSkillPackageAccess
-                    : cfg.HasFoundationAccess,
-        blocked_reason = string.Equals(scenario.Id, BlackboxScenarioIds.AcceptanceSuite, StringComparison.OrdinalIgnoreCase)
+                    : cfg.HasFoundationAccess),
+        blocked_reason = scenario.RequiresAuthenticatedBrowserSession
+            ? "AUTHENTICATED_BROWSER_SESSION_REQUIRED"
+            : string.Equals(scenario.Id, BlackboxScenarioIds.AcceptanceSuite, StringComparison.OrdinalIgnoreCase)
             ? cfg.ReadOnlyBlockedReason ?? (!cfg.HasReleaseMetadata ? "RELEASE_METADATA_NOT_CONFIGURED" : null)
             : string.Equals(scenario.Id, BlackboxScenarioIds.ReleaseContract, StringComparison.OrdinalIgnoreCase)
             ? cfg.FoundationBlockedReason ?? (!cfg.HasReleaseMetadata ? "RELEASE_METADATA_NOT_CONFIGURED" : null)

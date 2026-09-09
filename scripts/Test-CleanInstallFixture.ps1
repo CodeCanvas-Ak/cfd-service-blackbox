@@ -63,10 +63,10 @@ function Test-CleanInstallFixture([string] $Root) {
     Assert-Condition ([string]$paths.installer_logs -eq '%LOCALAPPDATA%\CopilotForDesign\InstallerLogs') 'Installer logs must be under the per-user InstallerLogs path.'
 
     $config = $fixture.config
-    Assert-Condition ([string]$config.target_service_base_url -eq 'http://XZA000766616') 'config.json target must be http://XZA000766616.'
+    Assert-Condition ([string]$config.target_service_base_url -eq 'http://XZA000766616.lhwork.net') 'config.json target must use the canonical FQDN on HTTP 80.'
     Assert-Condition ([string]$config.version -eq '2.0.6' -and [string]$config.channel -eq 'production') 'config.json version/channel are not the approved values.'
     $executor = [string]$fixture.executor_config.websocket_url
-    Assert-Condition ($executor -eq 'ws://XZA000766616/ws/executor/' -and $executor -notmatch ':18000') 'executor-production.json points to a historical or non-canonical endpoint.'
+    Assert-Condition ($executor -eq 'ws://XZA000766616.lhwork.net/ws/executor/' -and $executor -notmatch ':18000') 'executor-production.json points to a historical or non-canonical endpoint.'
 
     $assembly = [string]$fixture.manifest.assembly
     Assert-Condition ($assembly -match '(?i)\\AppData\\Local\\CopilotForDesign\\Revit\\Main\.dll$') 'Manifest must reference the per-user Executor root Main.dll.'
@@ -112,8 +112,8 @@ if ([string]::IsNullOrWhiteSpace($testRoot)) {
 
     $payloadFiles = @{
         'Main.dll' = 'synthetic executor payload'
-        'config.json' = '{"target_service_base_url":"http://XZA000766616","version":"2.0.6","channel":"production"}'
-        'executor-production.json' = '{"websocket_url":"ws://XZA000766616/ws/executor/"}'
+        'config.json' = '{"target_service_base_url":"http://XZA000766616.lhwork.net","version":"2.0.6","channel":"production"}'
+        'executor-production.json' = '{"websocket_url":"ws://XZA000766616.lhwork.net/ws/executor/"}'
         'CopilotForDesign.addin' = '<Assembly>C:\Users\fixture\AppData\Local\CopilotForDesign\Revit\Main.dll</Assembly>'
     }
     foreach ($name in $payloadFiles.Keys) { Write-Utf8NoBom (Join-Path $testRoot "payload/$name") $payloadFiles[$name] }
@@ -123,8 +123,8 @@ if ([string]::IsNullOrWhiteSpace($testRoot)) {
         package = [ordered]@{ version = '2.0.6'; revit_version = '2019'; includes_user_data = $false; payload_files = $payloadManifest }
         prerequisites = [ordered]@{ revit_2019 = $true; webview2 = $true; revit_process_count = 0; uac_accepted = $true; single_manifest = $true; machine_wide_stable_manifest = $false }
         paths = [ordered]@{ install_root = '%LOCALAPPDATA%\CopilotForDesign\Revit'; updater_root = '%LOCALAPPDATA%\CopilotForDesign\Updater'; manifest = '%APPDATA%\Autodesk\Revit\Addins\2019\CopilotForDesign.addin'; installer_logs = '%LOCALAPPDATA%\CopilotForDesign\InstallerLogs' }
-        config = [ordered]@{ target_service_base_url = 'http://XZA000766616'; version = '2.0.6'; channel = 'production' }
-        executor_config = [ordered]@{ websocket_url = 'ws://XZA000766616/ws/executor/' }
+        config = [ordered]@{ target_service_base_url = 'http://XZA000766616.lhwork.net'; version = '2.0.6'; channel = 'production' }
+        executor_config = [ordered]@{ websocket_url = 'ws://XZA000766616.lhwork.net/ws/executor/' }
         manifest = [ordered]@{ assembly = 'C:\Users\fixture\AppData\Local\CopilotForDesign\Revit\Main.dll' }
         installation = [ordered]@{ installer_logs_created = $true }
     }
@@ -142,6 +142,7 @@ try {
         foreach ($mutation in @(
             @{ name = 'missing Revit 2019'; apply = { param($f) $f.prerequisites.revit_2019 = $false } },
             @{ name = 'missing WebView2'; apply = { param($f) $f.prerequisites.webview2 = $false } },
+            @{ name = 'short host'; apply = { param($f) $f.config.target_service_base_url = 'http://XZA000766616' } },
             @{ name = 'historical endpoint'; apply = { param($f) $f.config.target_service_base_url = 'http://XZA000766616:18000' } },
             @{ name = 'running Revit'; apply = { param($f) $f.prerequisites.revit_process_count = 1 } },
             @{ name = 'dual manifest'; apply = { param($f) $f.prerequisites.machine_wide_stable_manifest = $true } }

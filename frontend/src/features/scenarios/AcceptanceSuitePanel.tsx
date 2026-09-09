@@ -30,11 +30,17 @@ export function AcceptanceSuitePanel({ scenario, scenarios, latest, latestByScen
   const includedScenarios = (scenario.included_scenario_ids || []).map((id) => scenarios.find((item) => item.id === id) || { id, title: "未命名检查", case_ids: [] });
   const suiteCaseIds = new Set(scenario.case_ids || []);
   const assignedCaseIds = new Set<string>();
-  const tracks = includedScenarios.map((includedScenario) => {
+  let tracks = includedScenarios.map((includedScenario) => {
     const caseIds = (includedScenario.case_ids || []).filter((caseId) => suiteCaseIds.has(caseId) && !assignedCaseIds.has(caseId));
     caseIds.forEach((caseId) => assignedCaseIds.add(caseId));
     return { scenario: includedScenario, caseIds };
   });
+  const compatibilityCaseIds = (scenario.case_ids || []).filter((caseId) => !assignedCaseIds.has(caseId));
+  if (compatibilityCaseIds.length > 0 && tracks.length > 0) {
+    tracks = tracks.map((track, index) => index === 0
+      ? { ...track, caseIds: [...track.caseIds, ...compatibilityCaseIds] }
+      : track);
+  }
   const includedIds = new Set(scenario.included_scenario_ids || []);
   const additionalScenarios = scenarios.filter((item) => item.enabled === true && !item.is_suite && !includedIds.has(item.id));
   const additionalCaseCount = additionalScenarios.reduce((count, item) => count + (item.case_ids?.length || 0), 0);

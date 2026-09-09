@@ -254,6 +254,26 @@ public sealed class BackendContractV206Tests
     }
 
     [Fact]
+    public void Floating_requires_no_store_and_no_cache_boundary()
+    {
+        var valid = TestResponses.Html(200, "<html>Copilot for Design</html>") with
+        {
+            HasNoStore = true,
+            HasNoCache = true
+        };
+        var cacheable = valid with { HasNoCache = false };
+
+        var accepted = BlackboxResponseValidator.Validate("F3-P001-FLOATING", valid);
+        var rejected = BlackboxResponseValidator.Validate("F3-P001-FLOATING", cacheable);
+
+        Assert.Equal(BlackboxRunState.PASSED, accepted.State);
+        Assert.Contains(accepted.Assertions, item => item.Name == "cache_control_no_store" && item.Passed);
+        Assert.Contains(accepted.Assertions, item => item.Name == "cache_control_no_cache" && item.Passed);
+        Assert.Equal(BlackboxRunState.FAILED, rejected.State);
+        Assert.Contains(rejected.Assertions, item => item.Name == "cache_control_no_cache" && !item.Passed);
+    }
+
+    [Fact]
     public void Foundation_agent_contracts_require_running_and_explicit_false()
     {
         var running = TestResponses.Json(200, "{\"status\":\"running\",\"active_agents\":0}");

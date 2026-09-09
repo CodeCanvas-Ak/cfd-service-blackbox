@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace CFDServiceBlackbox.StatusPortal;
@@ -19,13 +20,15 @@ public sealed class RunnerSnapshotSource(HttpClient client) : IRunnerSnapshotSou
         var metricsTask = ReadRequiredAsync<RunnerMetricsSource>("/api/metrics", cancellationToken);
         var historyTask = ReadHistoryAsync(cancellationToken);
         var schedulesTask = ReadRequiredAsync<RunnerSchedulesSource>("/api/schedules", cancellationToken);
+        var authenticatedBrowserTask = ReadOptionalAuthenticatedBrowserAsync(cancellationToken);
 
-        await Task.WhenAll(statusTask, metricsTask, historyTask, schedulesTask).ConfigureAwait(false);
+        await Task.WhenAll(statusTask, metricsTask, historyTask, schedulesTask, authenticatedBrowserTask).ConfigureAwait(false);
 
         var status = await statusTask.ConfigureAwait(false);
         var metrics = await metricsTask.ConfigureAwait(false);
         var history = await historyTask.ConfigureAwait(false);
         var schedules = await schedulesTask.ConfigureAwait(false);
+        var authenticatedBrowser = await authenticatedBrowserTask.ConfigureAwait(false);
         RunnerRunSource? activeRun = null;
         if (!string.IsNullOrWhiteSpace(status.ActiveRunId))
             activeRun = await ReadOptionalRunAsync(status.ActiveRunId, cancellationToken).ConfigureAwait(false);
@@ -36,7 +39,8 @@ public sealed class RunnerSnapshotSource(HttpClient client) : IRunnerSnapshotSou
             history.Runs,
             history.Warnings.Count,
             schedules.Schedules,
-            activeRun);
+            activeRun,
+            authenticatedBrowser);
     }
 
     private async Task<RunnerHistorySource> ReadHistoryAsync(CancellationToken cancellationToken)
@@ -76,6 +80,31 @@ public sealed class RunnerSnapshotSource(HttpClient client) : IRunnerSnapshotSou
             ?? throw new InvalidDataException("后台只读接口返回了空响应。");
     }
 
+    private async Task<RunnerAuthenticatedBrowserSource?> ReadOptionalAuthenticatedBrowserAsync(
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, "/api/auth-monitor/status");
+            using var response = await client.SendAsync(
+                request,
+                HttpCompletionOption.ResponseHeadersRead,
+                cancellationToken).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode) return null;
+            return await response.Content.ReadFromJsonAsync<RunnerAuthenticatedBrowserSource>(
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception) when (exception is HttpRequestException or JsonException or
+                                           NotSupportedException or InvalidDataException or OperationCanceledException)
+        {
+            return null;
+        }
+    }
+
     private async Task<RunnerRunSource?> ReadOptionalRunAsync(string runId, CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/runs/{Uri.EscapeDataString(runId)}");
@@ -95,7 +124,46 @@ public sealed record RunnerSourceSnapshot(
     IReadOnlyList<RunnerRunSource> Runs,
     int HistoryWarningCount,
     IReadOnlyList<RunnerScheduleSource> Schedules,
-    RunnerRunSource? ActiveRun);
+    RunnerRunSource? ActiveRun,
+    RunnerAuthenticatedBrowserSource? AuthenticatedBrowser = null);
+
+public sealed record RunnerAuthenticatedBrowserSource
+{
+    [JsonRequired, JsonPropertyName("result")] public string Result { get; init; } = string.Empty;
+    [JsonRequired, JsonPropertyName("observed_at_utc")] public DateTimeOffset? ObservedAtUtc { get; init; }
+    [JsonRequired, JsonPropertyName("target_accessed")] public bool TargetAccessed { get; init; }
+    [JsonRequired, JsonPropertyName("profile_configured")] public bool ProfileConfigured { get; init; }
+    [JsonRequired, JsonPropertyName("session_state")] public string SessionState { get; init; } = string.Empty;
+    [JsonRequired, JsonPropertyName("surface")] public RunnerAuthenticatedSurfaceSource Surface { get; init; } = new();
+    [JsonRequired, JsonPropertyName("identity")] public RunnerAuthenticatedIdentitySource Identity { get; init; } = new();
+    [JsonRequired, JsonPropertyName("ai")] public RunnerAuthenticatedAiSource Ai { get; init; } = new();
+    [JsonRequired, JsonPropertyName("failure_stage")] public string? FailureStage { get; init; }
+}
+
+public sealed record RunnerAuthenticatedSurfaceSource
+{
+    [JsonRequired, JsonPropertyName("unauthenticated_gate_checked")] public bool UnauthenticatedGateChecked { get; init; }
+    [JsonRequired, JsonPropertyName("unauthenticated_gate_passed")] public bool UnauthenticatedGatePassed { get; init; }
+    [JsonRequired, JsonPropertyName("authenticated_floating_checked")] public bool AuthenticatedFloatingChecked { get; init; }
+    [JsonRequired, JsonPropertyName("authenticated_floating_visible")] public bool AuthenticatedFloatingVisible { get; init; }
+}
+
+public sealed record RunnerAuthenticatedIdentitySource
+{
+    [JsonRequired, JsonPropertyName("authenticated")] public bool Authenticated { get; init; }
+    [JsonRequired, JsonPropertyName("account_present")] public bool AccountPresent { get; init; }
+    [JsonRequired, JsonPropertyName("device_present")] public bool DevicePresent { get; init; }
+}
+
+public sealed record RunnerAuthenticatedAiSource
+{
+    [JsonRequired, JsonPropertyName("request_sent")] public bool RequestSent { get; init; }
+    [JsonRequired, JsonPropertyName("sse_started")] public bool SseStarted { get; init; }
+    [JsonRequired, JsonPropertyName("terminal_received")] public bool TerminalReceived { get; init; }
+    [JsonRequired, JsonPropertyName("tool_call_detected")] public bool ToolCallDetected { get; init; }
+    [JsonRequired, JsonPropertyName("provider_or_key_input_required")] public bool ProviderOrKeyInputRequired { get; init; }
+    [JsonRequired, JsonPropertyName("conversation_restored")] public bool ConversationRestored { get; init; }
+}
 
 public sealed record RunnerStatusSource
 {
@@ -157,6 +225,13 @@ public sealed record RunnerStepSource
 {
     [JsonPropertyName("case_id")] public string? CaseId { get; init; }
     [JsonPropertyName("state")] public string? State { get; init; }
+    [JsonPropertyName("assertions")] public IReadOnlyList<RunnerAssertionSource> Assertions { get; init; } = [];
+}
+
+public sealed record RunnerAssertionSource
+{
+    [JsonPropertyName("name")] public string? Name { get; init; }
+    [JsonPropertyName("passed")] public bool Passed { get; init; }
 }
 
 public sealed record RunnerProvenanceSource

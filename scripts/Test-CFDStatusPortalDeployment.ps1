@@ -104,11 +104,16 @@ function Read-PublicJson([string] $Path, [string] $Context) {
 }
 
 function Assert-PublicCheck($Check, [string] $ExpectedKey, [string] $Context) {
-    Assert-ExactProperties $Check @('key', 'name', 'state', 'checked_at_utc', 'duration_ms', 'reason', 'recent_states') $Context
+    Assert-ExactProperties $Check @('key', 'name', 'state', 'checked_at_utc', 'duration_ms', 'reason', 'recent_states', 'history_days') $Context
     Assert-Condition ([string]$Check.key -ceq $ExpectedKey) "$Context returned an unexpected check key"
     Assert-Condition ($validStates -ccontains [string]$Check.state) "$Context returned an invalid state"
     foreach ($state in @($Check.recent_states)) {
         Assert-Condition ($validStates -ccontains [string]$state) "$Context returned an invalid recent state"
+    }
+    Assert-Condition (@($Check.history_days).Count -eq 14) "$Context must contain fourteen history days"
+    foreach ($day in @($Check.history_days)) {
+        Assert-ExactProperties $day @('date', 'state', 'total_runs', 'healthy_runs', 'attention_runs', 'checking_runs', 'unknown_runs') "$Context history day"
+        Assert-Condition ($validStates -ccontains [string]$day.state) "$Context returned an invalid history state"
     }
 }
 
@@ -118,10 +123,15 @@ try {
         'state', 'headline', 'summary', 'source_available', 'generated_at_utc', 'source_data_at_utc',
         'valid_until_utc', 'last_complete_check_at_utc', 'covered_checks', 'total_checks',
         'recent_passed_rounds', 'recent_round_count', 'environment_ready', 'evidence_healthy',
-        'recent_rounds', 'checks'
+        'recent_rounds', 'checks', 'history_days'
     ) 'status overview'
     Assert-Condition ($validStates -ccontains [string]$overview.state) 'status overview returned an invalid state'
     Assert-Condition ([int]$overview.total_checks -eq 7) 'status overview total_checks is not 7'
+    Assert-Condition (@($overview.history_days).Count -eq 14) 'status overview must contain fourteen history days'
+    foreach ($day in @($overview.history_days)) {
+        Assert-ExactProperties $day @('date', 'state', 'total_runs', 'healthy_runs', 'attention_runs', 'checking_runs', 'unknown_runs') 'status overview history day'
+        Assert-Condition ($validStates -ccontains [string]$day.state) 'status overview history day returned an invalid state'
+    }
     Assert-Condition (@($overview.checks).Count -eq 7) 'status overview does not contain exactly seven checks'
     $overviewKeys = @($overview.checks | ForEach-Object { [string]$_.key })
     foreach ($key in $fixedCheckKeys) {
@@ -155,16 +165,21 @@ try {
 
     foreach ($key in $fixedCheckKeys) {
         $detail = Read-PublicJson "/api/v1/checks/$key" "check detail $key"
-        Assert-ExactProperties $detail @('key', 'name', 'state', 'checked_at_utc', 'duration_ms', 'reason', 'recent_states', 'steps') "check detail $key"
+        Assert-ExactProperties $detail @('key', 'name', 'state', 'checked_at_utc', 'duration_ms', 'reason', 'recent_states', 'steps', 'history_days') "check detail $key"
         Assert-Condition ([string]$detail.key -ceq $key) "check detail $key returned a different key"
         Assert-Condition ($validStates -ccontains [string]$detail.state) "check detail $key returned an invalid state"
         foreach ($state in @($detail.recent_states)) {
             Assert-Condition ($validStates -ccontains [string]$state) "check detail $key returned an invalid recent state"
         }
         foreach ($step in @($detail.steps)) {
-            Assert-ExactProperties $step @('name', 'state', 'explanation') "check detail $key step"
+            Assert-ExactProperties $step @('name', 'state', 'explanation', 'assertions') "check detail $key step"
             Assert-Condition ($validStates -ccontains [string]$step.state) "check detail $key returned an invalid step state"
+            foreach ($assertion in @($step.assertions)) {
+                Assert-ExactProperties $assertion @('label', 'state', 'explanation') "check detail $key assertion"
+                Assert-Condition ($validStates -ccontains [string]$assertion.state) "check detail $key returned an invalid assertion state"
+            }
         }
+        Assert-Condition (@($detail.history_days).Count -eq 14) "check detail $key must contain fourteen history days"
     }
 
     foreach ($path in @(

@@ -39,6 +39,54 @@ public sealed class BlackboxApiIntegrationTests
     }
 
     [Fact]
+    public async Task Authenticated_monitor_status_is_local_read_only_and_fails_closed_without_a_summary()
+    {
+        await using var factory = new IsolatedBlackboxApiFactory();
+        using var client = factory.CreateLocalClient();
+
+        using var canonical = await client.GetAsync("/api/v1/auth-monitor/status");
+        using var legacy = await client.GetAsync("/api/auth-monitor/status");
+
+        Assert.Equal(HttpStatusCode.OK, canonical.StatusCode);
+        Assert.Equal(await canonical.Content.ReadAsStringAsync(), await legacy.Content.ReadAsStringAsync());
+        using var body = JsonDocument.Parse(await canonical.Content.ReadAsStringAsync());
+        Assert.Equal(AuthenticatedMonitorResultNames.NotConfigured, body.RootElement.GetProperty("result").GetString());
+        Assert.Equal(1, body.RootElement.GetProperty("schema_version").GetInt32());
+        Assert.False(body.RootElement.GetProperty("target_accessed").GetBoolean());
+        Assert.Equal(AuthenticatedMonitorSessionStates.NotChecked, body.RootElement.GetProperty("session_state").GetString());
+        Assert.Equal(JsonValueKind.Null, body.RootElement.GetProperty("observed_at_utc").ValueKind);
+        Assert.Empty(factory.Transport.Requests);
+    }
+
+    [Fact]
+    public async Task Protected_scenarios_are_visible_as_browser_only_and_cannot_create_stateless_runs()
+    {
+        await using var factory = new IsolatedBlackboxApiFactory();
+        using var client = factory.CreateLocalClient();
+        await AcquireWriteCapabilityIfAvailableAsync(client);
+
+        using var scenarios = await GetJsonAsync(client, "/api/v1/scenarios");
+        var protectedScenario = scenarios.RootElement.EnumerateArray().Single(item =>
+            item.GetProperty("id").GetString() == BlackboxScenarioIds.ExecutorReadOnly);
+        Assert.False(protectedScenario.GetProperty("enabled").GetBoolean());
+        Assert.True(protectedScenario.GetProperty("requires_authenticated_browser_session").GetBoolean());
+        Assert.Equal(BlackboxExecutionSurfaces.AuthenticatedBrowser, protectedScenario.GetProperty("execution_surface").GetString());
+        Assert.Equal("AUTHENTICATED_BROWSER_SESSION_REQUIRED", protectedScenario.GetProperty("blocked_reason").GetString());
+
+        using var response = await client.PostAsJsonAsync("/api/v1/runs", new
+        {
+            scenario_id = BlackboxScenarioIds.ExecutorReadOnly
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal("AUTHENTICATED_BROWSER_SESSION_REQUIRED", body.RootElement.GetProperty("code").GetString());
+
+        using var history = await GetJsonAsync(client, "/api/v1/runs");
+        Assert.Empty(history.RootElement.GetProperty("runs").EnumerateArray());
+        Assert.Empty(factory.Transport.Requests);
+    }
+
+    [Fact]
     public async Task Unknown_api_paths_return_sanitized_json_404_instead_of_spa_html()
     {
         await using var factory = new IsolatedBlackboxApiFactory();
@@ -243,6 +291,10 @@ public sealed class BlackboxApiIntegrationTests
         {
             Assert.Equal(BlackboxScenarioIds.ContractId, scenario.GetProperty("contract_id").GetString());
             Assert.NotEmpty(scenario.GetProperty("requirement_ids").EnumerateArray());
+            var requiresBrowser = scenario.GetProperty("requires_authenticated_browser_session").GetBoolean();
+            Assert.Equal(
+                requiresBrowser ? "AUTHENTICATED_BROWSER" : "STATELESS_HTTP",
+                scenario.GetProperty("execution_surface").GetString());
         });
         Assert.False(schema.RootElement.GetProperty("additionalProperties").GetBoolean());
         Assert.Equal("3.1.0", openApi.RootElement.GetProperty("openapi").GetString());
@@ -353,6 +405,8 @@ internal sealed class IsolatedBlackboxApiFactory : WebApplicationFactory<Program
                 new BlackboxEvidenceStore(_testRoot, "runtime"));
             services.RemoveAll<IBlackboxTransport>();
             services.AddSingleton<IBlackboxTransport>(Transport);
+            services.RemoveAll<IAuthenticatedMonitorStatusReader>();
+            services.AddSingleton<IAuthenticatedMonitorStatusReader>(new AuthenticatedMonitorStatusReader(_testRoot));
 
             if (_throwWhenListingRuns)
             {

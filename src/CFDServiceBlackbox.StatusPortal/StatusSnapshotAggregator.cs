@@ -11,6 +11,7 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
         "PASSED", "FAILED", "BLOCKED", "INCONCLUSIVE", "ERROR", "CANCELLED", "INTERRUPTED"
     };
     private static readonly IReadOnlyDictionary<string, string> SafeStepNames = CreateSafeStepNames();
+    private static readonly IReadOnlyDictionary<string, string> SafeAssertionNames = CreateSafeAssertionNames();
     private static readonly IReadOnlyDictionary<string, string> ScenarioStepPrefixes =
         new Dictionary<string, string>(StringComparer.Ordinal)
         {
@@ -64,8 +65,15 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             validUntil,
             now);
         var checkSummaries = PublicCheckCatalog.All
-            .Select(definition => BuildCheck(definition, latest, rounds))
+            .Select(definition => BuildCheck(definition, latest, rounds, allRounds, now))
             .ToArray();
+        if (state == PublicStatusState.UNKNOWN)
+        {
+            var unknownHistory = BuildUnknownHistoryDays(now);
+            checkSummaries = checkSummaries
+                .Select(check => check with { HistoryDays = unknownHistory })
+                .ToArray();
+        }
         var recentRounds = rounds.Select(round => new StatusRecentRound(
             round.State,
             round.CompletedAt ?? round.SortTime,
@@ -73,6 +81,9 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             round.SelectedRuns.Count,
             PublicCheckCatalog.All.Count)).ToArray();
         var (headline, summary) = PublicCopy.For(state);
+        var historyDays = state == PublicStatusState.UNKNOWN
+            ? BuildUnknownHistoryDays(now)
+            : BuildHistoryDays(allRounds, round => round.State, now);
 
         return new StatusOverview(
             state,
@@ -90,7 +101,11 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             environmentReady,
             evidenceHealthy,
             recentRounds,
-            checkSummaries);
+            checkSummaries)
+        {
+            HistoryDays = historyDays,
+            AuthenticatedBrowser = BuildAuthenticatedBrowser(source.AuthenticatedBrowser)
+        };
     }
 
     private static bool RepresentsSameRun(RunnerRunSource left, RunnerRunSource right)
@@ -112,11 +127,12 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
         {
             State = PublicStatusState.UNKNOWN,
             Reason = "当前无法读取检查数据，请稍后重试。",
+            HistoryDays = BuildUnknownHistoryDays(now),
             Steps =
             [
                 new StatusCheckStep("数据连接", PublicStatusState.UNKNOWN, "当前无法读取检查数据。")
             ]
-        }).ToArray() ?? PublicCheckCatalog.All.Select(definition => EmptyCheck(definition, "当前无法读取检查数据，请稍后重试。")).ToArray();
+        }).ToArray() ?? PublicCheckCatalog.All.Select(definition => EmptyCheck(definition, "当前无法读取检查数据，请稍后重试。", now)).ToArray();
 
         return new StatusOverview(
             PublicStatusState.UNKNOWN,
@@ -134,7 +150,140 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             false,
             false,
             previous?.RecentRounds ?? [],
-            checks);
+            checks)
+        {
+            HistoryDays = BuildUnknownHistoryDays(now),
+            AuthenticatedBrowser = previous?.AuthenticatedBrowser
+        };
+    }
+
+    private static PublicAuthenticatedBrowserStatus BuildAuthenticatedBrowser(RunnerAuthenticatedBrowserSource? source)
+    {
+        source ??= new RunnerAuthenticatedBrowserSource
+        {
+            Result = "Not configured",
+            SessionState = "NOT_CHECKED"
+        };
+        var result = source.Result switch
+        {
+            "Pass" => "Pass",
+            "Fail" => "Fail",
+            "Not configured" => "Not configured",
+            "Re-authentication required" => "Re-authentication required",
+            "Not authorized" => "Not authorized",
+            "Deferred by design" => "Deferred by design",
+            _ => "Fail"
+        };
+        var sessionState = source.SessionState switch
+        {
+            "NOT_CHECKED" => "NOT_CHECKED",
+            "AUTHENTICATED" => "AUTHENTICATED",
+            "REAUTHENTICATION_REQUIRED" => "REAUTHENTICATION_REQUIRED",
+            "NOT_AUTHORIZED" => "NOT_AUTHORIZED",
+            "ERROR" => "ERROR",
+            _ => "ERROR"
+        };
+        if (!AuthenticatedBrowserFactsAreConsistent(source, result, sessionState))
+        {
+            return new PublicAuthenticatedBrowserStatus(
+                "Fail",
+                source.ObservedAtUtc,
+                false,
+                false,
+                "ERROR",
+                new PublicAuthenticatedBrowserSurface(false, false, false, false),
+                new PublicAuthenticatedBrowserIdentity(false, false, false),
+                new PublicAuthenticatedBrowserAi(false, false, false, false, false, false),
+                "认证监测证据",
+                "认证浏览器监测未通过或摘要无法验证。");
+        }
+        var stage = source.FailureStage switch
+        {
+            null or "" => null,
+            "认证监测门禁" => "认证监测门禁",
+            "认证监测前置" => "认证监测前置",
+            "认证监测授权" => "认证监测授权",
+            "认证监测计划" => "认证监测计划",
+            "未登录门禁" => "未登录门禁",
+            "SSO Session" => "SSO Session",
+            "身份状态" => "身份状态",
+            "固定文字 AI 前置" => "固定文字 AI 前置",
+            "固定文字 AI" => "固定文字 AI",
+            "认证监测执行" => "认证监测执行",
+            "认证监测证据" => "认证监测证据",
+            _ => "认证监测"
+        };
+        var summary = result switch
+        {
+            "Pass" => "认证 Session 与固定文字 AI 流程满足脱敏监测合同。",
+            "Not configured" => "认证浏览器 Profile 或监测门禁尚未配置。",
+            "Re-authentication required" => "当前持久浏览器 Session 需要本人重新认证。",
+            "Not authorized" => "本次认证浏览器监测尚未获得授权。",
+            "Deferred by design" => "本项按当前验收边界延期执行。",
+            _ => "认证浏览器监测未通过或摘要无法验证。"
+        };
+
+        return new PublicAuthenticatedBrowserStatus(
+            result,
+            source.ObservedAtUtc,
+            source.TargetAccessed,
+            source.ProfileConfigured,
+            sessionState,
+            new PublicAuthenticatedBrowserSurface(
+                source.Surface.UnauthenticatedGateChecked,
+                source.Surface.UnauthenticatedGatePassed,
+                source.Surface.AuthenticatedFloatingChecked,
+                source.Surface.AuthenticatedFloatingVisible),
+            new PublicAuthenticatedBrowserIdentity(
+                source.Identity.Authenticated,
+                source.Identity.AccountPresent,
+                source.Identity.DevicePresent),
+            new PublicAuthenticatedBrowserAi(
+                source.Ai.RequestSent,
+                source.Ai.SseStarted,
+                source.Ai.TerminalReceived,
+                source.Ai.ToolCallDetected,
+                source.Ai.ProviderOrKeyInputRequired,
+                source.Ai.ConversationRestored),
+            stage,
+            summary);
+    }
+
+    private static bool AuthenticatedBrowserFactsAreConsistent(
+        RunnerAuthenticatedBrowserSource source,
+        string result,
+        string sessionState)
+    {
+        var identity = source.Identity;
+        var ai = source.Ai;
+        var surface = source.Surface;
+        if ((!source.ProfileConfigured && source.TargetAccessed) ||
+            (surface.UnauthenticatedGatePassed && !surface.UnauthenticatedGateChecked) ||
+            (surface.AuthenticatedFloatingVisible && !surface.AuthenticatedFloatingChecked) ||
+            (surface.AuthenticatedFloatingChecked && !identity.Authenticated) ||
+            identity.Authenticated != (sessionState == "AUTHENTICATED") ||
+            ((identity.AccountPresent || identity.DevicePresent) && !identity.Authenticated) ||
+            ((ai.SseStarted || ai.TerminalReceived || ai.ToolCallDetected || ai.ConversationRestored) && !ai.RequestSent) ||
+            (ai.ConversationRestored && (!ai.TerminalReceived || ai.ToolCallDetected)))
+            return false;
+
+        return result switch
+        {
+            "Pass" => source.TargetAccessed && source.ProfileConfigured && identity.Authenticated &&
+                identity.AccountPresent && identity.DevicePresent && surface.AuthenticatedFloatingChecked &&
+                surface.AuthenticatedFloatingVisible && ai.RequestSent && ai.SseStarted &&
+                ai.TerminalReceived && !ai.ToolCallDetected && !ai.ProviderOrKeyInputRequired && ai.ConversationRestored,
+            "Not configured" => !source.TargetAccessed && !source.ProfileConfigured &&
+                sessionState == "NOT_CHECKED" && !ai.RequestSent,
+            "Re-authentication required" => source.TargetAccessed && source.ProfileConfigured &&
+                sessionState == "REAUTHENTICATION_REQUIRED" && !identity.Authenticated,
+            "Not authorized" => !source.TargetAccessed && !source.ProfileConfigured &&
+                sessionState == "NOT_AUTHORIZED" && !ai.RequestSent,
+            "Deferred by design" => !source.TargetAccessed && !source.ProfileConfigured &&
+                sessionState == "NOT_CHECKED" && !ai.RequestSent,
+            "Fail" => true,
+            _ => false
+        };
     }
 
     private static PublicStatusState ResolveOverallState(
@@ -157,7 +306,9 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
     private static StatusCheckSummary BuildCheck(
         PublicCheckDefinition definition,
         MonitorRound? latest,
-        IReadOnlyList<MonitorRound> rounds)
+        IReadOnlyList<MonitorRound> rounds,
+        IReadOnlyList<MonitorRound> allRounds,
+        DateTimeOffset now)
     {
         var latestRun = latest?.RunFor(definition.ScenarioId);
         var state = StateFor(latestRun, latest);
@@ -173,10 +324,13 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             latestRun?.DurationMs,
             reason,
             recentStates,
-            steps);
+            steps)
+        {
+            HistoryDays = BuildHistoryDays(allRounds, round => StateFor(round.RunFor(definition.ScenarioId), round), now)
+        };
     }
 
-    private static StatusCheckSummary EmptyCheck(PublicCheckDefinition definition, string reason) => new(
+    private static StatusCheckSummary EmptyCheck(PublicCheckDefinition definition, string reason, DateTimeOffset now) => new(
         definition.Key,
         definition.BusinessName,
         PublicStatusState.UNKNOWN,
@@ -184,7 +338,10 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
         null,
         reason,
         [],
-        [new StatusCheckStep("检查结果", PublicStatusState.UNKNOWN, reason)]);
+        [new StatusCheckStep("检查结果", PublicStatusState.UNKNOWN, reason)])
+    {
+        HistoryDays = BuildUnknownHistoryDays(now)
+    };
 
     private static IReadOnlyList<StatusCheckStep> BuildSafeSteps(RunnerRunSource? run, MonitorRound? round)
     {
@@ -204,10 +361,14 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
                 !IsStepForScenario(run.ScenarioId, caseId) ||
                 !SafeStepNames.TryGetValue(caseId, out var businessName))
                 continue;
-            safeSteps.Add(new StatusCheckStep(
+            var publicStep = new StatusCheckStep(
                 businessName,
                 StateForStep(step.State),
-                SafeStepReason(step.State)));
+                SafeStepReason(step.State))
+            {
+                Assertions = BuildSafeAssertions(step, run)
+            };
+            safeSteps.Add(publicStep);
         }
 
         if (safeSteps.Count == 0)
@@ -245,6 +406,74 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
         "FAILED" or "ERROR" => "本项需要维护人员在后台查看详情。",
         _ => "结果状态暂未确认。"
     };
+
+    private static IReadOnlyList<StatusCheckAssertion> BuildSafeAssertions(RunnerStepSource step, RunnerRunSource run)
+    {
+        return step.Assertions
+            .Where(item => !string.IsNullOrWhiteSpace(item.Name))
+            .Select(item => item.Name!.Trim().ToLowerInvariant())
+            .Distinct(StringComparer.Ordinal)
+            .Where(SafeAssertionNames.ContainsKey)
+            .Select(name =>
+            {
+                var source = step.Assertions.First(item => string.Equals(item.Name?.Trim(), name, StringComparison.OrdinalIgnoreCase));
+                var assertionState = !IsTerminal(run.State)
+                    ? PublicStatusState.CHECKING
+                    : source.Passed ? PublicStatusState.HEALTHY : PublicStatusState.ATTENTION;
+                return new StatusCheckAssertion(
+                    SafeAssertionNames[name],
+                    assertionState,
+                    !IsTerminal(run.State)
+                        ? "检查结束后再确认此断言。"
+                        : source.Passed ? "断言满足。" : "断言未满足，需要维护人员复核。");
+            })
+            .ToArray();
+    }
+
+    private static IReadOnlyList<StatusHistoryDay> BuildHistoryDays(
+        IEnumerable<MonitorRound> rounds,
+        Func<MonitorRound, PublicStatusState> stateSelector,
+        DateTimeOffset now)
+    {
+        var timeZone = ResolveChinaTimeZone();
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, timeZone).DateTime);
+        var start = today.AddDays(-13);
+        var grouped = rounds
+            .Select(round => (Date: DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(round.SortTime, timeZone).DateTime), State: stateSelector(round)))
+            .Where(item => item.Date >= start && item.Date <= today)
+            .GroupBy(item => item.Date)
+            .ToDictionary(group => group.Key, group => BuildHistoryDay(group.Key, group.Select(item => item.State)), EqualityComparer<DateOnly>.Default);
+        return Enumerable.Range(0, 14)
+            .Select(offset => grouped.TryGetValue(start.AddDays(offset), out var day)
+                ? day
+                : UnknownHistoryDay(start.AddDays(offset)))
+            .ToArray();
+    }
+
+    private static StatusHistoryDay BuildHistoryDay(DateOnly date, IEnumerable<PublicStatusState> states)
+    {
+        var values = states.ToArray();
+        var healthy = values.Count(state => state == PublicStatusState.HEALTHY);
+        var attention = values.Count(state => state == PublicStatusState.ATTENTION);
+        var checking = values.Count(state => state == PublicStatusState.CHECKING);
+        var unknown = values.Count(state => state == PublicStatusState.UNKNOWN);
+        var state = attention > 0 ? PublicStatusState.ATTENTION
+            : unknown > 0 ? PublicStatusState.UNKNOWN
+            : checking > 0 ? PublicStatusState.CHECKING
+            : healthy > 0 ? PublicStatusState.HEALTHY
+            : PublicStatusState.UNKNOWN;
+        return new StatusHistoryDay(date.ToString("yyyy-MM-dd"), state, values.Length, healthy, attention, checking, unknown);
+    }
+
+    private static StatusHistoryDay UnknownHistoryDay(DateOnly date) =>
+        new(date.ToString("yyyy-MM-dd"), PublicStatusState.UNKNOWN, 0, 0, 0, 0, 0);
+
+    private static IReadOnlyList<StatusHistoryDay> BuildUnknownHistoryDays(DateTimeOffset now)
+    {
+        var timeZone = ResolveChinaTimeZone();
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, timeZone).DateTime);
+        return Enumerable.Range(0, 14).Select(offset => UnknownHistoryDay(today.AddDays(offset - 13))).ToArray();
+    }
 
     private static string ResultExplanation(RunnerRunSource run) => run.State.ToUpperInvariant() switch
     {
@@ -424,6 +653,102 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             names[$"R2-P020-LEGACY-{method}"] = "旧技能包入口拒绝";
         return names;
     }
+
+    private static IReadOnlyDictionary<string, string> CreateSafeAssertionNames() =>
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["http_200"] = "HTTP 成功响应",
+            ["http_201"] = "HTTP 创建响应",
+            ["http_204"] = "HTTP 空响应",
+            ["http_400"] = "请求被安全拒绝",
+            ["http_404"] = "未找到响应",
+            ["http_405"] = "方法被安全拒绝",
+            ["http_503"] = "服务不可用响应",
+            ["json_object"] = "JSON 对象格式",
+            ["json_payload"] = "JSON 数据格式",
+            ["content_type_expected"] = "响应类型正确",
+            ["content_type_html"] = "页面类型正确",
+            ["content_type_zip"] = "压缩包类型正确",
+            ["content_type_sse"] = "事件流类型正确",
+            ["status_ok"] = "状态字段正确",
+            ["status_completed"] = "检查完成状态",
+            ["ok_true"] = "成功标记正确",
+            ["sensitive_fields_empty"] = "敏感字段未泄露",
+            ["executor_online"] = "Executor 在线",
+            ["executor_version_expected"] = "Executor 版本符合预期",
+            ["revit_version_expected"] = "Revit 版本符合预期",
+            ["fixed_readonly_command_online"] = "只读命令在线",
+            ["fixed_readonly_command_registered"] = "只读命令已登记",
+            ["fixed_readonly_command_non_destructive"] = "只读命令无破坏性",
+            ["fixed_readonly_command_listed"] = "只读命令已列出",
+            ["conversation_present"] = "会话已绑定",
+            ["user_message_present"] = "用户消息已记录",
+            ["assistant_message_present"] = "助手消息已记录",
+            ["terminal_event"] = "终态事件已记录",
+            ["request_id_present"] = "请求标识已记录",
+            ["retry_absent"] = "未发生自动重试",
+            ["zip_readable"] = "压缩包可读取",
+            ["zip_entries_safe"] = "压缩包内容安全",
+            ["active_agents_non_negative_integer"] = "Agent 数量有效",
+            ["ai_plan_allowed"] = "AI 计划符合允许范围",
+            ["allow_get_only"] = "仅允许读取操作",
+            ["approved_command_order"] = "命令顺序符合登记",
+            ["approved_second_command_present"] = "第二项命令符合登记",
+            ["artifact_marker_valid"] = "制品标记有效",
+            ["assistant_text_present"] = "助手文本已记录",
+            ["body_non_empty"] = "响应内容非空",
+            ["body_not_truncated"] = "响应内容完整",
+            ["cache_control_immutable"] = "缓存策略安全",
+            ["channel_production"] = "发布通道正确",
+            ["command_available"] = "命令可用",
+            ["commands_array_non_empty"] = "命令列表非空",
+            ["commands_have_id_and_name"] = "命令信息完整",
+            ["commands_version_positive"] = "命令版本有效",
+            ["components_ready"] = "组件状态就绪",
+            ["content_array_non_empty"] = "内容列表非空",
+            ["content_disposition_attachment"] = "下载响应头正确",
+            ["content_length_match"] = "内容长度匹配",
+            ["content_type_executable"] = "执行文件类型正确",
+            ["controlled_http_400"] = "错误请求已受控",
+            ["controlled_sse_400"] = "事件流错误已受控",
+            ["controlled_sse_error"] = "事件流异常已受控",
+            ["error_sanitized"] = "错误信息已脱敏",
+            ["error_expected"] = "错误结果符合预期",
+            ["error_page_heuristic_clear"] = "错误页面无敏感信息",
+            ["exactly_two_command_run_calls"] = "命令调用次数正确",
+            ["fixed_readonly_output_schema_fields"] = "只读输出结构正确",
+            ["http_200_or_400"] = "HTTP 响应符合预期",
+            ["identity_match"] = "身份信息匹配",
+            ["input_schema_object"] = "输入参数结构正确",
+            ["invalid_json_error"] = "非法 JSON 已受控",
+            ["latest_version_2_0_6"] = "最新版本为 2.0.6",
+            ["no_store"] = "禁止缓存",
+            ["noindex"] = "禁止索引",
+            ["object_object_absent"] = "响应对象结构正确",
+            ["online_descriptors_complete"] = "在线信息完整",
+            ["output_schema_object"] = "输出参数结构正确",
+            ["package_url_canonical"] = "安装包地址规范",
+            ["referrer_policy_no_referrer"] = "来源策略安全",
+            ["registry_output_schema_available"] = "注册表输出结构可用",
+            ["release_sha256_match"] = "发布摘要匹配",
+            ["release_size_match"] = "发布大小匹配",
+            ["response_non_empty"] = "响应非空",
+            ["response_size_non_zero"] = "响应大小有效",
+            ["result_content_non_empty"] = "结果内容非空",
+            ["result_structured_object"] = "结果结构化对象正确",
+            ["runtime_status_present"] = "运行状态已返回",
+            ["runtime_status_running"] = "运行状态正确",
+            ["setup_filename_present"] = "安装包文件名正确",
+            ["sha256_match"] = "文件摘要匹配",
+            ["software_revit"] = "软件类型为 Revit",
+            ["update_available_expected"] = "更新可用性符合预期",
+            ["validation_error"] = "校验错误已受控",
+            ["wait_true"] = "等待状态正确",
+            ["x_content_type_options_nosniff"] = "内容类型防嗅探",
+            ["x_robots_tag_noindex"] = "搜索索引已禁止",
+            ["zip_contains_command_template"] = "压缩包包含命令模板",
+            ["zip_contains_readme"] = "压缩包包含说明文档"
+        };
 
     private sealed class MonitorRound
     {

@@ -64,6 +64,45 @@ describe("blackboxApi.getRuns", () => {
   });
 });
 
+describe("blackboxApi.getAuthMonitorStatus", () => {
+  beforeEach(() => requestJsonMock.mockReset());
+
+  const valid = {
+    schema_version: 1,
+    monitor_name: "Copilot for Design 认证与固定文字 AI 监测",
+    result: "Not configured",
+    observed_at_utc: null,
+    target_accessed: false,
+    profile_configured: false,
+    session_state: "NOT_CHECKED",
+    surface: { unauthenticated_gate_checked: false, unauthenticated_gate_passed: false, authenticated_floating_checked: false, authenticated_floating_visible: false },
+    identity: { authenticated: false, account_present: false, device_present: false },
+    ai: { request_sent: false, sse_started: false, terminal_received: false, tool_call_detected: false, provider_or_key_input_required: false, conversation_restored: false },
+    failure_stage: null,
+    redacted_summary: "尚未启用认证监测。",
+  };
+
+  it("reads the fixed local summary endpoint", async () => {
+    requestJsonMock.mockResolvedValueOnce(valid);
+    await expect(blackboxApi.getAuthMonitorStatus()).resolves.toEqual(valid);
+    expect(requestJsonMock).toHaveBeenCalledWith("/api/auth-monitor/status");
+  });
+
+  it("rejects malformed payloads and unexpected secret-shaped fields", async () => {
+    requestJsonMock.mockResolvedValueOnce({ ...valid, ai: { ...valid.ai, tool_call_detected: "false" } });
+    await expect(blackboxApi.getAuthMonitorStatus()).rejects.toThrow("认证监测摘要不完整");
+    requestJsonMock.mockResolvedValueOnce({ ...valid, api_key: "<redacted>" });
+    await expect(blackboxApi.getAuthMonitorStatus()).rejects.toThrow("认证监测摘要不完整");
+  });
+
+  it("rejects an unexpected monitor identity or a non-UTC observation time", async () => {
+    requestJsonMock.mockResolvedValueOnce({ ...valid, monitor_name: "other-monitor" });
+    await expect(blackboxApi.getAuthMonitorStatus()).rejects.toThrow("认证监测摘要不完整");
+    requestJsonMock.mockResolvedValueOnce({ ...valid, observed_at_utc: "not-a-time" });
+    await expect(blackboxApi.getAuthMonitorStatus()).rejects.toThrow("认证监测摘要不完整");
+  });
+});
+
 describe("blackboxApi.getSchedules", () => {
   beforeEach(() => requestJsonMock.mockReset());
 
@@ -275,6 +314,7 @@ describe("blackboxApi acceptance batches", () => {
       tool_event_count: 0,
       retry_event_count: 0,
       conversation_persisted: true,
+      provider_or_key_input_not_required: true,
     };
     const withSummary = {
       ...batch,
@@ -285,12 +325,22 @@ describe("blackboxApi acceptance batches", () => {
     requestJsonMock.mockResolvedValueOnce({ batches: [withSummary] });
     await expect(blackboxApi.getAcceptanceBatches()).resolves.toEqual({ batches: [withSummary] });
 
+    const historical = {
+      ...batch,
+      tracks: batch.tracks.map((track) => track.track_id === "ai_session"
+        ? { ...track, status: "PASSED", ai_session_summary: { ...summary, provider_or_key_input_not_required: null } }
+        : track),
+    };
+    requestJsonMock.mockResolvedValueOnce({ batches: [historical] });
+    await expect(blackboxApi.getAcceptanceBatches()).resolves.toEqual({ batches: [historical] });
+
     for (const malformedSummary of [
       { ...summary, text_event_count: -1 },
       { ...summary, terminal_event: "closed" },
       { ...summary, conversation_persisted: "yes" },
       { ...summary, first_business_event_ms: 30_001 },
       { ...summary, retry_event_count: 1 },
+      { ...summary, provider_or_key_input_not_required: false },
     ]) {
       requestJsonMock.mockResolvedValueOnce({
         batches: [{

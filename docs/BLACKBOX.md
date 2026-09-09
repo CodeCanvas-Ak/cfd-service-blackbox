@@ -1,6 +1,6 @@
 # 正式服务器黑盒自动化契约
 
-本文档把 [`reference/revit-executor-test-plan.md`](./reference/revit-executor-test-plan.md) 中适合本机固定 HTTP Runner 的部分转成可执行契约，并把 [`reference/revit-executor-test-plan1.md`](./reference/revit-executor-test-plan1.md) 的改版增量落为不破坏历史的版本化场景和固定探测工具。正式方案决定当前接口、版本和限制；当前源码和测试决定 Runner 实际已经实现的能力。人工安装、Revit UI、WebSocket 现场协议验收和业务正确性 Oracle 仍是独立验收轨道，不能由本项目的单个 PASS 替代。
+本文档把唯一正式方案 [`reference/revit-executor-test-plan2.0.md`](./reference/revit-executor-test-plan2.0.md) 中适合本机固定 HTTP Runner 的部分转成可执行契约，并明确 SSO/Session 受保护浏览器轨道的边界。正式方案决定当前接口、版本和限制；当前源码和测试决定 Runner 实际已经实现的能力。人工安装、Revit UI、WebSocket 现场协议验收、认证浏览器会话和业务正确性 Oracle 仍是独立验收轨道，不能由本项目的单个 PASS 替代。
 
 已删除的旧需求文档、Foundation v1/v2、Executor/Command v2、SSE v1、suite v1 及其历史 `run_id` 只描述旧目标或旧版本契约，不再是当前正式接口依据，也不允许重新执行。
 
@@ -9,7 +9,7 @@
 | 项目 | 当前契约 |
 | --- | --- |
 | 正式审计入口 | `http://XZA000766616.lhwork.net/`，默认 HTTP 80 |
-| 产品短主机入口 | `http://XZA000766616/`，只由代码登记的固定 authority 使用 |
+| 历史短主机入口 | 仅兼容读取冻结的旧 suite 证据，不属于当前客户端或正式监测目标 |
 | 服务拓扑 | XZA 内网入口/NAT → 建设与测试阶段的 Ubuntu 正式服务器 |
 | 客户端 | Autodesk Revit 2019、Executor 2.0.6 |
 | 测试模型 | 非生产项目或项目副本 |
@@ -25,7 +25,7 @@
 
 | 阶段 | 方案编号 | 本仓库状态 | 结论边界 |
 | --- | --- | --- | --- |
-| 第一阶段：无副作用 P0 | P0-01～P0-05 | `service.blackbox.foundation.v3` 已实现 | 仅在配置批准目标后执行固定 HTTP 只读请求；本机测试和 `PASSED` 只代表 Runner 场景，不代表正式服务器 PASS |
+| 公开入口和健康 | PLAN2-7.1 | `service.blackbox.foundation.v3` 已实现 | 仅在配置批准目标后执行固定 HTTP 只读请求；本机测试和 `PASSED` 只代表 Runner 场景，不代表正式服务器 PASS |
 | 第二阶段：下载与发布契约 | P0-06～P0-09 | `service.blackbox.release-contract.v1` 已实现 | 需要未跟踪的批准 release metadata；缺失时 fail-closed 且目标请求数为零。自动轨道核验最终制品字节与 metadata；安装结果和外部部署行为仍由 `release_deployment` 人工轨道复核，两个提交号只保留为提供方声明的 provenance |
 | 第三阶段：2.0.6 干净安装 | 安装、首次启动、enrollment | `scripts/Test-CleanInstallFixture.ps1` 仅验证脱敏离线清单；HTTP Runner 不执行真实安装 | 必须在 Revit 2019 + WebView2 隔离设备上人工/安装器轨道验证；离线 fixture、下载成功或健康检查均不能替代现场证据 |
 
@@ -43,10 +43,11 @@
 
 - CFDServiceBlackbox 独立监听 `http://127.0.0.1:43120`；客户端 UIA、安装和真实 Revit 操作属于独立的外部验收轨道，不构成本项目的源码或运行时依赖。
 - 源码默认 `blackbox_enabled=false`、目标地址为空。配置示例不构成现场授权。
-- 配置目标 allowlist 精确匹配 FQDN、HTTP 80 和根路径；产品短主机只能由固定 authority 枚举选择，外部不能提供 Host、IP、端口或 URL。
+- 配置目标 allowlist 精确匹配唯一 canonical FQDN、HTTP 80 和根路径；外部不能提供 Host、短主机、IP、端口或 URL。
 - 外部调用者只能提交代码登记的 `scenario_id`，不能提交任意 URL、endpoint、Header、正文或 Command ID。
 - 请求串行，自动重试次数为 0。未知结果停止；不得用第二次运行掩盖第一次结果。
-- HTTP Runner 禁止重定向、Cookie 和系统代理，也不会修改 Windows 代理或 bypass list。
+- HTTP Runner 禁止重定向、Cookie 和系统代理，也不会修改 Windows 代理或 bypass list；它保持无状态，只覆盖公开入口/下载和本机固定契约。
+- 受保护 API 不接受 `X-Device-MAC`-only、Bearer、导出 Cookie 或 `storageState` 作为认证替代；必须在另行批准的 Playwright persistent browser context 中复用真实 Django Session。Profile 未配置时返回 `Not configured`，Session 失效时返回 `Re-authentication required`，并在目标访问前停止。
 - 只读 Command、固定 AI 编排、SSE 安全负例、WebSocket、安装和人工 Revit 操作分别授权。破坏性 Command、调用者自定义 AI Prompt、Skill/Plugin 安装删除、会话删除、Provider 配置和服务器配置修改不执行。
 - 完整设备身份、Credential、Token、Prompt、完整响应正文、完整 Registry descriptor 和安装包完整 hash 不写入仓库或公开证据。
 
@@ -83,6 +84,7 @@
 | --- | --- | --- |
 | GET | `/` | 本机 ProofBoard；加载本身不访问正式目标 |
 | GET | `/api/status` | 本机监听、配置门禁和活动运行摘要 |
+| GET | `/api/auth-monitor/status` | 读取认证浏览器轨道的严格脱敏摘要；缺失或非法文件返回 `Not configured`，不访问目标、不读取 Profile |
 | GET | `/api/scenarios` | 当前代码登记的固定场景和阻断原因 |
 | GET | `/api/monitor-profiles` | 读取唯一固定 `monitor-suite-v1` 的场景顺序、失败阶段、零重试和禁止任意调度能力；不触发运行 |
 | GET | `/api/schedules` | 读取固定计划、授权、下次 occurrence、最后触发和暂停摘要；不触发执行 |
@@ -115,7 +117,9 @@ ProofBoard 的回归趋势和基线对比是 `/api/runs` 已提交历史的派�
 
 ## 验收批次契约
 
-当前 schema v2 批次固定包含 7 条自动化轨道（Foundation、Release、Executor、只读 Command、SSE 安全负例、AI→Command 编排 v1、Revit 命令开发技能包）和 11 条人工/外部证据轨道（release/deployment、clean install/enrollment、legacy bootstrap、proxy bypass/restore、update E2E、Command 安全失败、Command Oracle、WebSocket recovery、exit/restart、AI session、P0/P1 closure），共 18 条。场景 Registry 扩展到 11 个并不会改写该批次：Agent/Command surface、Command concurrency 和 AI v2 不会自动增加、替换或迁移既有轨道；`acceptance-suite.v2` 也仍为原 46 项。AI→Command v1 与技能包下载继续独立计分，不改变 `ai_session` 普通无工具会话或 `command_oracle` 业务轨道含义。本轮范围固定为单台测试机上的 Revit 2019，`multi_device` 已从当前必需轨道和 P0/P1 闭环材料中退休。此前持久化的 schema v2 批次仍可校验加载，并在内存中移除该退休轨道；schema v1 中的历史多设备轨道继续冻结只读。自动轨道只接受同场景、终态、`evidence_integrity=VERIFIED` 且完整落在批次授权 UTC 窗口内的 `run_id`；后续轨道必须匹配冻结环境。人工轨道只接受登记状态、复核人别名、`controlled-evidence:` 引用和授权窗口内 UTC。v1 批次标为 legacy 2.0.3 并冻结只读，不自动换轨或链接新 run。
+当前 schema v2 批次固定包含 7 条自动化轨道和 11 条人工/外部证据轨道，共 18 条。Executor、Command、SSE 和 AI→Command 属于认证浏览器轨道；旧无状态 run 即使终态且完整，也会被 `ACCEPTANCE_AUTHENTICATED_BROWSER_EVIDENCE_REQUIRED` 拒绝并保持 `NOT_LINKED`。批次接口当前不桥接浏览器 Session 摘要，因此这些轨道保持 `INCOMPLETE`，不能伪造 `READY_FOR_OWNER_REVIEW`。历史 schema v2 证据继续兼容读取，schema v1 冻结只读。
+
+`ai_session` 新提交的 `PASSED` 材料除了 HTTP/SSE、事件、耗时、无工具/重试和会话持久化，还必须显式保存 `provider_or_key_input_not_required=true`；ProofBoard 以“无需用户输入 Provider / Model / API key”展示该事实。旧 schema v2 摘要缺少此字段时只读兼容并显示“历史材料未记录”，不会在加载时回写，也不能作为一次新的通过提交。
 
 人工状态除原有值外还包括 `NOT_AUTHORIZED`、`NOT_APPLICABLE`、`DEFERRED_BY_DESIGN` 和 `RISK_ACCEPTED`。`NOT_APPLICABLE` 只允许 legacy bootstrap；`RISK_ACCEPTED` 只允许 update E2E，二者都要求受控证据。未授权、deferred 和 inconclusive 保持 `INCOMPLETE`；失败、阻断或证据失效形成 `BLOCKED`。`READY_FOR_OWNER_REVIEW` 只表示固定材料齐备，可能仍含已明确标出的更新风险例外；它不是整体 PASS，也不构成切流授权。
 
@@ -128,7 +132,7 @@ ProofBoard 的回归趋势和基线对比是 `/api/runs` 已提交历史的派�
 | --- | --- |
 | `schedule_id` | `automated-suite-v1` |
 | `plan_id` | `automated-suite.v1` |
-| 场景 | `service.blackbox.acceptance-suite.v2`，固定 46 项（Foundation 9 + Release 34 + Executor 2 + Command 1） |
+| 场景 | `service.blackbox.acceptance-suite.v2`，冻结 46 项兼容形状（Foundation 兼容 9 + Release 34 + Executor 2 + Command 1）；要求认证浏览器 Session |
 | 时区 | `Asia/Shanghai` |
 | cadence | `DAILY`（每日）、`WEEKDAYS`（工作日）或 `HOURLY_WEEKDAYS`（工作日每小时） |
 | 默认 cadence / 触发时间 | `WEEKDAYS` / `10:00`；小时 cadence 以 `time_local` 的分钟为锚点，在工作窗口内每 60 分钟一次 |
@@ -137,7 +141,7 @@ ProofBoard 的回归趋势和基线对比是 `/api/runs` 已提交历史的派�
 | 自动重试 | `0` |
 | 非 PASS 策略 | 暂停并等待人工复核 |
 
-新 v3 计划持久状态默认 `enabled=false`；旧配置中的 plan、weekdays、开关和授权不流入 v3，因此配置示例只保留初始北京时间和固定工作窗口。计划 API 接收授权引用后立即转为 `sha256:` 脱敏指纹，原引用不返回、不持久化。一次 occurrence 只有在下列条件同时成立时才能创建唯一 `run_id`：计划 ID 与 cadence 已登记，固定 suite 的目标、release metadata、Executor 和 Command 门禁均满足，授权引用非空，UTC 起止顺序正确且区间不超过 7 天，且该 occurrence 位于授权有效期和 `09:00–18:00` 窗口内。不接受任意 interval/cron、URL、Header、正文、Command ID 或场景数组。服务器在线或处于上班时间本身不构成授权。
+新 v3 计划持久状态默认 `enabled=false`；旧配置中的 plan、weekdays、开关和授权不流入 v3，因此配置示例只保留初始北京时间和固定工作窗口。计划 API 接收授权引用后立即转为 `sha256:` 脱敏指纹，原引用不返回、不持久化。原有 cadence、时间窗、授权与去重合同继续兼容，但固定 suite 现要求真实浏览器 Session，生产 `StartAsync` 会在创建 `run_id` 前返回 `AUTHENTICATED_BROWSER_SESSION_REQUIRED`；调度器不桥接或复制 Session，也不发送目标请求。不接受任意 interval/cron、URL、Header、正文、Command ID 或场景数组。
 
 调度器维持单活动 run：若手工或其他受控入口已有活动运行，本次 occurrence 标记为跳过，不进入队列；停机期间错过的时间点不在重启后补跑；一次 run 的状态轮询不算重试。`schedule_id + scheduled_for_utc` 形成 occurrence key，持久台账阻止进程重启后重复触发。
 
@@ -149,29 +153,29 @@ ProofBoard 的回归趋势和基线对比是 `/api/runs` 已提交历史的派�
 
 本机可用性监控不属于调度计划。启用 `local_availability_monitor_enabled` 后，独立 worker 默认每 `900` 秒读取本机健康摘要并写入与 `runtime_root` 并列的 `runtime/availability-monitor/snapshots.jsonl`；该文件不属于黑盒 run 证据，摘要固定标记 `target_accessed=false`、`run_created=false`、`business_pass_written=false`。
 
-被调度的 46 项自动主线即使为 `PASSED`，仍只证明该唯一 `run_id` 的固定 HTTP/Command 自动契约；它不替代 SSE、AI、WebSocket、安装、代理恢复、Revit Oracle 或验收批次，不是系统或正式切流 PASS。
+历史调度中 46 项 suite 的旧 `PASSED` 只证明对应旧 `run_id`，不能证明当前认证或切流；当前版本不会为该受保护 suite 创建新的无状态调度 run。
 
 ## 固定外部监测契约
 
 `BlackboxMonitorProfileCatalog` 只登记 `monitor-suite-v1`，本机只读 `/api/monitor-profiles` 公开其固定顺序：Foundation、Release 下载合同、Agent/Command surface、Executor/Registry、Command concurrency、AI v2 会话恢复、技能包。profile 固定 `retry_count=0`、`stop_on_non_passed=true`，并明确禁止任意场景、任意 Cron 和立即执行。它是外部 CLI 的 allowlist，不是第二套内建持久化定时计划，也不改变 `automated-suite-v1`。
 
-`scripts/Invoke-CFDBlackboxMonitor.ps1` 只调用本机 Runner；脚本先逐字段核对服务端 profile，每个场景创建自己的 `run_id` 并只轮询该 run，首个非 `PASSED`、终态超时或最终证据未验证时立即停止，不重试提交。固定 monitor profile/request Header 成对传入，后端只接受合法随机编号和属于该 profile 的场景，并在子 run provenance 中保存 `MONITOR`、profile 与请求编号；非法组合在创建 run 前拒绝。对外文本/JSON和 `runtime/monitor-summaries/<request-id>.json` 都只有六个字段：监测名称、结果、UTC 时间、请求编号、失败阶段、脱敏摘要。目录与 `runtime/blackbox-runs/` 分开，Prompt、回复正文、Token、Provider Key、设备 ID、代理地址、完整 hash 和内部 `run_id` 不进入摘要。结果枚举为 `Pass`、`Fail`、`Not authorized` 或 `Deferred by design`，其中 `Pass` 只说明 profile 内固定 Runner 场景及其证据满足合同，不是业务或切流 PASS。
+`scripts/Invoke-CFDBlackboxMonitor.ps1` 只调用本机 Runner；脚本先逐字段核对服务端 profile，每个场景创建自己的 `run_id` 并只轮询该 run，首个非 `PASSED`、终态超时或最终证据未验证时立即停止，不重试提交。固定 monitor profile/request Header 成对传入，后端只接受合法随机编号和属于该 profile 的场景，并在子 run provenance 中保存 `MONITOR`、profile 与请求编号；非法组合在创建 run 前拒绝。对外文本/JSON和 `runtime/monitor-summaries/<request-id>.json` 都只有六个字段：监测名称、结果、UTC 时间、请求编号、失败阶段、脱敏摘要；Prompt、回复正文、Token、Provider/API key、设备 ID、代理地址、完整 hash 和内部 `run_id` 不进入摘要。无状态 Runner 与受保护浏览器监测分轨；后者把严格字段摘要原子写入 `runtime/auth-monitor/status.json`，本机 API、ProofBoard 和 43121 状态门户只读投影未登录门禁、认证后 Floating、Profile/Session、脱敏身份与固定文字 AI/SSE 布尔状态，页面刷新不会启动浏览器或目标请求。该轨道支持 `Pass`、`Fail`、`Not configured`、`Re-authentication required`、`Not authorized` 或 `Deferred by design`，其中 `Pass` 只说明固定流程及其证据满足合同，不是业务或切流 PASS。Agent、Executor、Command 或 AI 受保护场景在创建无状态 run 前停止，必须转认证浏览器轨道。
 
-`scripts/Invoke-CFDWebSocketProbe.ps1` 是单独的固定协议工具，不属于 HTTP 场景或 monitor profile。它只允许 `ws://XZA000766616.lhwork.net/ws/executor/`、`ws://XZA000766616.lhwork.net/ws/client/` 及对应产品短主机两个路径；可记录升级、受控认证、协议版本、关闭码/类别、服务端错误码、online/offline/reconnect 顺序、重复会话与状态串用。认证 JSON 只允许位于已忽略的 `runtime/websocket-auth/`，拒绝链接，正文只在内存中使用，发送和接收均受超时约束；认证成功但缺少安全协议版本不能判为通过。工具实现和假传输自测并不构成现场执行；当前仍无可据此宣称的现场 WebSocket 认证/恢复结论。
+`scripts/Invoke-CFDWebSocketProbe.ps1` 是单独的固定协议工具，不属于 HTTP 场景或 monitor profile。它只允许 canonical `ws://XZA000766616.lhwork.net/ws/executor/` 与 `ws://XZA000766616.lhwork.net/ws/client/` 两个路径；可记录升级、受控认证、协议版本、关闭码/类别、服务端错误码、online/offline/reconnect 顺序、重复会话与状态串用。认证 JSON 只允许位于已忽略的 `runtime/websocket-auth/`，拒绝链接，正文只在内存中使用，发送和接收均受超时约束；认证成功但缺少安全协议版本不能判为通过。工具实现和假传输自测并不构成现场执行；当前仍无可据此宣称的现场 WebSocket 认证/恢复结论。
 
 ## 当前登记场景
 
-当前 Registry 共 11 个场景。原方案 case 使用 `<轨道>-P<正式方案编号>-<固定动作>`；改版增量使用独立 `PLAN1-*` requirement 映射，并在 evidence v2 中保存 `requirement_id`。客户端不能创建 case、修改方法或替换路径。新增场景不进入原 46 项 suite，除非以后通过新的版本化合同显式变更。
+当前 Registry 共 11 个场景。suite 保留 46 项冻结兼容形状，仅用于历史证据读取、轨道展示和离线验证器；公开 Foundation 则按 2.0 方案独立为 4 项。增量统一映射到唯一 2.0 方案的 `PLAN2-*` requirement，并在 evidence v2 中保存 `requirement_id`。客户端不能创建 case、修改方法或替换路径。
 
-ProofBoard 的“运行全部检查”是前端受控编排入口：先运行固定 `acceptance-suite.v2`，再按 Registry 顺序为其余已启用场景分别创建独立 `run_id` 并轮询终态。首个非 `PASSED` 或未知结果会停止后续提交；这些子 run 仅在页面聚合展示，不合并证据、不改变原 46 项 suite、定时计划或业务 PASS 含义。
+ProofBoard 继续显示冻结 `acceptance-suite.v2` 的历史证据，但 `/api/scenarios` 将它与其他受保护场景标记为 `AUTHENTICATED_BROWSER_SESSION_REQUIRED`；前端不会为这些场景提交无状态 run。公开 Foundation、Release 和技能包合同仍可按各自门禁独立运行。
 
 ### `service.blackbox.acceptance-suite.v2`
 
-ProofBoard 的一键主线入口，按 Foundation v3 → Release v1 → Executor v3 → Command v3 严格串行；Executor 前置只执行一次并紧邻 Command。整个 suite 只创建一个 `run_id` 和一份最终提交证据，自动重试为 0。SSE v2 仍独立授权和运行。
+冻结的 46 项 suite 只用于轨道展示、历史证据读取和离线验证器 fixture。它包含 4 个旧 Foundation 受保护兼容 case，以及受保护 Executor 和 Command，因此整个 suite 标记为认证浏览器轨道；生产 RunManager 与 Executor 在创建/发送前双层阻断，不创建新 run、不访问目标。公开 Foundation 的生产执行路径只有 4 项。
 
 ### `service.blackbox.foundation.v3`
 
-覆盖 P0-01～P0-05 的轻量只读契约：固定短主机/FQDN DNS 同源（只保存布尔结论）、两种入口与 Floating、目标 `/health/live` 和 `/health/ready`、Agent state、system/ping、未知 action 及未知 API JSON 404。请求不安装客户端、不写 Provider、不执行 Command；所有 HTTP 请求禁用系统代理。
+覆盖 PLAN2-7.1 的 4 项公开只读契约：canonical Landing、Floating、目标 `/health/live` 和 `/health/ready`；Floating 必须同时带 `no-store/no-cache`。它不访问短主机，不发送设备身份，不访问 Agent、Conversation 或其他受保护 API；所有 HTTP 请求禁用系统代理。冻结 46 项 suite 中的短主机检查只为历史形状兼容保留，生产 Runner 不执行该 suite。
 
 ### `service.blackbox.release-contract.v1`
 
@@ -203,7 +207,7 @@ P0-13 未知 Command 等安全失败只由隔离 fixture 和外部受控证据�
 - `S2-P014-OPTIONS`：`OPTIONS /api/chat/stream` 返回 204，不创建会话。
 - `S2-P015-EMPTY` 与 `S2-P015-INVALID-JSON`：POST 统一携带专用设备身份与 `X-CFD-Client: floating-ui`；进入 SSE 前允许受控 400，进入 SSE 后必须以 `done` 或 `error` 等明确 terminal 结束，且不泄露堆栈、Credential、Token 或 Prompt。
 
-本场景不发送正常 AI Prompt，不验证模型回复、会话查询、工具调用或 Provider。
+本 SSE 负例场景不发送正常 AI Prompt，不验证模型回复、会话查询、工具调用或 Provider；固定无工具文字 AI 仅在另行批准的真实浏览器 Session 轨道中验证，且不要求用户输入 Provider、Model 或 API key。
 
 ### `service.blackbox.ai-command-orchestration.v1`
 

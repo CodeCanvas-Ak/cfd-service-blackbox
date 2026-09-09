@@ -4,6 +4,7 @@ import App from "./App";
 
 const hookMocks = vi.hoisted(() => ({
   status: vi.fn(),
+  authMonitor: vi.fn(),
   scenarios: vi.fn(),
   runs: vi.fn(),
   runHistory: vi.fn(),
@@ -20,6 +21,7 @@ const hookMocks = vi.hoisted(() => ({
 }));
 
 vi.mock("./hooks/useBlackboxStatus", () => ({ useBlackboxStatus: hookMocks.status }));
+vi.mock("./hooks/useAuthMonitorStatus", () => ({ useAuthMonitorStatus: hookMocks.authMonitor }));
 vi.mock("./hooks/useScenarios", () => ({ useScenarios: hookMocks.scenarios }));
 vi.mock("./hooks/useRuns", () => ({ useRuns: hookMocks.runs, useRunHistory: hookMocks.runHistory, useCreateRun: hookMocks.createRun }));
 vi.mock("./hooks/useActiveRunPolling", () => ({ useActiveRunPolling: hookMocks.activeRun }));
@@ -46,6 +48,7 @@ beforeEach(() => {
     },
   );
   hookMocks.status.mockReturnValue(queryResult({ service: "online", state: "READY", active_run_id: null }));
+  hookMocks.authMonitor.mockReturnValue(queryResult({ schema_version: 1, monitor_name: "Copilot for Design 认证与固定文字 AI 监测", result: "Not configured", observed_at_utc: null, target_accessed: false, profile_configured: false, session_state: "NOT_CHECKED", surface: { unauthenticated_gate_checked: false, unauthenticated_gate_passed: false, authenticated_floating_checked: false, authenticated_floating_visible: false }, identity: { authenticated: false, account_present: false, device_present: false }, ai: { request_sent: false, sse_started: false, terminal_received: false, tool_call_detected: false, provider_or_key_input_required: false, conversation_restored: false }, failure_stage: null, redacted_summary: "尚未启用认证监测。" }));
   hookMocks.scenarios.mockReturnValue(queryResult([]));
   hookMocks.runs.mockReturnValue(queryResult({ runs: [], warnings: [] }));
   hookMocks.runHistory.mockReturnValue({ ...queryResult({ pages: [{ runs: [], warnings: [], next_cursor: null, has_more: false }] }), runs: [], committedQuery: {}, isShowingPreviousData: false, hasNextPage: false, isFetchingNextPage: false, fetchNextPage: vi.fn() });
@@ -219,6 +222,17 @@ describe("ProofBoard enhancement regressions", () => {
     expect(historyRefetch).toHaveBeenCalledOnce();
     expect(await screen.findByText("最新数据读取失败，请稍后重试。")).toBeInTheDocument();
     expect(screen.queryByText(/^更新时间 /)).not.toBeInTheDocument();
+  });
+
+  it("includes the read-only authentication summary in global refresh", async () => {
+    const authRefetch = vi.fn().mockResolvedValue({ data: undefined, error: new Error("auth summary offline"), isError: true });
+    hookMocks.authMonitor.mockReturnValue({ ...queryResult(undefined), refetch: authRefetch });
+    render(<App />);
+
+    fireEvent.click(screen.getByRole("button", { name: "刷新数据" }));
+
+    expect(authRefetch).toHaveBeenCalledOnce();
+    expect(await screen.findByText("最新数据读取失败，请稍后重试。")).toBeInTheDocument();
   });
 
   it("keeps a filtered empty snapshot distinct from an empty history", () => {

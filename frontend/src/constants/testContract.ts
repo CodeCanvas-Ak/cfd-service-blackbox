@@ -18,6 +18,8 @@ const assertionLabels: Record<string, string> = {
   x_content_type_options_nosniff: "响应禁止类型嗅探",
   referrer_policy_no_referrer: "响应不发送 referrer",
   cache_control_immutable: "固定版本使用 immutable 缓存",
+  cache_control_no_store: "Floating 响应禁止存储缓存",
+  cache_control_no_cache: "Floating 响应要求重新验证缓存",
   runtime_status_present: "Agent Runtime 状态存在",
   active_agents_non_negative_integer: "活动 Agent 数量有效",
   sensitive_fields_empty: "响应不包含秘密值",

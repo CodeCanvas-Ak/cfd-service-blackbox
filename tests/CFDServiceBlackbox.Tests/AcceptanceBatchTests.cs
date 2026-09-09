@@ -1,4 +1,5 @@
 using CFDServiceBlackbox.Acceptance;
+using CFDServiceBlackbox.Models;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -36,6 +37,27 @@ public sealed class AcceptanceBatchTests
             Assert.Equal(AcceptanceTrackIds.All, created.Batch?.Tracks.Select(track => track.TrackId));
             Assert.DoesNotContain(created.Batch!.Tracks, track =>
                 track.Kind == AcceptanceTrackKinds.Automated && string.IsNullOrWhiteSpace(track.ScenarioId));
+            Assert.All(
+                created.Batch.Tracks.Where(track => track.TrackId is
+                    AcceptanceTrackIds.Executor or
+                    AcceptanceTrackIds.Command or
+                    AcceptanceTrackIds.Sse or
+                    AcceptanceTrackIds.AiCommandOrchestration),
+                track =>
+                {
+                    Assert.Equal(BlackboxExecutionSurfaces.AuthenticatedBrowser, track.ExecutionSurface);
+                    Assert.True(track.RequiresAuthenticatedBrowserSession);
+                });
+            Assert.All(
+                created.Batch.Tracks.Where(track => track.TrackId is
+                    AcceptanceTrackIds.Foundation or
+                    AcceptanceTrackIds.Release or
+                    AcceptanceTrackIds.SkillPackage),
+                track =>
+                {
+                    Assert.Equal(BlackboxExecutionSurfaces.StatelessHttp, track.ExecutionSurface);
+                    Assert.False(track.RequiresAuthenticatedBrowserSession);
+                });
 
             var statePath = Path.Combine(store.RootDirectory, "acceptance-batches", "state.json");
             Assert.True(File.Exists(statePath));
@@ -43,6 +65,15 @@ public sealed class AcceptanceBatchTests
             var state = await File.ReadAllTextAsync(statePath);
             using var stateDocument = JsonDocument.Parse(state);
             Assert.Equal(PersistenceSchema.CurrentVersion, stateDocument.RootElement.GetProperty("schema_version").GetInt32());
+            var persistedExecutorTrack = stateDocument.RootElement
+                .GetProperty("batches")[0]
+                .GetProperty("tracks")
+                .EnumerateArray()
+                .Single(track => track.GetProperty("track_id").GetString() == AcceptanceTrackIds.Executor);
+            Assert.Equal(
+                BlackboxExecutionSurfaces.AuthenticatedBrowser,
+                persistedExecutorTrack.GetProperty("execution_surface").GetString());
+            Assert.True(persistedExecutorTrack.GetProperty("requires_authenticated_browser_session").GetBoolean());
             Assert.All(created.Batch.Tracks, track =>
             {
                 Assert.False(string.IsNullOrWhiteSpace(track.Title));
@@ -118,6 +149,42 @@ public sealed class AcceptanceBatchTests
             Assert.Equal(previousState, await File.ReadAllTextAsync(statePath));
 
             releaseDeployment["description"] = "arbitrary replacement";
+            var invalidState = root.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+            await File.WriteAllTextAsync(statePath, invalidState);
+            var rejected = new AcceptanceBatchService(store, runs, clock);
+
+            await Assert.ThrowsAsync<InvalidDataException>(() => rejected.InitializeAsync());
+            Assert.Equal(invalidState, await File.ReadAllTextAsync(statePath));
+        });
+    }
+
+    [Fact]
+    public async Task Current_v2_batch_with_previous_foundation_definition_loads_without_rewrite()
+    {
+        await WithServiceAsync(async (service, store, runs, clock) =>
+        {
+            var created = (await service.CreateAsync(ValidCreateRequest())).Batch!;
+            var statePath = Path.Combine(store.RootDirectory, "acceptance-batches", "state.json");
+            var root = JsonNode.Parse(await File.ReadAllTextAsync(statePath))!.AsObject();
+            var tracks = root["batches"]![0]!["tracks"]!.AsArray();
+            var foundation = tracks.Single(track =>
+                track!["track_id"]!.GetValue<string>() == AcceptanceTrackIds.Foundation)!.AsObject();
+            foundation["title"] = "基础服务契约";
+            foundation["description"] = "验证正式入口、健康状态、Agent、ping 与 JSON 404。";
+            foundation["requirement_ids"] = new JsonArray("P0-01", "P0-02", "P0-03", "P0-04", "P0-05");
+            var previousState = root.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+            await File.WriteAllTextAsync(statePath, previousState);
+
+            var restarted = new AcceptanceBatchService(store, runs, clock);
+            await restarted.InitializeAsync();
+            var preserved = await restarted.GetAsync(created.BatchId);
+
+            Assert.Equal(
+                "基础服务契约",
+                preserved!.Tracks.Single(track => track.TrackId == AcceptanceTrackIds.Foundation).Title);
+            Assert.Equal(previousState, await File.ReadAllTextAsync(statePath));
+
+            foundation["requirement_ids"] = new JsonArray("arbitrary-replacement");
             var invalidState = root.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
             await File.WriteAllTextAsync(statePath, invalidState);
             var rejected = new AcceptanceBatchService(store, runs, clock);
@@ -367,6 +434,28 @@ public sealed class AcceptanceBatchTests
     }
 
     [Fact]
+    public async Task Authenticated_browser_track_rejects_legacy_stateless_run_even_when_terminal_and_verified()
+    {
+        await WithServiceAsync(async (service, _, runs, _) =>
+        {
+            var batch = (await service.CreateAsync(ValidCreateRequest())).Batch!;
+            var run = VerifiedRun("executor-stateless-run", BlackboxScenarioIds.ExecutorReadOnly, BlackboxRunState.PASSED);
+            runs.Add(run);
+
+            var result = await service.UpdateTrackAsync(
+                batch.BatchId,
+                AcceptanceTrackIds.Executor,
+                new AcceptanceTrackUpdateRequest { RunId = run.RunId });
+
+            Assert.False(result.Succeeded);
+            Assert.Equal("ACCEPTANCE_AUTHENTICATED_BROWSER_EVIDENCE_REQUIRED", result.ErrorCode);
+            var track = (await service.GetAsync(batch.BatchId))!.Tracks.Single(item => item.TrackId == AcceptanceTrackIds.Executor);
+            Assert.Equal(AcceptanceTrackStatuses.NotLinked, track.Status);
+            Assert.Null(track.RunId);
+        });
+    }
+
+    [Fact]
     public async Task Automatic_track_rejects_runs_outside_window_or_from_another_environment()
     {
         await WithServiceAsync(async (service, _, runs, _) =>
@@ -517,6 +606,7 @@ public sealed class AcceptanceBatchTests
             Assert.Equal(0, summary.ToolEventCount);
             Assert.Equal(0, summary.RetryEventCount);
             Assert.True(summary.ConversationPersisted);
+            Assert.True(summary.ProviderOrKeyInputNotRequired);
 
             var restarted = new AcceptanceBatchService(store, runs, clock);
             await restarted.InitializeAsync();
@@ -543,7 +633,8 @@ public sealed class AcceptanceBatchTests
                 (PassingAiSessionSummary(firstBusinessEventMs: 5_000, terminalEventMs: 4_999), "ACCEPTANCE_AI_SESSION_SUMMARY_INVALID"),
                 (PassingAiSessionSummary(toolEventCount: 1), "ACCEPTANCE_AI_SESSION_SUMMARY_NOT_PASSING"),
                 (PassingAiSessionSummary(retryEventCount: 1), "ACCEPTANCE_AI_SESSION_SUMMARY_NOT_PASSING"),
-                (PassingAiSessionSummary(conversationPersisted: false), "ACCEPTANCE_AI_SESSION_SUMMARY_NOT_PASSING")
+                (PassingAiSessionSummary(conversationPersisted: false), "ACCEPTANCE_AI_SESSION_SUMMARY_NOT_PASSING"),
+                (PassingAiSessionSummary(providerOrKeyInputNotRequired: false), "ACCEPTANCE_AI_SESSION_SUMMARY_NOT_PASSING")
             };
 
             foreach (var (summary, expectedError) in invalid)
@@ -642,6 +733,35 @@ public sealed class AcceptanceBatchTests
     }
 
     [Fact]
+    public async Task Existing_v2_ai_session_summary_without_provider_check_remains_readable_without_rewrite()
+    {
+        await WithServiceAsync(async (service, store, runs, clock) =>
+        {
+            var batch = (await service.CreateAsync(ValidCreateRequest())).Batch!;
+            Assert.True((await service.UpdateTrackAsync(
+                batch.BatchId,
+                AcceptanceTrackIds.AiSession,
+                ValidPassedAiSessionUpdate())).Succeeded);
+            var statePath = Path.Combine(store.RootDirectory, "acceptance-batches", "state.json");
+            var root = JsonNode.Parse(await File.ReadAllTextAsync(statePath))!.AsObject();
+            var aiTrack = root["batches"]![0]!["tracks"]!.AsArray().Single(track =>
+                track!["track_id"]!.GetValue<string>() == AcceptanceTrackIds.AiSession)!;
+            aiTrack["ai_session_summary"]!.AsObject().Remove("provider_or_key_input_not_required");
+            var historical = root.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+            await File.WriteAllTextAsync(statePath, historical);
+
+            var restarted = new AcceptanceBatchService(store, runs, clock);
+            await restarted.InitializeAsync();
+            var reloaded = await restarted.GetAsync(batch.BatchId);
+            var summary = reloaded!.Tracks.Single(item => item.TrackId == AcceptanceTrackIds.AiSession).AiSessionSummary;
+
+            Assert.NotNull(summary);
+            Assert.Null(summary.ProviderOrKeyInputNotRequired);
+            Assert.Equal(historical, await File.ReadAllTextAsync(statePath));
+        });
+    }
+
+    [Fact]
     public async Task Track_attribution_uses_fixed_categories_and_controlled_internal_defect_references()
     {
         await WithServiceAsync(async (service, _, _, _) =>
@@ -697,7 +817,7 @@ public sealed class AcceptanceBatchTests
     }
 
     [Fact]
-    public async Task All_tracks_passed_derive_only_ready_for_owner_review_and_reload_cleanly()
+    public async Task Protected_automated_tracks_require_browser_evidence_and_keep_batch_incomplete_after_other_tracks_pass()
     {
         await WithServiceAsync(async (service, store, runs, clock) =>
         {
@@ -706,10 +826,19 @@ public sealed class AcceptanceBatchTests
             {
                 var runId = trackId + "-run";
                 runs.Add(VerifiedRun(runId, scenarioId, BlackboxRunState.PASSED));
-                Assert.True((await service.UpdateTrackAsync(
+                var linked = await service.UpdateTrackAsync(
                     batch.BatchId,
                     trackId,
-                    new AcceptanceTrackUpdateRequest { RunId = runId })).Succeeded);
+                    new AcceptanceTrackUpdateRequest { RunId = runId });
+                if (BlackboxCaseCatalog.FindScenario(scenarioId)?.RequiresAuthenticatedBrowserSession == true)
+                {
+                    Assert.False(linked.Succeeded);
+                    Assert.Equal("ACCEPTANCE_AUTHENTICATED_BROWSER_EVIDENCE_REQUIRED", linked.ErrorCode);
+                }
+                else
+                {
+                    Assert.True(linked.Succeeded);
+                }
             }
 
             foreach (var trackId in AcceptanceTrackIds.Manual)
@@ -723,11 +852,16 @@ public sealed class AcceptanceBatchTests
             }
 
             var completed = await service.GetAsync(batch.BatchId);
-            Assert.Equal(AcceptanceBatchStatuses.ReadyForOwnerReview, completed?.Status);
+            Assert.Equal(AcceptanceBatchStatuses.Incomplete, completed?.Status);
+            Assert.All(
+                completed!.Tracks.Where(track =>
+                    track.Kind == AcceptanceTrackKinds.Automated &&
+                    BlackboxCaseCatalog.FindScenario(track.ScenarioId)?.RequiresAuthenticatedBrowserSession == true),
+                track => Assert.Equal(AcceptanceTrackStatuses.NotLinked, track.Status));
 
             var restarted = new AcceptanceBatchService(store, runs, clock);
             await restarted.InitializeAsync();
-            Assert.Equal(AcceptanceBatchStatuses.ReadyForOwnerReview, (await restarted.GetAsync(batch.BatchId))?.Status);
+            Assert.Equal(AcceptanceBatchStatuses.Incomplete, (await restarted.GetAsync(batch.BatchId))?.Status);
         });
     }
 
@@ -751,7 +885,7 @@ public sealed class AcceptanceBatchTests
     }
 
     [Fact]
-    public async Task Not_applicable_and_risk_accepted_are_track_scoped_and_risk_reference_is_fingerprinted()
+    public async Task Not_applicable_and_risk_accepted_are_track_scoped_and_risk_reference_is_fingerprinted_while_browser_tracks_remain_incomplete()
     {
         await WithServiceAsync(async (service, store, runs, _) =>
         {
@@ -780,10 +914,19 @@ public sealed class AcceptanceBatchTests
             {
                 var runId = trackId + "-exception-run";
                 runs.Add(VerifiedRun(runId, scenarioId, BlackboxRunState.PASSED));
-                Assert.True((await service.UpdateTrackAsync(
+                var linked = await service.UpdateTrackAsync(
                     batch.BatchId,
                     trackId,
-                    new AcceptanceTrackUpdateRequest { RunId = runId })).Succeeded);
+                    new AcceptanceTrackUpdateRequest { RunId = runId });
+                if (BlackboxCaseCatalog.FindScenario(scenarioId)?.RequiresAuthenticatedBrowserSession == true)
+                {
+                    Assert.False(linked.Succeeded);
+                    Assert.Equal("ACCEPTANCE_AUTHENTICATED_BROWSER_EVIDENCE_REQUIRED", linked.ErrorCode);
+                }
+                else
+                {
+                    Assert.True(linked.Succeeded);
+                }
             }
 
             foreach (var trackId in AcceptanceTrackIds.Manual)
@@ -802,7 +945,7 @@ public sealed class AcceptanceBatchTests
             }
 
             var completed = await service.GetAsync(batch.BatchId);
-            Assert.Equal(AcceptanceBatchStatuses.ReadyForOwnerReview, completed?.Status);
+            Assert.Equal(AcceptanceBatchStatuses.Incomplete, completed?.Status);
             Assert.True(completed?.HasExceptions);
             var riskTrack = completed!.Tracks.Single(track => track.TrackId == AcceptanceTrackIds.UpdateE2E);
             Assert.Matches("[a-f0-9]{16}", riskTrack.RiskAuthorizationReferenceFingerprint!);
@@ -958,7 +1101,8 @@ public sealed class AcceptanceBatchTests
         long terminalEventMs = 4_800,
         int toolEventCount = 0,
         int retryEventCount = 0,
-        bool conversationPersisted = true) => new()
+        bool conversationPersisted = true,
+        bool providerOrKeyInputNotRequired = true) => new()
     {
         HttpStatus = httpStatus,
         ContentType = contentType,
@@ -968,7 +1112,8 @@ public sealed class AcceptanceBatchTests
         TerminalEventMs = terminalEventMs,
         ToolEventCount = toolEventCount,
         RetryEventCount = retryEventCount,
-        ConversationPersisted = conversationPersisted
+        ConversationPersisted = conversationPersisted,
+        ProviderOrKeyInputNotRequired = providerOrKeyInputNotRequired
     };
 
     private static Task<AcceptanceBatchOperationResult> LinkFoundationAsync(

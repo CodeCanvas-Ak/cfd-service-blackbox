@@ -15,6 +15,7 @@ export const stateLabels: Record<string, string> = {
 };
 
 export const blockedReasonLabels: Record<string, string> = {
+  AUTHENTICATED_BROWSER_SESSION_REQUIRED: "此受保护场景必须转到持久浏览器 SSO/Django Session 轨道，本机无状态 Runner 不会发送请求。",
   EXECUTOR_OBSERVATION_NOT_ENABLED: "Executor 只读观察未授权。",
   COMMAND_TESTS_NOT_ENABLED: "固定只读 Command 测试未授权。",
   SSE_NEGATIVE_TESTS_NOT_ENABLED: "不含 Prompt 的 SSE 安全负例未授权。",

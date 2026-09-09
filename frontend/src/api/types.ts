@@ -31,6 +31,60 @@ export interface BlackboxStatus {
   [key: string]: unknown;
 }
 
+export const AuthMonitorResults = [
+  "Pass",
+  "Fail",
+  "Not configured",
+  "Re-authentication required",
+  "Not authorized",
+  "Deferred by design",
+] as const;
+export type AuthMonitorResult = (typeof AuthMonitorResults)[number];
+
+export const AuthMonitorName = "Copilot for Design 认证与固定文字 AI 监测" as const;
+
+export type AuthMonitorSessionState =
+  | "NOT_CHECKED"
+  | "AUTHENTICATED"
+  | "REAUTHENTICATION_REQUIRED"
+  | "NOT_AUTHORIZED"
+  | "ERROR";
+
+export interface AuthMonitorIdentity {
+  authenticated: boolean;
+  account_present: boolean;
+  device_present: boolean;
+}
+
+export interface AuthMonitorAiSummary {
+  request_sent: boolean;
+  sse_started: boolean;
+  terminal_received: boolean;
+  tool_call_detected: boolean;
+  provider_or_key_input_required: boolean;
+  conversation_restored: boolean;
+}
+
+export interface AuthMonitorStatus {
+  schema_version: 1;
+  monitor_name: typeof AuthMonitorName;
+  result: AuthMonitorResult;
+  observed_at_utc: string | null;
+  target_accessed: boolean;
+  profile_configured: boolean;
+  session_state: AuthMonitorSessionState;
+  surface: {
+    unauthenticated_gate_checked: boolean;
+    unauthenticated_gate_passed: boolean;
+    authenticated_floating_checked: boolean;
+    authenticated_floating_visible: boolean;
+  };
+  identity: AuthMonitorIdentity;
+  ai: AuthMonitorAiSummary;
+  failure_stage: string | null;
+  redacted_summary: string;
+}
+
 export interface BlackboxScenario {
   id: string;
   contract_id?: string;
@@ -45,6 +99,8 @@ export interface BlackboxScenario {
   included_scenario_ids?: string[];
   enabled?: boolean;
   blocked_reason?: string | null;
+  execution_surface?: "STATELESS_HTTP" | "AUTHENTICATED_BROWSER" | string;
+  requires_authenticated_browser_session?: boolean;
   [key: string]: unknown;
 }
 
@@ -286,6 +342,8 @@ export interface AcceptanceAiSessionSummary {
   tool_event_count: number;
   retry_event_count: number;
   conversation_persisted: boolean;
+  /** Absent only on historical read-only evidence written before the 2.0 authentication contract. */
+  provider_or_key_input_not_required?: boolean | null;
 }
 
 /** Redacted protocol metrics emitted by the automated AI-command orchestration track. */
@@ -322,6 +380,8 @@ export interface AcceptanceTrack {
   requirement_ids: string[];
   allowed_statuses: AcceptanceManualStatus[];
   scenario_id?: string | null;
+  execution_surface?: "STATELESS_HTTP" | "AUTHENTICATED_BROWSER" | string | null;
+  requires_authenticated_browser_session?: boolean;
   status: string;
   run_id?: string | null;
   reviewer_alias?: string | null;

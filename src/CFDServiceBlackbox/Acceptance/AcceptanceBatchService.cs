@@ -187,6 +187,10 @@ public sealed partial class AcceptanceBatchService : IAcceptanceBatchService
             return Failure("ACCEPTANCE_RUN_ENVIRONMENT_UNVERIFIED", "运行缺少可验证的批准目标、设备或版本来源。");
         if (batch.AutomatedEnvironment is not null && !SameEnvironment(batch.AutomatedEnvironment, environment))
             return Failure("ACCEPTANCE_RUN_ENVIRONMENT_MISMATCH", "运行环境与本批次已冻结的自动化环境不一致。");
+        if (BlackboxCaseCatalog.FindScenario(track.ScenarioId)?.RequiresAuthenticatedBrowserSession == true)
+            return Failure(
+                "ACCEPTANCE_AUTHENTICATED_BROWSER_EVIDENCE_REQUIRED",
+                "该自动轨道的旧无状态 HTTP run 不能证明 Django Session；请使用对应的受控浏览器或人工证据轨道。");
 
         batch.AutomatedEnvironment ??= environment;
         track.RunId = run.RunId;
@@ -353,7 +357,23 @@ public sealed partial class AcceptanceBatchService : IAcceptanceBatchService
         summary.TerminalEventMs <= 120_000 &&
         summary.ToolEventCount == 0 &&
         summary.RetryEventCount == 0 &&
-        summary.ConversationPersisted;
+        summary.ConversationPersisted &&
+        summary.ProviderOrKeyInputNotRequired == true;
+
+    internal static bool IsPassingPersistedAiSessionSummary(AcceptanceAiSessionSummary? summary) =>
+        summary is not null &&
+        IsValidAiSessionSummary(summary) &&
+        summary.HttpStatus == 200 &&
+        string.Equals(summary.ContentType.Trim(), "text/event-stream", StringComparison.OrdinalIgnoreCase) &&
+        summary.TextEventCount >= 1 &&
+        summary.FirstBusinessEventMs <= 30_000 &&
+        string.Equals(summary.TerminalEvent.Trim(), "done", StringComparison.Ordinal) &&
+        summary.TerminalEventMs >= summary.FirstBusinessEventMs &&
+        summary.TerminalEventMs <= 120_000 &&
+        summary.ToolEventCount == 0 &&
+        summary.RetryEventCount == 0 &&
+        summary.ConversationPersisted &&
+        summary.ProviderOrKeyInputNotRequired is not false;
 
     private static AcceptanceAiSessionSummary NormalizeAiSessionSummary(AcceptanceAiSessionSummary summary) => new()
     {
@@ -365,7 +385,8 @@ public sealed partial class AcceptanceBatchService : IAcceptanceBatchService
         TerminalEventMs = summary.TerminalEventMs,
         ToolEventCount = summary.ToolEventCount,
         RetryEventCount = summary.RetryEventCount,
-        ConversationPersisted = summary.ConversationPersisted
+        ConversationPersisted = summary.ConversationPersisted,
+        ProviderOrKeyInputNotRequired = summary.ProviderOrKeyInputNotRequired
     };
 
     private static bool TryNormalizeCreateRequest(

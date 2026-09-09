@@ -4,7 +4,7 @@
 
 `cfd-service-blackbox` 包含固定监听 `127.0.0.1:43120` 的 Windows/.NET 8 本机控制面，以及固定监听 `127.0.0.1:43121` 的独立只读状态门户。控制面把正式服务器切流方案中适合固定 HTTP 自动化的部分转成版本化场景并保存脱敏、不可变证据；门户只投影已有结果，不执行测试。
 
-当前正式审计目标是 `http://XZA000766616.lhwork.net/`（默认 HTTP 80），产品短主机由固定 authority 使用，版本基线为 Revit 2019 / Executor 2.0.6。正式接口权威见 [`reference/revit-executor-test-plan.md`](./reference/revit-executor-test-plan.md)。人工安装、代理、真实 Revit UI、WebSocket 认证、正常 AI 和独立业务 Oracle 不由本服务单独完成；多设备已从当前单机 Revit 2019 验收范围退休。
+当前唯一 canonical 正式审计目标是 `http://XZA000766616.lhwork.net/`（默认 HTTP 80）；短主机只存在于冻结历史证据，不用于当前客户端或监测。版本基线为 Revit 2019 / Executor 2.0.6。正式接口权威见唯一方案 [`reference/revit-executor-test-plan2.0.md`](./reference/revit-executor-test-plan2.0.md)。人工安装、代理、真实 Revit UI、WebSocket 认证、SSO/受保护浏览器会话、正常 AI 和独立业务 Oracle 不由无状态 HTTP Runner 单独完成；多设备已从当前单机 Revit 2019 验收范围退休。
 
 客户端 UIA、安装和真实 Revit 操作属于独立的外部验收轨道；本项目不依赖其他 checkout 的源码、解决方案或运行时。
 
@@ -64,8 +64,7 @@ cfd-service-blackbox/
 │  ├─ security/                      威胁模型
 │  ├─ adr/                            架构决策
 │  └─ reference/
-│     ├─ revit-executor-test-plan.md 当前正式方案输入
-│     └─ revit-executor-test-plan1.md 改版迭代增量输入
+│     └─ revit-executor-test-plan2.0.md 当前唯一正式方案输入
 └─ runtime/                          未跟踪现场证据，禁止清理/提交
 ```
 
@@ -92,7 +91,7 @@ cfd-service-blackbox/
 
 ```text
 BackgroundService
-  -> 固定 automated-suite.v1 / service.blackbox.acceptance-suite.v2（46 项）
+  -> 固定 automated-suite.v1 / service.blackbox.acceptance-suite.v2（冻结 46 项兼容形状，认证浏览器门禁）
   -> DAILY / WEEKDAYS / HOURLY_WEEKDAYS 三种固定 cadence
   -> 检查 09:00–18:00 窗口、最长 7 天独立 UTC 授权和 suite 全部门禁
   -> occurrence 台账声明，防止重启后重复触发
@@ -135,19 +134,19 @@ IIS/ARR 示例位于 [`deploy/iis/CFDServiceBlackbox.StatusPortal.web.config.exa
 
 | 场景 ID | Case | 作用 |
 | --- | --- | --- |
-| `service.blackbox.acceptance-suite.v2` | Foundation 9 + Release 34 + Executor 2 + Command 1，共 46 项 | 单 `run_id` 严格串行；SSE 独立 |
-| `service.blackbox.foundation.v3` | P0-01～P0-05 固定映射 | DNS/入口、Floating、目标 health、Agent 和 JSON 404 |
+| `service.blackbox.acceptance-suite.v2` | Foundation 兼容 9 + Release 34 + Executor 2 + Command 1，共 46 项 | 冻结兼容形状；认证浏览器轨道；生产无状态 Runner 拒绝创建新 run |
+| `service.blackbox.foundation.v3` | PLAN2-7.1，4 项 | canonical Landing、带 no-store/no-cache 的 Floating 与目标 health；不包含短主机、Agent/受保护 API |
 | `service.blackbox.release-contract.v1` | P0-06～P0-09 固定映射 | canonical/兼容制品、GET-only、固定拒绝和 production update |
 | `service.blackbox.executor-readonly.v3` | P0-10～P0-11 | Revit 2019 / Executor 2.0.6、9 Addin / 66 Command Registry |
 | `service.blackbox.command-readonly.v3` | E3 前置、P0-12 | 固定只读执行与新响应 shape |
-| `service.blackbox.command-concurrency.v1` | PLAN1-6.4.6，4 项 | 冻结两个只读 Command、近同时发送、独立 request ID 和终态；可靠服务端时间缺失时不宣称产品侧不重入 |
+| `service.blackbox.command-concurrency.v1` | PLAN2-6.5，4 项 | 冻结两个只读 Command、近同时发送、独立 request ID 和终态；可靠服务端时间缺失时不宣称产品侧不重入 |
 | `service.blackbox.sse-negative.v2` | P0-14～P0-15 | OPTIONS、空对象、非法 JSON；不发送 Prompt |
 | `service.blackbox.ai-command-orchestration.v1` | P0-18 | 既有验收轨道兼容：固定 AI SSE 工具编排、SSE 会话 ID 与消息持久化 |
-| `service.blackbox.ai-command-orchestration.v2` | PLAN1-6.4.2/6.4.3 | 请求前冻结会话集合；SSE 无 ID 时仅绑定唯一新增会话，歧义时不查询旧历史 |
+| `service.blackbox.ai-command-orchestration.v2` | PLAN2-6.4/6.7/9.1 | 请求前冻结会话集合；SSE 无 ID 时仅绑定唯一新增会话，歧义时不查询旧历史 |
 | `service.blackbox.revit-command-skill-package.v1` | P0-20，14 项 | canonical 20160 字节 ZIP/安全头/内容，非 GET 405，旧 static 别名全方法 404 |
-| `service.blackbox.agent-command-surface.v1` | PLAN1-6.1.3/6.2.4/6.4.1/6.4.4，5 项 | 非法 JSON、command list/schema、兼容页 POST 与未知文件拒绝 |
+| `service.blackbox.agent-command-surface.v1` | PLAN2-6.3/9.1，5 项 | 非法 JSON、command list/schema、兼容页 POST 与未知文件拒绝；受保护 Agent 调用只允许认证浏览器轨道 |
 
-Registry 共 11 个场景。`acceptance-suite.v2` 仍只包含原 46 项，schema v2 验收批次仍为原 7 条自动化 + 11 条人工/外部轨道；新增 Agent surface、Command concurrency 和 AI v2 不自动进入或迁移二者。ProofBoard 的“运行全部检查”会先运行该 suite，再按 Registry 顺序串行提交其余已启用场景的独立 `run_id`，首个非通过或未知结果即停止；页面聚合不改变原 suite、调度或证据语义。旧 v1 场景 ID 只存在于历史证据，不再由目录登记为新运行。完整请求和断言见 [`BLACKBOX.md`](./BLACKBOX.md)。
+Registry 共 11 个场景。`acceptance-suite.v2` 与 schema v2 验收批次保留旧形状用于历史读取，但 suite 与 Executor、Command、SSE、AI、Agent 场景均标记为 `AUTHENTICATED_BROWSER`；`/api/scenarios` 显示其不可由无状态 Runner 运行，RunManager 和 Executor 双层阻断并保持零目标请求。ProofBoard 仍显示历史结果和轨道归属，只允许公开场景创建新无状态 run。完整请求和断言见 [`BLACKBOX.md`](./BLACKBOX.md)。
 
 ## 5. 关键模块
 
@@ -161,16 +160,17 @@ Registry 共 11 个场景。`acceptance-suite.v2` 仍只包含原 46 项，schem
 | `BlackboxTransport.cs` | 新目标 allowlist、Header、限时/限流、正文丢弃 | `TryBuildUri`、`SendAsync` |
 | `BlackboxRunManager.cs` | 单活动运行、取消、历史读取与最终提交 | `StartAsync`、`GetAsync` |
 | `BlackboxEvidenceStore.cs` | 追加事件、结果、SHA 绑定和提交后不可写 | `CommitAsync`、读取隔离 |
-| `Scheduling/` | 固定 46 项 suite、三种 cadence、最长 7 天授权、occurrence 查询/去重、授权撤销、安全恢复、单 active run 协调和暂停 | `/api/schedules`、`runtime_root/schedules/` |
+| `Scheduling/` | 冻结 46 项兼容 suite、三种 cadence、授权与台账；认证 Session 门禁下零 run | `/api/schedules`、`runtime_root/schedules/` |
 | `Observability/BlackboxMonitorProfiles.cs` | 只登记 `monitor-suite-v1`、七场景顺序、失败阶段、零重试/首错停止 | `/api/monitor-profiles` |
-| `scripts/Invoke-CFDBlackboxMonitor.ps1` | 固定 profile 的本机 Runner 编排与六字段脱敏摘要 | `runtime/monitor-summaries/` |
-| `scripts/Invoke-CFDWebSocketProbe.ps1` | 两个批准主机、两个固定 WebSocket endpoint 的升级/认证/关闭/事件/隔离探测 | `Test-CFDWebSocketProbe.ps1` 假传输 fixture |
+| `scripts/Invoke-CFDBlackboxMonitor.ps1` | 固定 profile 的本机公开/无状态 Runner 编排与六字段脱敏摘要；受保护场景在目标 run 前返回 `Not configured` | `runtime/monitor-summaries/` |
+| `scripts/Invoke-CFDAuthenticatedMonitor.mjs` | 固定正式 authority 的 Playwright persistent-context SSO/Session 与无工具文字 AI 监测；真实操作 Floating UI 的门禁、输入、回复和会话历史；未启用、未授权或明确延期时零目标请求 | `Test-CFDAuthenticatedMonitor.ps1` 离线 fail-closed UI fixture 自测 |
+| `scripts/Invoke-CFDWebSocketProbe.ps1` | canonical FQDN、两个固定 WebSocket endpoint 的升级/认证/关闭/事件/隔离探测 | `Test-CFDWebSocketProbe.ps1` 假传输 fixture |
 | `scripts/New-ManualAcceptanceEvidence.ps1` | 校验批次/11 条人工轨道/目录状态/复核人/UTC 和每轨固定布尔项，原子写入忽略目录 | `runtime/manual-evidence/<batch_id>/<slug>.json`、`controlled-evidence:<slug>` |
 | `scripts/Set-LocalTestDeviceIdentity.ps1` | 从批准的 per-user Revit 2019 身份文件同步本地测试身份；固定路径、原子写、stdout 不回显身份 | 已忽略的 `blackbox.config.local.json` |
 | `scripts/Test-ManualAcceptanceEvidence.ps1` | 用唯一测试批次验证 11 条人工轨道及 fail-closed 分支 | 结束时只删除自己创建的忽略目录，不碰既有现场证据 |
 | `frontend/` | 动态读取场景、状态和历史；展示并编辑受控计划，展示固定主线 suite、按轨道结果和每场景最近结果；不构造目标请求 | `src/api/`、`src/features/schedules/`、`src/features/scenarios/`、`src/features/runs/` |
-| `CFDServiceBlackbox.StatusPortal/` | 固定读取控制面 GET，按监测请求聚合七类结果并输出脱敏公共 DTO | `/api/v1/status-overview`、`/api/v1/checks/{checkKey}` |
-| `status-portal/` | 只读总览、最近五轮和脱敏步骤详情；不导入后台 API 或 mutation | `src/api.ts`、`src/App.tsx` |
+| `CFDServiceBlackbox.StatusPortal/` | 固定读取控制面 GET，聚合七类历史结果并附带认证浏览器脱敏投影 | `/api/v1/status-overview`、`/api/v1/checks/{checkKey}` |
+| `status-portal/` | 只读总览、认证浏览器状态、最近五轮和脱敏步骤详情；无 mutation | `src/api.ts`、`src/App.tsx` |
 
 ## 6. 配置
 
@@ -203,6 +203,7 @@ Registry 共 11 个场景。`acceptance-suite.v2` 仍只包含原 46 项，schem
 | API | 行为 |
 | --- | --- |
 | `GET /api/status` | 当前本机服务、门禁、版本和 active run 摘要；不访问目标 |
+| `GET /api/auth-monitor/status` | 严格读取 `runtime/auth-monitor/status.json` 并返回认证浏览器轨道脱敏投影；不读取 Profile、不触发监测或目标请求 |
 | `GET /api/scenarios` | 动态读取当前目录和阻断原因 |
 | `GET /api/monitor-profiles` | 只读唯一 `monitor-suite-v1`、固定场景/失败阶段和禁止任意调度声明；不创建 run |
 | `GET /api/schedules` | 只读固定计划、授权有效期、下次 occurrence、最后 trigger 和暂停原因；不访问目标 |
@@ -218,7 +219,7 @@ Registry 共 11 个场景。`acceptance-suite.v2` 仍只包含原 46 项，schem
 | `GET /api/acceptance-batches/{batch_id}` | 读取批次并重新校验自动化证据 |
 | `PUT /api/acceptance-batches/{batch_id}/tracks/{track_id}` | 关联受控 run 或保存人工复核 |
 
-ProofBoard 使用同源相对路径和动态场景，不需要为新场景硬编码任意目标参数。桌面网页端左侧栏使用 hash 导航，一次只显示一个模块；刷新和浏览器历史会恢复模块。`RunComparisonPanel` 在前端对同一 `scenario_id` 的已提交终态历史做派生比较，默认以最新一轮对比上一次，也可切换更早基线；选择只影响当前视图，不写回运行或证据。运行模型同时携带非秘密 provenance 和后端校验的 `evidence_integrity`。
+ProofBoard 使用同源相对路径和动态场景，不需要为新场景硬编码任意目标参数。质量总览的 `AuthenticatedMonitorStatus` 只读认证摘要，显示 `Not configured`、`Re-authentication required`、`Pass`、`Fail` 等结果以及未登录门禁、认证后 Floating、Profile、Session、脱敏 `/api/me` 和固定文字 AI/SSE/会话恢复布尔状态；它没有登录、Prompt、API key 或启动监测控件。桌面网页端左侧栏使用 hash 导航，一次只显示一个模块；刷新和浏览器历史会恢复模块。`RunComparisonPanel` 在前端对同一 `scenario_id` 的已提交终态历史做派生比较，默认以最新一轮对比上一次，也可切换更早基线；选择只影响当前视图，不写回运行或证据。运行模型同时携带非秘密 provenance 和后端校验的 `evidence_integrity`。
 
 验收批次将 7 条自动化轨道与 11 条人工/外部轨道汇总为 `INCOMPLETE`、`BLOCKED` 或 `READY_FOR_OWNER_REVIEW`。自动证据必须满足场景、终态、完整性、授权窗口和冻结环境，并在读取时重新校验；最后一种状态不是 PASS 或切流授权。批次还可保存受控问题归因、内部缺陷引用，以及设备/模型别名、Revit/Executor 版本、授权状态和最后在线时间组成的脱敏环境档案；不保存完整身份或 Credential。批次状态位于 `runtime_root/acceptance-batches/state.json`，不替代 run 原始证据。
 
@@ -226,7 +227,7 @@ ProofBoard 使用同源相对路径和动态场景，不需要为新场景硬编
 
 `/api/runs` 使用 `started_at_utc DESC, run_id DESC` 稳定游标，支持场景、UTC 时间、终态和页大小筛选。`runtime_root/history-index.v1.json` 是可重建派生索引；损坏时从原证据回扫，每个返回 run 仍校验 `final.commit` 和 SHA。终态完成后释放内存句柄和锁。容量基准与预算见 [`operations/HISTORY_CAPACITY.md`](./operations/HISTORY_CAPACITY.md)。
 
-新调度配置和状态保存在 `runtime_root/schedules/state-v3.json`，追加 occurrence 台账保存在 `runtime_root/schedules/ledger-v3.jsonl`；它们不代替 `runs/<run_id>/` 下的最终证据。旧 v2/v1 状态与 ledger 保持原文件只读。配置写入口拒绝任意 Cron、URL、Header、正文、Command ID、场景 ID/数组和未知字段，只能运行固定 46 项 suite，保存、撤销或恢复都不等于立即运行。
+新调度配置和状态保存在 `runtime_root/schedules/state-v3.json`，追加 occurrence 台账保存在 `runtime_root/schedules/ledger-v3.jsonl`；它们不代替 `runs/<run_id>/` 下的最终证据。旧 v2/v1 状态与 ledger 保持原文件只读。配置写入口拒绝任意 Cron、URL、Header、正文、Command ID、场景 ID/数组和未知字段；冻结 46 项兼容 suite 要求认证浏览器 Session，因此生产调度在创建 run 前 fail-closed。
 
 ## 8. 构建和测试
 
@@ -246,6 +247,7 @@ dotnet test .\CFDServiceBlackbox.sln -c Release --no-build --no-restore
 & .\scripts\Test-CleanInstallFixture.ps1
 & .\scripts\Test-UpdateRollbackFixture.ps1
 & .\scripts\Test-CFDBlackboxMonitor.ps1
+& .\scripts\Test-CFDAuthenticatedMonitor.ps1
 & .\scripts\Test-CFDWebSocketProbe.ps1
 git diff --check
 ```

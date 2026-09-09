@@ -98,7 +98,7 @@ React 前端变化还要进行只读首页加载检查。Markdown 或链接变�
 
 改动时按职责同步文档，避免把易变状态写进稳定规范：
 
-- 正式服务器当前接口、版本、限制或切流标准变化：先核对开发人员提供的 [`docs/reference/revit-executor-test-plan.md`](./docs/reference/revit-executor-test-plan.md)，再同步派生契约；该来源文档应保留原文和来源边界，不用旧现场结果反向改写。
+- 正式服务器当前接口、版本、限制或切流标准变化：先核对开发人员提供的 [`docs/reference/revit-executor-test-plan2.0.md`](./docs/reference/revit-executor-test-plan2.0.md)，再同步派生契约；该来源文档应保留原文和来源边界，不用旧现场结果反向改写。
 - 场景、API、安全、证据字段变化：同步 [`docs/BLACKBOX.md`](./docs/BLACKBOX.md)；必要时同步 [`AGENTS.md`](./AGENTS.md)。
 - 测试分层、质量门和验收规则变化：同步 [`docs/TESTING.md`](./docs/TESTING.md)。
 - 入口、命令、路径或模块变化：同步 [`README.md`](./README.md) 和 [`docs/REPO_MAP.md`](./docs/REPO_MAP.md)。

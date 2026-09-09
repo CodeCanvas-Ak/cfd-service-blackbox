@@ -62,6 +62,28 @@ public sealed class BlackboxTransportTests
     }
 
     [Fact]
+    public async Task Floating_cache_boundary_headers_are_projected_as_booleans()
+    {
+        var options = EnabledOptions();
+        var handler = new RecordingHandler(_ =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("<html>ok</html>", System.Text.Encoding.UTF8, "text/html")
+            };
+            response.Headers.TryAddWithoutValidation("Cache-Control", "no-store, no-cache, must-revalidate");
+            return response;
+        });
+        using var client = new HttpClient(handler);
+        var transport = new HttpBlackboxTransport(options, client);
+
+        var response = await transport.SendAsync(new BlackboxRequest(HttpMethod.Get, "/floating.html", null, false, 3));
+
+        Assert.True(response.HasNoStore);
+        Assert.True(response.HasNoCache);
+    }
+
+    [Fact]
     public async Task Disabled_configuration_returns_blocked_without_calling_handler()
     {
         var options = new BlackboxOptions();

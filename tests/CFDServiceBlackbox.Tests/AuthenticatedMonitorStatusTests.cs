@@ -1,0 +1,295 @@
+using System.Text.Json;
+using CFDServiceBlackbox.Observability;
+
+namespace CFDServiceBlackbox.Tests;
+
+public sealed class AuthenticatedMonitorStatusTests : IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "cfd-auth-monitor-tests", Guid.NewGuid().ToString("N"));
+
+    [Fact]
+    public async Task Missing_status_is_not_configured_and_contains_no_external_data()
+    {
+        var reader = CreateReader();
+
+        var status = await reader.ReadAsync();
+
+        Assert.Equal(AuthenticatedMonitorResultNames.NotConfigured, status.Result);
+        Assert.Null(status.ObservedAtUtc);
+        Assert.Equal("尚无可验证的认证监测脱敏摘要。", status.RedactedSummary);
+    }
+
+    [Fact]
+    public async Task Controlled_projection_round_trips_exactly()
+    {
+        WriteStatus(new
+        {
+            monitor_name = AuthenticatedMonitorStatus.FixedMonitorName,
+            schema_version = 1,
+            result = AuthenticatedMonitorResultNames.Pass,
+            utc_time = "2026-09-09T09:10:11.123Z",
+            request_id = "auth_0123456789abcdef0123456789abcdef",
+            failure_stage = "",
+            redacted_summary = "SSO Session、/api/me、固定文字 AI 和正常 SSE 终止满足脱敏监测合同。",
+            target_accessed = true,
+            profile_configured = true,
+            session_state = AuthenticatedMonitorSessionStates.Authenticated,
+            unauthenticated_gate_checked = false,
+            unauthenticated_gate_passed = false,
+            authenticated_floating_checked = true,
+            authenticated_floating_visible = true,
+            authenticated = true,
+            account_present = true,
+            device_present = true,
+            ai_request_sent = true,
+            sse_started = true,
+            terminal_received = true,
+            tool_call_detected = false,
+            provider_or_key_input_required = false,
+            conversation_restored = true
+        });
+
+        var status = await CreateReader().ReadAsync();
+
+        Assert.Equal(AuthenticatedMonitorResultNames.Pass, status.Result);
+        Assert.Equal(DateTimeOffset.Parse("2026-09-09T09:10:11.123Z"), status.ObservedAtUtc);
+        Assert.Null(status.FailureStage);
+        Assert.True(status.TargetAccessed);
+        Assert.True(status.ProfileConfigured);
+        Assert.Equal(AuthenticatedMonitorSessionStates.Authenticated, status.SessionState);
+        Assert.True(status.Surface.AuthenticatedFloatingChecked);
+        Assert.True(status.Surface.AuthenticatedFloatingVisible);
+        Assert.True(status.Identity.Authenticated);
+        Assert.True(status.Identity.AccountPresent);
+        Assert.True(status.Identity.DevicePresent);
+        Assert.True(status.Ai.RequestSent);
+        Assert.True(status.Ai.SseStarted);
+        Assert.True(status.Ai.TerminalReceived);
+        Assert.False(status.Ai.ToolCallDetected);
+        Assert.False(status.Ai.ProviderOrKeyInputRequired);
+        Assert.True(status.Ai.ConversationRestored);
+    }
+
+    [Fact]
+    public async Task Reauthentication_projection_round_trips_without_ai_request()
+    {
+        WriteStatus(new
+        {
+            schema_version = 1,
+            monitor_name = AuthenticatedMonitorStatus.FixedMonitorName,
+            result = AuthenticatedMonitorResultNames.ReauthenticationRequired,
+            utc_time = "2026-09-09T10:20:09.107Z",
+            request_id = "auth_519b5b1f46d34c49b7cfc46188ef1dff",
+            failure_stage = "SSO Session",
+            redacted_summary = "当前 Profile 未建立有效认证 Session；未执行受保护 AI 请求。",
+            target_accessed = true,
+            profile_configured = true,
+            session_state = AuthenticatedMonitorSessionStates.ReauthenticationRequired,
+            unauthenticated_gate_checked = true,
+            unauthenticated_gate_passed = true,
+            authenticated_floating_checked = false,
+            authenticated_floating_visible = false,
+            authenticated = false,
+            account_present = false,
+            device_present = false,
+            ai_request_sent = false,
+            sse_started = false,
+            terminal_received = false,
+            tool_call_detected = false,
+            provider_or_key_input_required = false,
+            conversation_restored = false
+        });
+
+        var status = await CreateReader().ReadAsync();
+
+        Assert.Equal(AuthenticatedMonitorResultNames.ReauthenticationRequired, status.Result);
+        Assert.Equal(AuthenticatedMonitorSessionStates.ReauthenticationRequired, status.SessionState);
+        Assert.True(status.TargetAccessed);
+        Assert.True(status.ProfileConfigured);
+        Assert.False(status.Ai.RequestSent);
+        Assert.True(status.Surface.UnauthenticatedGatePassed);
+    }
+
+    [Fact]
+    public async Task Invalid_login_entry_uses_the_public_error_session_state()
+    {
+        WriteStatus(new
+        {
+            schema_version = 1,
+            monitor_name = AuthenticatedMonitorStatus.FixedMonitorName,
+            result = AuthenticatedMonitorResultNames.Fail,
+            utc_time = "2026-09-09T10:21:09.107Z",
+            request_id = "auth_619b5b1f46d34c49b7cfc46188ef1dff",
+            failure_stage = "SSO Session",
+            redacted_summary = "登录入口不唯一或不可操作；未执行受保护 AI 请求。",
+            target_accessed = true,
+            profile_configured = true,
+            session_state = AuthenticatedMonitorSessionStates.Error,
+            unauthenticated_gate_checked = true,
+            unauthenticated_gate_passed = true,
+            authenticated_floating_checked = false,
+            authenticated_floating_visible = false,
+            authenticated = false,
+            account_present = false,
+            device_present = false,
+            ai_request_sent = false,
+            sse_started = false,
+            terminal_received = false,
+            tool_call_detected = false,
+            provider_or_key_input_required = false,
+            conversation_restored = false
+        });
+
+        var status = await CreateReader().ReadAsync();
+
+        Assert.Equal(AuthenticatedMonitorResultNames.Fail, status.Result);
+        Assert.Equal(AuthenticatedMonitorSessionStates.Error, status.SessionState);
+        Assert.True(status.Surface.UnauthenticatedGatePassed);
+    }
+
+    [Theory]
+    [InlineData("Not authorized", "认证监测授权", "本轮认证浏览器监测未获得显式本地授权；未访问目标。", "NOT_AUTHORIZED")]
+    [InlineData("Deferred by design", "认证监测计划", "本轮认证浏览器监测按明确计划延期；未访问目标。", "NOT_CHECKED")]
+    public async Task Explicit_local_gate_results_round_trip_without_target_access(
+        string result,
+        string stage,
+        string summary,
+        string sessionState)
+    {
+        WriteStatus(new
+        {
+            schema_version = 1,
+            monitor_name = AuthenticatedMonitorStatus.FixedMonitorName,
+            result,
+            utc_time = "2026-09-09T09:10:11.123Z",
+            request_id = "auth_0123456789abcdef0123456789abcdef",
+            failure_stage = stage,
+            redacted_summary = summary,
+            target_accessed = false,
+            profile_configured = false,
+            session_state = sessionState,
+            unauthenticated_gate_checked = false,
+            unauthenticated_gate_passed = false,
+            authenticated_floating_checked = false,
+            authenticated_floating_visible = false,
+            authenticated = false,
+            account_present = false,
+            device_present = false,
+            ai_request_sent = false,
+            sse_started = false,
+            terminal_received = false,
+            tool_call_detected = false,
+            provider_or_key_input_required = false,
+            conversation_restored = false
+        });
+
+        var status = await CreateReader().ReadAsync();
+
+        Assert.Equal(result, status.Result);
+        Assert.Equal(stage, status.FailureStage);
+        Assert.Equal(sessionState, status.SessionState);
+        Assert.False(status.TargetAccessed);
+        Assert.False(status.ProfileConfigured);
+    }
+
+    [Theory]
+    [InlineData("extra-property")]
+    [InlineData("arbitrary-summary")]
+    [InlineData("secret-shaped-summary")]
+    [InlineData("bad-request-id")]
+    [InlineData("non-utc-time")]
+    public async Task Invalid_or_uncontrolled_documents_fail_closed_without_echoing_content(string variant)
+    {
+        const string secret = "SECRET-session-cookie-value";
+        object value = variant switch
+        {
+            "extra-property" => new
+            {
+                monitor_name = AuthenticatedMonitorStatus.FixedMonitorName,
+                schema_version = 1,
+                result = "Pass",
+                utc_time = "2026-09-09T09:10:11.123Z",
+                request_id = "auth_0123456789abcdef0123456789abcdef",
+                failure_stage = "",
+                redacted_summary = "SSO Session、/api/me、固定文字 AI 和正常 SSE 终止满足脱敏监测合同。",
+                target_accessed = true,
+                profile_configured = true,
+                session_state = AuthenticatedMonitorSessionStates.Authenticated,
+                unauthenticated_gate_checked = false,
+                unauthenticated_gate_passed = false,
+                authenticated_floating_checked = true,
+                authenticated_floating_visible = true,
+                authenticated = true,
+                account_present = true,
+                device_present = true,
+                ai_request_sent = true,
+                sse_started = true,
+                terminal_received = true,
+                tool_call_detected = false,
+                provider_or_key_input_required = false,
+                conversation_restored = true,
+                raw_response = secret
+            },
+            "arbitrary-summary" => Document(redactedSummary: "unexpected diagnostic detail"),
+            "secret-shaped-summary" => Document(redactedSummary: secret),
+            "bad-request-id" => Document(requestId: "conversation-secret-id"),
+            "non-utc-time" => Document(utcTime: "2026-09-09T17:10:11.123+08:00"),
+            _ => throw new InvalidOperationException()
+        };
+        WriteStatus(value);
+
+        var status = await CreateReader().ReadAsync();
+        var serialized = JsonSerializer.Serialize(status);
+
+        Assert.Equal(AuthenticatedMonitorResultNames.Fail, status.Result);
+        Assert.Null(status.ObservedAtUtc);
+        Assert.DoesNotContain(secret, serialized, StringComparison.Ordinal);
+        Assert.DoesNotContain("unexpected diagnostic detail", serialized, StringComparison.Ordinal);
+        Assert.DoesNotContain("conversation-secret-id", serialized, StringComparison.Ordinal);
+    }
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true);
+    }
+
+    private AuthenticatedMonitorStatusReader CreateReader() =>
+        new(_root);
+
+    private void WriteStatus(object value)
+    {
+        var directory = Path.Combine(_root, "runtime", "auth-monitor");
+        Directory.CreateDirectory(directory);
+        File.WriteAllText(Path.Combine(directory, "status.json"), JsonSerializer.Serialize(value));
+    }
+
+    private static object Document(
+        string requestId = "auth_0123456789abcdef0123456789abcdef",
+        string utcTime = "2026-09-09T09:10:11.123Z",
+        string redactedSummary = "SSO Session、/api/me、固定文字 AI 和正常 SSE 终止满足脱敏监测合同。") => new
+        {
+            schema_version = 1,
+            monitor_name = AuthenticatedMonitorStatus.FixedMonitorName,
+            result = "Pass",
+            utc_time = utcTime,
+            request_id = requestId,
+            failure_stage = "",
+            redacted_summary = redactedSummary,
+            target_accessed = true,
+            profile_configured = true,
+            session_state = AuthenticatedMonitorSessionStates.Authenticated,
+            unauthenticated_gate_checked = false,
+            unauthenticated_gate_passed = false,
+            authenticated_floating_checked = true,
+            authenticated_floating_visible = true,
+            authenticated = true,
+            account_present = true,
+            device_present = true,
+            ai_request_sent = true,
+            sse_started = true,
+            terminal_received = true,
+            tool_call_detected = false,
+            provider_or_key_input_required = false,
+            conversation_restored = true
+        };
+}

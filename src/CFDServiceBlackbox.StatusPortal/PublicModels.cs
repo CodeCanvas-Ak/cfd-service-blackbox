@@ -25,7 +25,55 @@ public sealed record StatusRecentRound(
 public sealed record StatusCheckStep(
     [property: JsonPropertyName("name")] string Name,
     [property: JsonPropertyName("state")] PublicStatusState State,
+    [property: JsonPropertyName("explanation")] string Explanation)
+{
+    [JsonPropertyName("assertions")] public IReadOnlyList<StatusCheckAssertion> Assertions { get; init; } = [];
+}
+
+public sealed record StatusCheckAssertion(
+    [property: JsonPropertyName("label")] string Label,
+    [property: JsonPropertyName("state")] PublicStatusState State,
     [property: JsonPropertyName("explanation")] string Explanation);
+
+public sealed record PublicAuthenticatedBrowserIdentity(
+    [property: JsonPropertyName("authenticated")] bool Authenticated,
+    [property: JsonPropertyName("account_present")] bool AccountPresent,
+    [property: JsonPropertyName("device_present")] bool DevicePresent);
+
+public sealed record PublicAuthenticatedBrowserSurface(
+    [property: JsonPropertyName("unauthenticated_gate_checked")] bool UnauthenticatedGateChecked,
+    [property: JsonPropertyName("unauthenticated_gate_passed")] bool UnauthenticatedGatePassed,
+    [property: JsonPropertyName("authenticated_floating_checked")] bool AuthenticatedFloatingChecked,
+    [property: JsonPropertyName("authenticated_floating_visible")] bool AuthenticatedFloatingVisible);
+
+public sealed record PublicAuthenticatedBrowserAi(
+    [property: JsonPropertyName("request_sent")] bool RequestSent,
+    [property: JsonPropertyName("sse_started")] bool SseStarted,
+    [property: JsonPropertyName("terminal_received")] bool TerminalReceived,
+    [property: JsonPropertyName("tool_call_detected")] bool ToolCallDetected,
+    [property: JsonPropertyName("provider_or_key_input_required")] bool ProviderOrKeyInputRequired,
+    [property: JsonPropertyName("conversation_restored")] bool ConversationRestored);
+
+public sealed record PublicAuthenticatedBrowserStatus(
+    [property: JsonPropertyName("result")] string Result,
+    [property: JsonPropertyName("observed_at_utc")] DateTimeOffset? ObservedAtUtc,
+    [property: JsonPropertyName("target_accessed")] bool TargetAccessed,
+    [property: JsonPropertyName("profile_configured")] bool ProfileConfigured,
+    [property: JsonPropertyName("session_state")] string SessionState,
+    [property: JsonPropertyName("surface")] PublicAuthenticatedBrowserSurface Surface,
+    [property: JsonPropertyName("identity")] PublicAuthenticatedBrowserIdentity Identity,
+    [property: JsonPropertyName("ai")] PublicAuthenticatedBrowserAi Ai,
+    [property: JsonPropertyName("failure_stage")] string? FailureStage,
+    [property: JsonPropertyName("summary")] string Summary);
+
+public sealed record StatusHistoryDay(
+    [property: JsonPropertyName("date")] string Date,
+    [property: JsonPropertyName("state")] PublicStatusState State,
+    [property: JsonPropertyName("total_runs")] int TotalRuns,
+    [property: JsonPropertyName("healthy_runs")] int HealthyRuns,
+    [property: JsonPropertyName("attention_runs")] int AttentionRuns,
+    [property: JsonPropertyName("checking_runs")] int CheckingRuns,
+    [property: JsonPropertyName("unknown_runs")] int UnknownRuns);
 
 public sealed record StatusCheckSummary(
     [property: JsonPropertyName("key")] string Key,
@@ -35,7 +83,10 @@ public sealed record StatusCheckSummary(
     [property: JsonPropertyName("duration_ms")] long? DurationMs,
     [property: JsonPropertyName("reason")] string Reason,
     [property: JsonPropertyName("recent_states")] IReadOnlyList<PublicStatusState> RecentStates,
-    [property: JsonIgnore] IReadOnlyList<StatusCheckStep> Steps);
+    [property: JsonIgnore] IReadOnlyList<StatusCheckStep> Steps)
+{
+    [JsonPropertyName("history_days")] public IReadOnlyList<StatusHistoryDay> HistoryDays { get; init; } = [];
+}
 
 public sealed record StatusOverview(
     [property: JsonPropertyName("state")] PublicStatusState State,
@@ -53,7 +104,11 @@ public sealed record StatusOverview(
     [property: JsonPropertyName("environment_ready")] bool EnvironmentReady,
     [property: JsonPropertyName("evidence_healthy")] bool EvidenceHealthy,
     [property: JsonPropertyName("recent_rounds")] IReadOnlyList<StatusRecentRound> RecentRounds,
-    [property: JsonPropertyName("checks")] IReadOnlyList<StatusCheckSummary> Checks);
+    [property: JsonPropertyName("checks")] IReadOnlyList<StatusCheckSummary> Checks)
+{
+    [JsonPropertyName("history_days")] public IReadOnlyList<StatusHistoryDay> HistoryDays { get; init; } = [];
+    [JsonPropertyName("authenticated_browser")] public PublicAuthenticatedBrowserStatus? AuthenticatedBrowser { get; init; }
+}
 
 public sealed record StatusCheckDetail(
     [property: JsonPropertyName("key")] string Key,
@@ -65,6 +120,8 @@ public sealed record StatusCheckDetail(
     [property: JsonPropertyName("recent_states")] IReadOnlyList<PublicStatusState> RecentStates,
     [property: JsonPropertyName("steps")] IReadOnlyList<StatusCheckStep> Steps)
 {
+    [JsonPropertyName("history_days")] public IReadOnlyList<StatusHistoryDay> HistoryDays { get; init; } = [];
+
     public static StatusCheckDetail From(StatusCheckSummary summary) => new(
         summary.Key,
         summary.Name,
@@ -73,5 +130,8 @@ public sealed record StatusCheckDetail(
         summary.DurationMs,
         summary.Reason,
         summary.RecentStates,
-        summary.Steps);
+        summary.Steps)
+    {
+        HistoryDays = summary.HistoryDays
+    };
 }

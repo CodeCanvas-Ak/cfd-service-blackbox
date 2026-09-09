@@ -8,14 +8,14 @@ import {
   RotateCcw,
   ShieldCheck,
 } from "lucide-react";
-import { CHECK_KEYS, type CheckKey, type CheckSummary, type PublicState } from "./api";
+import { CHECK_KEYS, type CheckKey, type CheckSummary, type PublicState, type StatusHistoryDay } from "./api";
 import { CheckDetailDialog } from "./components/CheckDetailDialog";
+import { AuthenticatedBrowserStatus } from "./components/AuthenticatedBrowserStatus";
+import { HistoryBar } from "./components/HistoryBar";
 import { PortalSkeleton } from "./components/PortalSkeleton";
 import { StateMark } from "./components/StateMark";
 import { CHECK_NAMES, formatDateTime, formatDuration, STATE_PRESENTATION } from "./statusPresentation";
 import { useStatusOverview } from "./useStatusOverview";
-
-const ACCEPTANCE_CENTER_URL = "http://127.0.0.1:43120/";
 
 const UNKNOWN_CHECK = (key: CheckKey): CheckSummary => ({
   key,
@@ -25,6 +25,7 @@ const UNKNOWN_CHECK = (key: CheckKey): CheckSummary => ({
   duration_ms: null,
   reason: "尚未获得这项检查的有效结果。",
   recent_states: [],
+  history_days: [],
 });
 
 function MetricCard({ icon: Icon, label, value, hint }: {
@@ -63,17 +64,46 @@ function CheckCard({ check, stale, onOpen }: {
         <span>{stale ? "上次记录" : "检查时间"}：{formatDateTime(check.checked_at_utc)}</span>
         <span>用时：{formatDuration(check.duration_ms)}</span>
       </div>
-      <div className="recent-dots" aria-label={`最近 ${Math.min(check.recent_states.length, 5)} 次状态`}>
-        {check.recent_states.slice(0, 5).map((state, index) => (
-          <span
-            className={`status-dot status-dot--${stale ? "unknown" : STATE_PRESENTATION[state].tone}`}
-            title={stale ? `上次记录：${STATE_PRESENTATION[state].shortLabel}` : STATE_PRESENTATION[state].shortLabel}
-            key={`${state}-${index}`}
-          />
-        ))}
-        {check.recent_states.length === 0 ? <span className="no-history">暂无近期记录</span> : null}
-      </div>
     </button>
+  );
+}
+
+function StatusHistorySection({ checks, overviewDays, stale, onOpen }: {
+  checks: CheckSummary[];
+  overviewDays: StatusHistoryDay[];
+  stale: boolean;
+  onOpen: (key: CheckKey) => void;
+}) {
+  return (
+    <section className="status-history-section" aria-labelledby="history-title">
+      <div className="section-heading">
+        <div>
+          <p className="eyebrow">状态历史</p>
+          <h2 id="history-title">近期每日运行情况</h2>
+        </div>
+        <p>按北京时间自然日汇总最近 14 天的监测轮次；数据不可验证时显示为未知。</p>
+      </div>
+      <div className="status-history-panel">
+        <HistoryBar days={overviewDays} stale={stale} />
+        <div className="component-history-list">
+          {checks.map((check) => (
+            <details className="component-history" key={check.key}>
+              <summary>
+                <span className="component-history-name">{CHECK_NAMES[check.key]}</span>
+                <StateMark state={stale ? "UNKNOWN" : check.state} compact />
+                <span className="component-history-count">{(check.history_days ?? []).reduce((count, day) => count + day.total_runs, 0)} 次</span>
+              </summary>
+              <div className="component-history-body">
+                <HistoryBar days={check.history_days ?? []} stale={stale} compact label={`${CHECK_NAMES[check.key]}历史`} />
+                <button type="button" className="secondary-button" onClick={() => onOpen(check.key)}>
+                  查看当前测试项
+                </button>
+              </div>
+            </details>
+          ))}
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -115,7 +145,7 @@ export function App() {
     );
   }
 
-  const stale = Boolean(error) || (!data.source_available && Boolean(data.source_data_at_utc));
+  const stale = Boolean(error) || !data.source_available;
   const visibleState: PublicState = stale ? "UNKNOWN" : data.state;
   const presentation = STATE_PRESENTATION[visibleState];
   const runtimeEvidence = stale || data.state === "UNKNOWN"
@@ -196,6 +226,7 @@ export function App() {
               hint={stale ? "当前无法确认运行条件和结果证据" : "运行条件和结果证据的可用情况"}
             />
           </div>
+          <StatusHistorySection checks={checks} overviewDays={data.history_days ?? []} stale={stale} onOpen={setSelectedCheck} />
         </section>
 
         <section aria-labelledby="checks-title">
@@ -212,6 +243,8 @@ export function App() {
             ))}
           </div>
         </section>
+
+        <AuthenticatedBrowserStatus status={data.authenticated_browser} stale={stale} />
 
         <section className="recent-section" aria-labelledby="recent-title">
           <div className="section-heading">
@@ -261,15 +294,6 @@ function SiteHeader({ refreshing }: { refreshing: boolean }) {
             <span aria-hidden="true" />
             {refreshing ? "正在更新" : "每 30 秒更新"}
           </span>
-          <a
-            className="acceptance-center-link"
-            href={ACCEPTANCE_CENTER_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            进入验收中心
-            <ArrowUpRight aria-hidden="true" size={16} />
-          </a>
         </div>
       </div>
     </header>

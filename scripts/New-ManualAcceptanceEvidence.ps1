@@ -126,7 +126,7 @@ $trackDefinitions = [ordered]@{
     ai_session = [ordered]@{
         statuses = $commonStatuses
         checks = @(
-            'test_key_configured_outside_evidence',
+            'provider_or_key_input_not_required',
             'fixed_tool_free_prompt_used',
             'response_lifecycle_verified',
             'secret_and_prompt_content_excluded'

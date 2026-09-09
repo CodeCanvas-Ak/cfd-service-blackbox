@@ -1,6 +1,6 @@
 ﻿[CmdletBinding()]
 param(
-    [ValidateSet('Audit', 'Product')]
+    [ValidateSet('Audit')]
     [string]$Authority = 'Audit',
 
     [Parameter(Mandatory = $true)]
@@ -28,7 +28,6 @@ function Get-CFDApprovedWebSocketUri {
 
     $hosts = @{
         Audit = 'XZA000766616.lhwork.net'
-        Product = 'XZA000766616'
     }
     $paths = @{
         Executor = '/ws/executor/'

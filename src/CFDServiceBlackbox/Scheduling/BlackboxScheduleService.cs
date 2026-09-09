@@ -454,7 +454,10 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
     private IReadOnlyList<string> AllowedScenarioIds() => _runs.Scenarios.Any(item => string.Equals(item.Id, BlackboxScheduleConstants.ScenarioId, StringComparison.OrdinalIgnoreCase)) ? [BlackboxScheduleConstants.ScenarioId] : [];
     private string? ScenarioBlockedReason()
     {
-        if (AllowedScenarioIds().Count == 0) return "SCHEDULE_SCENARIO_NOT_REGISTERED";
+        var scenario = _runs.Scenarios.SingleOrDefault(item =>
+            string.Equals(item.Id, BlackboxScheduleConstants.ScenarioId, StringComparison.OrdinalIgnoreCase));
+        if (scenario is null) return "SCHEDULE_SCENARIO_NOT_REGISTERED";
+        if (scenario.RequiresAuthenticatedBrowserSession) return "AUTHENTICATED_BROWSER_SESSION_REQUIRED";
         return _options.ReadOnlyBlockedReason ?? _options.ReleaseBlockedReason;
     }
 

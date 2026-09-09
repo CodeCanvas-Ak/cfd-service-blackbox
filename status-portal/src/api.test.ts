@@ -46,6 +46,66 @@ describe("public API client", () => {
       expect.objectContaining({ method: "GET", credentials: "omit" }),
     );
   });
+
+  it("rejects malformed history day counts", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        ...validOverview(),
+        history_days: [{
+          date: "2026-09-07",
+          state: "HEALTHY",
+          total_runs: -1,
+          healthy_runs: 0,
+          attention_runs: 0,
+          checking_runs: 0,
+          unknown_runs: 0,
+        }],
+      }),
+    } as Response);
+
+    await expect(getStatusOverview()).rejects.toThrow("状态接口返回格式无效");
+  });
+
+  it.each([
+    "Pass",
+    "Fail",
+    "Not configured",
+    "Re-authentication required",
+    "Not authorized",
+    "Deferred by design",
+  ])("accepts the fixed authenticated browser result %s", async (result) => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        ...validOverview(),
+        authenticated_browser: { ...validAuthenticatedBrowser(), result },
+      }),
+    } as Response);
+
+    await expect(getStatusOverview()).resolves.toMatchObject({ authenticated_browser: { result } });
+  });
+
+  it("rejects an authenticated browser projection with unexpected fields", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        ...validOverview(),
+        authenticated_browser: { ...validAuthenticatedBrowser(), token: "must-not-be-projected" },
+      }),
+    } as Response);
+
+    await expect(getStatusOverview()).rejects.toThrow("认证监测状态返回格式无效");
+  });
+
+  it("accepts a missing authenticated browser snapshot as an explicit null", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: true,
+      json: async () => ({ ...validOverview(), authenticated_browser: null }),
+    } as Response);
+
+    await expect(getStatusOverview()).resolves.toMatchObject({ authenticated_browser: null });
+  });
 });
 
 function validOverview() {
@@ -55,6 +115,22 @@ function validOverview() {
     last_complete_check_at_utc: null, covered_checks: 0, total_checks: 7,
     recent_passed_rounds: 0, recent_round_count: 0, environment_ready: false,
     evidence_healthy: false, recent_rounds: [], checks: [],
+    authenticated_browser: validAuthenticatedBrowser(),
+  };
+}
+
+function validAuthenticatedBrowser() {
+  return {
+    result: "Not configured", observed_at_utc: null, target_accessed: false,
+    profile_configured: false, session_state: "NOT_CHECKED",
+    surface: { unauthenticated_gate_checked: false, unauthenticated_gate_passed: false, authenticated_floating_checked: false, authenticated_floating_visible: false },
+    identity: { authenticated: false, account_present: false, device_present: false },
+    ai: {
+      request_sent: false, sse_started: false, terminal_received: false,
+      tool_call_detected: false, provider_or_key_input_required: false,
+      conversation_restored: false,
+    },
+    failure_stage: null, summary: "认证浏览器 Profile 或监测门禁尚未配置。",
   };
 }
 

@@ -94,7 +94,7 @@ public static class BlackboxResponseValidator
         {
             "F3-P001-SHORT-ENTRY" => ValidateShortEntry(response),
             "F3-P001-LANDING" => ValidateLandingPage(response),
-            "F3-P001-FLOATING" => ValidateHtmlPage(response, caseId, "正式页面"),
+            "F3-P001-FLOATING" => ValidateFloatingPage(response),
             "F3-P002-LIVE" => ValidateHealth(response, "live", caseId),
             "F3-P002-READY" => ValidateHealth(response, "ready", caseId),
             "F3-P003-AGENT-STATE" => WithCaseCode(caseId, ValidateAgentState(response, requireRunning: true)),
@@ -488,6 +488,18 @@ public static class BlackboxResponseValidator
         // this generic page neither expands nor replaces the release matrix.
         return Contract(page.State == BlackboxRunState.PASSED,
             "F3-P001-LANDING", "正式落地页可达；本轮验收范围固定为 Revit 2019。", page.Assertions);
+    }
+
+    private static BlackboxValidationResult ValidateFloatingPage(BlackboxResponse response)
+    {
+        var page = ValidateHtmlPage(response, "F3-P001-FLOATING", "Floating 页面");
+        var cacheBoundary = response.HasNoStore && response.HasNoCache;
+        var assertions = page.Assertions.Concat([
+            A("cache_control_no_store", response.HasNoStore),
+            A("cache_control_no_cache", response.HasNoCache)
+        ]).ToArray();
+        return Contract(page.State == BlackboxRunState.PASSED && cacheBoundary,
+            "F3-P001-FLOATING", "Floating 页面可达且明确禁止缓存旧入口。", assertions);
     }
 
     private static BlackboxValidationResult ValidateHealth(BlackboxResponse response, string expected, string code)

@@ -19,7 +19,7 @@ if (Test-Path -LiteralPath .git) {
 }
 ```
 
-端口被占用时先核对监听进程的可执行路径和命令行。只有在已确认进程属于本项目且得到本任务所有者明确授权后，才可停止该进程；未知进程不得终止。保留现有 `runtime/`、`bin/`、`obj/`、测试输出和未提交改动，除非用户明确要求清理。不得执行 `git reset --hard`、`git checkout --` 或 `git clean`。
+端口被占用时先核对监听进程的可执行路径和命令行。已确认属于本项目的进程可按持续执行授权为构建、重启和运行态复核而停止；未知进程不得终止。保留现有 `runtime/`、`bin/`、`obj/`、测试输出和未提交改动，除非用户明确要求清理。不得执行 `git reset --hard`、`git checkout --` 或 `git clean`。
 
 ## 受保护分支与 PR
 
@@ -32,27 +32,27 @@ if (Test-Path -LiteralPath .git) {
 
 ## 当前正式目标与版本
 
-- 当前正式审计入口是 `http://XZA000766616.lhwork.net/`，产品短主机入口是 `http://XZA000766616/`，均固定使用默认 HTTP 80。旧 `:18000` 与 `http://10.30.1.106:8000/` 只属于历史部署或历史证据，不再是当前运行目标。
+- 当前唯一 canonical 正式入口是 `http://XZA000766616.lhwork.net/`，固定使用默认 HTTP 80。短主机、IP、旧 `:18000` 与 `http://10.30.1.106:8000/` 只属于历史部署或历史证据，不得进入当前客户端或正式监测配置。
 - 当前切流基线是 Autodesk Revit 2019、Executor 2.0.6、非生产项目或项目副本。
-- [`docs/reference/revit-executor-test-plan.md`](./docs/reference/revit-executor-test-plan.md) 是当前正式服务器接口、限制和切流标准的权威输入；它描述测试范围，但不自动授权一次具体的联网、安装、Command 或协议测试。
+- [`docs/reference/revit-executor-test-plan2.0.md`](./docs/reference/revit-executor-test-plan2.0.md) 是当前正式服务器接口、限制和切流标准的唯一权威输入；它描述测试范围。项目所有者与当前 Agent 是本项目当前开发维护主体；所有者 2026-09-09 授予的持续执行授权及其边界记录在 [`docs/NEXT_SESSION_HANDOFF.md`](./docs/NEXT_SESSION_HANDOFF.md)，在所有者明确撤销或替代前持续有效。后续会话先读取该记录，不为同类安全动作重复请求确认，并把新的实际执行状态直接更新到交接文档。
 - `production-next` 只保留为兼容下载路径，不是服务器名称或正式主下载入口；正式 Setup 与 Update ZIP 使用方案登记的 canonical 路径。
 
 ## 固定安全边界
 
 - 本机 API 固定监听 `127.0.0.1:43120`。
 - 内网只读状态门户固定监听 `127.0.0.1:43121`，只能由同机企业反向代理发布；不得直接代理 43120、控制能力、runtime 或任何写接口。
-- 源码默认 `blackbox_enabled=false` 且目标地址为空。没有本次明确授权、批准目标和合法专用测试设备身份时，不得访问目标服务。
+- 源码默认 `blackbox_enabled=false` 且目标地址为空。持续执行授权已覆盖方案登记的固定正式入口、公开只读合同、原持久浏览器 Profile 的认证监测、固定无工具文字 AI，以及已确认非生产测试环境中的固定只读 Command；仍须满足对应门禁并生成脱敏证据。任意新目标、身份、Prompt、接口、写操作或越出登记轨道的访问不在该授权内。
 - 外部 API 只接受登记过的 `scenario_id`，不得扩展成任意 URL、endpoint、Header、Command ID 或请求体代理。
 - 请求串行、无自动重试。未知结果时停止；产品按协议重连不等于测试编排可以重试。
-- 只读 Command、SSE 安全负例、WebSocket 入口或认证、客户端安装和 Revit 人工操作必须分轨、分门禁、分授权。某一轨道通过不能替代其他轨道。
+- 只读 Command、SSE 安全负例、SSO/受保护浏览器会话、WebSocket 入口或认证、客户端安装和 Revit 人工操作必须分轨、分门禁、分授权。某一轨道通过不能替代其他轨道。
 - Command 只允许方案登记且在当前 Registry 中确认 `online`、`registered`、`non-destructive` 的 `GetCurrentDocumentInfoCommand`；破坏性 Command 一律不执行。
-- SSE 只允许 `OPTIONS`、空对象和非法 JSON 安全负例。本方案不发送真实 AI Prompt，不测试模型回复或工具调用。
+- SSE 安全负例只允许 `OPTIONS`、空对象和非法 JSON；固定无工具文字 AI 仅属于持久浏览器 Session 轨道，可按持续执行授权发送方案登记的固定文字，不接受任意 Prompt，也不把该轨道扩展为工具调用或 Revit Command。
 - WebSocket 认证只使用安装包生成的专用测试身份或批准的一次性身份；不得手写、复制或复用生产 Credential、Token 或设备身份。
-- 不执行 Skill/Plugin 安装删除、会话删除、Provider 配置、真实 AI、服务器/XZA/VMware 配置修改。
+- 不执行 Skill/Plugin 安装删除、会话删除、Provider 配置、任意真实 AI 或服务器/XZA/VMware 配置修改；方案登记的固定无工具文字 AI 仅按上述认证轨道执行。
 - `202 Accepted`、HTTP 200、服务在线、单个步骤成功或 `status=completed` 都不是完整业务 PASS。
 - 本地模拟、默认阻断、单个 Runner 场景或历史 PASS 不能写成正式服务器切流 PASS。
 - 不记录或公开完整响应正文、完整设备身份、Prompt、Token、Provider Key、安装包完整 hash 或其他秘密。仓库证据只保存设备别名或脱敏指纹；完整现场值只能留在批准的受控位置。
-- 状态门户只展示 `monitor-suite-v1` 已有结果，不得因浏览、刷新或启动门户而创建 run、访问正式目标或改变调度；数据缺失、过期或不可验证时必须显示 `UNKNOWN`。
+- 状态门户只展示 `monitor-suite-v1` 已有结果和独立认证浏览器脱敏摘要，不得因浏览、刷新或启动门户而创建 run、访问正式目标或改变调度；认证摘要不计入七类总状态，数据缺失、过期或不可验证时必须显示 `UNKNOWN` 或未配置。
 
 ## 事实路由
 
@@ -60,7 +60,7 @@ if (Test-Path -LiteralPath .git) {
 
 | 事实类型 | 权威来源 |
 | --- | --- |
-| 正式服务器当前接口、版本、限制和切流标准 | [`docs/reference/revit-executor-test-plan.md`](./docs/reference/revit-executor-test-plan.md) |
+| 正式服务器当前接口、版本、限制和切流标准 | [`docs/reference/revit-executor-test-plan2.0.md`](./docs/reference/revit-executor-test-plan2.0.md) |
 | Runner 已经实现的场景、请求和断言 | 当前源码和测试 |
 | 某次现场实际发生的结果 | 该次唯一 `run_id` 的最终证据 |
 | 当前监听、Git、阻塞和下一步 | [`docs/NEXT_SESSION_HANDOFF.md`](./docs/NEXT_SESSION_HANDOFF.md) |
@@ -68,7 +68,7 @@ if (Test-Path -LiteralPath .git) {
 | 测试分层、质量门和完整切流判定 | [`docs/TESTING.md`](./docs/TESTING.md) |
 | 代码入口、模块关系和调试路线 | [`docs/REPO_MAP.md`](./docs/REPO_MAP.md) |
 
-历史清单、配置文件和交接记录都不能单独构成本次现场执行或正式切流授权。
+除 `docs/NEXT_SESSION_HANDOFF.md` 的“项目所有者持续执行授权”专节外，历史清单、普通配置和其他交接状态都不能单独构成本次现场执行授权；任何授权记录和单次结果也都不能直接构成正式切流 PASS。
 
 ## 验证底线
 
