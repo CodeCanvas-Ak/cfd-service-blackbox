@@ -96,8 +96,10 @@ builder.Services.AddSingleton<IBlackboxEvidenceStore>(sp =>
     new BlackboxEvidenceStore(launchDirectory, options.RuntimeRoot));
 builder.Services.AddSingleton<HttpClient>(_ =>
     DirectIntranetHttpClientFactory.CreateClient());
-builder.Services.AddSingleton<IBlackboxTransport>(sp =>
+builder.Services.AddSingleton<HttpBlackboxTransport>(sp =>
     new HttpBlackboxTransport(options, sp.GetRequiredService<HttpClient>()));
+builder.Services.AddSingleton<IBlackboxTransport>(sp =>
+    new AuthenticatedBrowserTransport(options, sp.GetRequiredService<HttpBlackboxTransport>()));
 builder.Services.AddSingleton<IAuthenticatedMonitorStatusReader>(_ =>
     new AuthenticatedMonitorStatusReader(launchDirectory));
 builder.Services.AddSingleton<BlackboxScenarioExecutor>();
