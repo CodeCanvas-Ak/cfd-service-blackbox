@@ -55,7 +55,7 @@ function merge(chunks) {
 
 async function execute(request) {
   const profile = process.env[PROFILE_ENV];
-  if (!profile || !path.isAbsolute(profile)) return fail("AUTHENTICATED_BROWSER_SESSION_REQUIRED", "ProfileNotConfigured");
+  if (!profile || !path.isAbsolute(profile) || path.parse(path.resolve(profile)).root === path.resolve(profile)) return fail("AUTHENTICATED_BROWSER_SESSION_REQUIRED", "ProfileNotConfigured");
   if (!validPath(request.path)) return fail("TARGET_PATH_NOT_ALLOWED", "InvalidPath");
   const method = typeof request.method === "string" ? request.method.toUpperCase() : "";
   if (!["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"].includes(method)) return fail("TARGET_METHOD_NOT_ALLOWED", "InvalidMethod");
