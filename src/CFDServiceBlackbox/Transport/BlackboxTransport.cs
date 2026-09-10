@@ -2,8 +2,10 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.IO.Compression;
+using System.Diagnostics;
 using CFDServiceBlackbox.Configuration;
 
 namespace CFDServiceBlackbox.Transport;
@@ -32,7 +34,8 @@ public sealed record BlackboxRequest(
     bool IncludeFloatingClientHeader = false,
     BlackboxAuthority Authority = BlackboxAuthority.ApprovedFqdn,
     BlackboxArtifactKind ArtifactKind = BlackboxArtifactKind.None,
-    bool ObserveDnsAlias = false);
+    bool ObserveDnsAlias = false,
+    bool UseAuthenticatedBrowserSession = false);
 
 public sealed record BlackboxResponse(
     bool TransportSucceeded,
@@ -68,6 +71,179 @@ public sealed record BlackboxResponse(
 public interface IBlackboxTransport
 {
     Task<BlackboxResponse> SendAsync(BlackboxRequest request, CancellationToken cancellationToken = default);
+}
+
+/// <summary>
+/// Routes explicitly marked protected requests through a Playwright persistent
+/// browser context.  The browser owns the Django session; cookies and
+/// storageState never cross the process boundary.  All other requests retain
+/// the stateless HTTP transport and its existing no-cookie contract.
+/// </summary>
+public sealed class AuthenticatedBrowserTransport : IBlackboxTransport
+{
+    private const string ProfileEnvironmentVariable = "CFD_MONITOR_PROFILE_DIR";
+    private const string BridgeScriptName = "Invoke-CFDAuthenticatedRequest.mjs";
+    private readonly BlackboxOptions _options;
+    private readonly IBlackboxTransport _stateless;
+
+    public AuthenticatedBrowserTransport(BlackboxOptions options, IBlackboxTransport stateless)
+    {
+        _options = options;
+        _stateless = stateless;
+    }
+
+    public async Task<BlackboxResponse> SendAsync(
+        BlackboxRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (!request.UseAuthenticatedBrowserSession)
+            return await _stateless.SendAsync(request, cancellationToken).ConfigureAwait(false);
+
+        var profile = Environment.GetEnvironmentVariable(ProfileEnvironmentVariable);
+        if (!IsUsableProfile(profile))
+            return Failure("AUTHENTICATED_BROWSER_SESSION_REQUIRED", "ProfileNotConfigured");
+
+        var script = ResolveBridgeScript();
+        if (script is null)
+            return Failure("AUTHENTICATED_BROWSER_TRANSPORT_NOT_AVAILABLE", "BridgeScriptMissing");
+
+        var payload = JsonSerializer.Serialize(new BrowserRequestPayload
+        {
+            Method = request.Method.Method,
+            Path = request.Path,
+            JsonBody = request.JsonBody,
+            IncludeDeviceIdentity = request.IncludeDeviceIdentity,
+            DeviceIdentity = request.IncludeDeviceIdentity ? _options.TestDeviceId : null,
+            IncludeFloatingClientHeader = request.IncludeFloatingClientHeader,
+            CaptureBody = request.CaptureBody,
+            MaxResponseBytes = _options.MaxResponseBytes,
+            TimeoutSeconds = Math.Clamp(request.TimeoutSeconds, 1, 300)
+        });
+
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = "node",
+            WorkingDirectory = Path.GetDirectoryName(script) ?? Directory.GetCurrentDirectory(),
+            UseShellExecute = false,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true
+        };
+        startInfo.ArgumentList.Add(script);
+        using var process = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
+        try
+        {
+            if (!process.Start())
+                return Failure("AUTHENTICATED_BROWSER_TRANSPORT_UNAVAILABLE", "ProcessStartFailed");
+
+            await process.StandardInput.WriteAsync(payload.AsMemory(), cancellationToken).ConfigureAwait(false);
+            await process.StandardInput.WriteAsync("\n".AsMemory(), cancellationToken).ConfigureAwait(false);
+            process.StandardInput.Close();
+            var stdoutTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
+            var stderrTask = process.StandardError.ReadToEndAsync(cancellationToken);
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(request.TimeoutSeconds + 5, 5, 305)));
+            await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
+            var stdout = await stdoutTask.ConfigureAwait(false);
+            _ = await stderrTask.ConfigureAwait(false); // Never expose bridge diagnostics.
+            if (process.ExitCode != 0 || string.IsNullOrWhiteSpace(stdout))
+                return Failure("AUTHENTICATED_BROWSER_TRANSPORT_FAILED", "BridgeProcessFailed");
+
+            var response = JsonSerializer.Deserialize<BrowserResponsePayload>(stdout,
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            return response?.ToBlackboxResponse() ?? Failure("AUTHENTICATED_BROWSER_TRANSPORT_FAILED", "InvalidBridgeResponse");
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            TryKill(process);
+            return Failure("TARGET_TIMEOUT", "AuthenticatedBrowserTimeout");
+        }
+        catch (OperationCanceledException)
+        {
+            TryKill(process);
+            throw;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or JsonException)
+        {
+            TryKill(process);
+            return Failure("AUTHENTICATED_BROWSER_TRANSPORT_FAILED", ex.GetType().Name);
+        }
+    }
+
+    private static bool IsUsableProfile(string? profile)
+    {
+        if (string.IsNullOrWhiteSpace(profile) || !Path.IsPathFullyQualified(profile)) return false;
+        try
+        {
+            var resolved = Path.GetFullPath(profile);
+            return !string.Equals(resolved, Path.GetPathRoot(resolved), StringComparison.OrdinalIgnoreCase) &&
+                !resolved.Contains($"{Path.DirectorySeparatorChar}.git{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException)
+        {
+            return false;
+        }
+    }
+
+    private static string? ResolveBridgeScript()
+    {
+        for (var directory = new DirectoryInfo(Directory.GetCurrentDirectory()); directory is not null; directory = directory.Parent)
+        {
+            var candidate = Path.Combine(directory.FullName, "scripts", BridgeScriptName);
+            if (File.Exists(candidate)) return candidate;
+        }
+        return null;
+    }
+
+    private static void TryKill(Process process)
+    {
+        try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
+        catch { }
+    }
+
+    private static BlackboxResponse Failure(string code, string type) =>
+        new(false, null, null, 0, string.Empty, code, type);
+
+    private sealed class BrowserRequestPayload
+    {
+        [JsonPropertyName("method")] public string Method { get; init; } = "GET";
+        [JsonPropertyName("path")] public string Path { get; init; } = "/";
+        [JsonPropertyName("json_body")] public string? JsonBody { get; init; }
+        [JsonPropertyName("include_device_identity")] public bool IncludeDeviceIdentity { get; init; }
+        [JsonPropertyName("device_identity")] public string? DeviceIdentity { get; init; }
+        [JsonPropertyName("include_floating_client_header")] public bool IncludeFloatingClientHeader { get; init; }
+        [JsonPropertyName("capture_body")] public bool CaptureBody { get; init; }
+        [JsonPropertyName("max_response_bytes")] public int MaxResponseBytes { get; init; }
+        [JsonPropertyName("timeout_seconds")] public int TimeoutSeconds { get; init; }
+    }
+
+    private sealed class BrowserResponsePayload
+    {
+        [JsonPropertyName("transport_succeeded")] public bool TransportSucceeded { get; init; }
+        [JsonPropertyName("status_code")] public int? StatusCode { get; init; }
+        [JsonPropertyName("content_type")] public string? ContentType { get; init; }
+        [JsonPropertyName("response_bytes")] public long ResponseBytes { get; init; }
+        [JsonPropertyName("body")] public string Body { get; init; } = string.Empty;
+        [JsonPropertyName("failure_code")] public string? FailureCode { get; init; }
+        [JsonPropertyName("failure_type")] public string? FailureType { get; init; }
+        [JsonPropertyName("body_truncated")] public bool BodyTruncated { get; init; }
+        [JsonPropertyName("declared_content_length")] public long? DeclaredContentLength { get; init; }
+        [JsonPropertyName("allow_methods")] public string[]? AllowMethods { get; init; }
+        [JsonPropertyName("has_no_sniff")] public bool HasNoSniff { get; init; }
+        [JsonPropertyName("has_no_referrer")] public bool HasNoReferrer { get; init; }
+        [JsonPropertyName("has_no_store")] public bool HasNoStore { get; init; }
+        [JsonPropertyName("has_no_cache")] public bool HasNoCache { get; init; }
+        [JsonPropertyName("has_no_index")] public bool HasNoIndex { get; init; }
+        [JsonPropertyName("has_immutable_cache")] public bool HasImmutableCache { get; init; }
+
+        public BlackboxResponse ToBlackboxResponse() => new(
+            TransportSucceeded, StatusCode, ContentType, ResponseBytes, Body, FailureCode, FailureType,
+            BodyTruncated, HasNoSniff: HasNoSniff, HasNoReferrer: HasNoReferrer,
+            HasImmutableCache: HasImmutableCache, HasNoIndex: HasNoIndex, HasNoStore: HasNoStore,
+            HasNoCache: HasNoCache, DeclaredContentLength: DeclaredContentLength,
+            AllowMethods: AllowMethods);
+    }
 }
 
 public interface IBlackboxDnsResolver

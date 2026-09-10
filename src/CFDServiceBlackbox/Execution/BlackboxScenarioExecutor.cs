@@ -182,6 +182,7 @@ public sealed class BlackboxScenarioExecutor
                     JsonBody = request.JsonBody?.Replace("__SECOND_COMMAND_ID__", orchestrationSecondCommandId, StringComparison.Ordinal)
                 };
             }
+            request = PrepareRequest(request, run.ScenarioId);
             if (request.Path.Contains("<conversation_id>", StringComparison.Ordinal))
             {
                 if (string.IsNullOrWhiteSpace(orchestrationConversationId))
@@ -295,7 +296,8 @@ public sealed class BlackboxScenarioExecutor
         {
             var item = cases[index];
             var stopwatch = Stopwatch.StartNew();
-            var response = await _transport.SendAsync(item.BuildRequest(_options), cancellationToken).ConfigureAwait(false);
+            var response = await _transport.SendAsync(
+                PrepareRequest(item.BuildRequest(_options), run.ScenarioId), cancellationToken).ConfigureAwait(false);
             stopwatch.Stop();
             run.TargetAccessed |= response.TransportSucceeded;
             var validation = BlackboxResponseValidator.Validate(
@@ -328,8 +330,8 @@ public sealed class BlackboxScenarioExecutor
 
         var first = cases[2];
         var second = cases[3];
-        var firstRequest = first.BuildRequest(_options);
-        var secondRequest = second.BuildRequest(_options) with
+        var firstRequest = PrepareRequest(first.BuildRequest(_options), run.ScenarioId);
+        var secondRequest = PrepareRequest(second.BuildRequest(_options), run.ScenarioId) with
         {
             JsonBody = second.BuildRequest(_options).JsonBody?.Replace("__SECOND_COMMAND_ID__", secondCommandId!, StringComparison.Ordinal)
         };
@@ -441,6 +443,18 @@ public sealed class BlackboxScenarioExecutor
                 DateTimeOffset.UtcNow,
                 stopwatch.ElapsedMilliseconds);
         }
+    }
+
+    private static BlackboxRequest PrepareRequest(BlackboxRequest request, string scenarioId)
+    {
+        var requiresBrowser = BlackboxCaseCatalog.FindScenario(scenarioId)?.RequiresAuthenticatedBrowserSession == true;
+        // Keep public landing/download checks on stateless HTTP while routing
+        // protected API calls through the browser-owned Django Session.
+        return request with
+        {
+            UseAuthenticatedBrowserSession = requiresBrowser &&
+                request.Path.StartsWith("/api/", StringComparison.Ordinal)
+        };
     }
 
     private static BlackboxValidationResult WithConcurrencyFailure(
