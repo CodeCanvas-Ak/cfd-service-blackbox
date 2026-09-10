@@ -2,6 +2,7 @@ import type { BlackboxRun, BlackboxRunStep, BlackboxScenario } from "../../api/t
 import { StateBadge } from "../../components/StateBadge";
 import { formatDateTime, getBlockedReasonLabel, getStateLabel, isTerminalState, normalizeState } from "../../constants/states";
 import { getScenarioPresentation } from "./scenarioPresentation";
+import { isScenarioEnabledForSession } from "../authentication/authenticationGate";
 import "./AcceptanceSuitePanel.css";
 
 interface AcceptanceSuitePanelProps {
@@ -13,14 +14,15 @@ interface AcceptanceSuitePanelProps {
   activeRunId?: string | null;
   pendingScenarioId?: string | null;
   runAllActive?: boolean;
+  authenticatedBrowserSessionReady?: boolean;
   onRun: (scenarioId: string) => void;
   onRunAll?: () => void;
   onViewRun?: (runId: string) => void;
 }
 
-export function AcceptanceSuitePanel({ scenario, scenarios, latest, latestByScenario, activeRun, activeRunId, pendingScenarioId, runAllActive = false, onRun, onRunAll, onViewRun }: AcceptanceSuitePanelProps) {
+export function AcceptanceSuitePanel({ scenario, scenarios, latest, latestByScenario, activeRun, activeRunId, pendingScenarioId, runAllActive = false, authenticatedBrowserSessionReady = false, onRun, onRunAll, onViewRun }: AcceptanceSuitePanelProps) {
   const presentation = getScenarioPresentation(scenario);
-  const enabled = scenario.enabled === true;
+  const enabled = isScenarioEnabledForSession(scenario, authenticatedBrowserSessionReady);
   const pending = pendingScenarioId === scenario.id;
   const current = activeRun?.scenario_id === scenario.id ? activeRun : null;
   const result = current ?? latest;
@@ -42,7 +44,7 @@ export function AcceptanceSuitePanel({ scenario, scenarios, latest, latestByScen
       : track);
   }
   const includedIds = new Set(scenario.included_scenario_ids || []);
-  const additionalScenarios = scenarios.filter((item) => item.enabled === true && !item.is_suite && !includedIds.has(item.id));
+  const additionalScenarios = scenarios.filter((item) => isScenarioEnabledForSession(item, authenticatedBrowserSessionReady) && !item.is_suite && !includedIds.has(item.id));
   const additionalCaseCount = additionalScenarios.reduce((count, item) => count + (item.case_ids?.length || 0), 0);
   const allCaseCount = total + additionalCaseCount;
   const buttonLabel = pending

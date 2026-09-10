@@ -40,6 +40,17 @@ describe("ScenarioCard contract", () => {
     expect(screen.getByRole("button", { name: "当前不可运行" })).toBeDisabled();
   });
 
+  it("makes a protected scenario actionable after the SSO gate is ready", () => {
+    const onRun = vi.fn();
+    const scenario: BlackboxScenario = { id: "service.blackbox.executor-readonly.v3", enabled: false, blocked_reason: "AUTHENTICATED_BROWSER_SESSION_REQUIRED", execution_surface: "AUTHENTICATED_BROWSER", requires_authenticated_browser_session: true };
+    render(<ScenarioCard scenario={scenario} authenticatedBrowserSessionReady onRun={onRun} />);
+    const button = screen.getByRole("button", { name: "运行此场景" });
+    expect(button).toBeEnabled();
+    expect(screen.queryByText(/持久浏览器 SSO\/Django Session/)).not.toBeInTheDocument();
+    button.click();
+    expect(onRun).toHaveBeenCalledWith(scenario.id);
+  });
+
   it("keeps the current-run entry visible before polling returns", () => {
     const scenario: BlackboxScenario = { id: "service.blackbox.executor-readonly.v3", title: "只读检查", enabled: true };
     render(<ScenarioCard scenario={scenario} activeRunId="run-pending" activeScenarioId={scenario.id} onRun={vi.fn()} onViewActive={vi.fn()} />);

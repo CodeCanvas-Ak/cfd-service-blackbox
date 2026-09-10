@@ -71,6 +71,42 @@ public sealed class AuthenticatedMonitorStatusTests : IDisposable
     }
 
     [Fact]
+    public async Task Authenticated_session_gate_remains_usable_when_floating_ui_is_only_supplementary()
+    {
+        WriteStatus(new
+        {
+            monitor_name = AuthenticatedMonitorStatus.FixedMonitorName,
+            schema_version = 1,
+            result = AuthenticatedMonitorResultNames.Pass,
+            utc_time = "2026-09-09T09:10:11.123Z",
+            request_id = "auth_0123456789abcdef0123456789abcdef",
+            failure_stage = "",
+            redacted_summary = "SSO Session、/api/me、固定文字 AI 和正常 SSE 终止满足脱敏监测合同。",
+            target_accessed = true,
+            profile_configured = true,
+            session_state = AuthenticatedMonitorSessionStates.Authenticated,
+            unauthenticated_gate_checked = false,
+            unauthenticated_gate_passed = false,
+            authenticated_floating_checked = true,
+            authenticated_floating_visible = false,
+            authenticated = true,
+            account_present = true,
+            device_present = true,
+            ai_request_sent = true,
+            sse_started = true,
+            terminal_received = true,
+            tool_call_detected = false,
+            provider_or_key_input_required = false,
+            conversation_restored = true
+        });
+
+        var status = await CreateReader().ReadAsync();
+
+        Assert.True(status.IsAuthenticatedSessionUsable);
+        Assert.False(status.Surface.AuthenticatedFloatingVisible);
+    }
+
+    [Fact]
     public async Task Reauthentication_projection_round_trips_without_ai_request()
     {
         WriteStatus(new

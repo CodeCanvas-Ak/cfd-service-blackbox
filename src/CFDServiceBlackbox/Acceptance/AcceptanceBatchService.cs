@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using CFDServiceBlackbox.Execution;
 using CFDServiceBlackbox.Models;
+using CFDServiceBlackbox.Observability;
 using CFDServiceBlackbox.Storage;
 
 namespace CFDServiceBlackbox.Acceptance;
@@ -27,17 +28,20 @@ public sealed partial class AcceptanceBatchService : IAcceptanceBatchService
     private readonly AcceptanceBatchStore _store;
     private readonly IBlackboxRunManager _runs;
     private readonly TimeProvider _clock;
+    private readonly IAuthenticatedMonitorStatusReader? _authenticatedMonitor;
     private readonly SemaphoreSlim _mutationGate = new(1, 1);
     private int _initialized;
 
     public AcceptanceBatchService(
         IBlackboxEvidenceStore evidence,
         IBlackboxRunManager runs,
-        TimeProvider clock)
+        TimeProvider clock,
+        IAuthenticatedMonitorStatusReader? authenticatedMonitor = null)
     {
         _store = new AcceptanceBatchStore(evidence.RootDirectory);
         _runs = runs;
         _clock = clock;
+        _authenticatedMonitor = authenticatedMonitor;
     }
 
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
@@ -188,9 +192,14 @@ public sealed partial class AcceptanceBatchService : IAcceptanceBatchService
         if (batch.AutomatedEnvironment is not null && !SameEnvironment(batch.AutomatedEnvironment, environment))
             return Failure("ACCEPTANCE_RUN_ENVIRONMENT_MISMATCH", "运行环境与本批次已冻结的自动化环境不一致。");
         if (BlackboxCaseCatalog.FindScenario(track.ScenarioId)?.RequiresAuthenticatedBrowserSession == true)
-            return Failure(
-                "ACCEPTANCE_AUTHENTICATED_BROWSER_EVIDENCE_REQUIRED",
-                "该自动轨道的旧无状态 HTTP run 不能证明 Django Session；请使用对应的受控浏览器或人工证据轨道。");
+        {
+            var authenticated = _authenticatedMonitor is not null &&
+                (await _authenticatedMonitor.ReadAsync(cancellationToken).ConfigureAwait(false)).IsAuthenticatedSessionUsable;
+            if (!authenticated)
+                return Failure(
+                    "ACCEPTANCE_AUTHENTICATED_BROWSER_EVIDENCE_REQUIRED",
+                    "该自动轨道需要先通过认证浏览器 SSO/Django Session 门禁；未检测到可用认证 Session。");
+        }
 
         batch.AutomatedEnvironment ??= environment;
         track.RunId = run.RunId;

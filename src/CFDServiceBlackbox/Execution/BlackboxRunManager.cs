@@ -33,6 +33,7 @@ public sealed class BlackboxRunManager : IBlackboxRunManager, IAsyncDisposable
     private readonly BlackboxOptions _options;
     private readonly ILogger<BlackboxRunManager> _logger;
     private readonly OperationalMetrics _metrics;
+    private readonly IAuthenticatedMonitorStatusReader? _authenticatedMonitor;
     private readonly IReadOnlyDictionary<string, BlackboxScenarioDefinition> _scenarios;
     private readonly ConcurrentDictionary<string, RunHandle> _runs = new(StringComparer.OrdinalIgnoreCase);
     private readonly SemaphoreSlim _startGate = new(1, 1);
@@ -44,13 +45,15 @@ public sealed class BlackboxRunManager : IBlackboxRunManager, IAsyncDisposable
         BlackboxScenarioExecutor executor,
         BlackboxOptions? options = null,
         ILogger<BlackboxRunManager>? logger = null,
-        OperationalMetrics? metrics = null)
+        OperationalMetrics? metrics = null,
+        IAuthenticatedMonitorStatusReader? authenticatedMonitor = null)
     {
         _evidence = evidence;
         _executor = executor;
         _options = options ?? new BlackboxOptions();
         _logger = logger ?? NullLogger<BlackboxRunManager>.Instance;
         _metrics = metrics ?? new OperationalMetrics();
+        _authenticatedMonitor = authenticatedMonitor;
         _scenarios = BlackboxCaseCatalog.Scenarios.ToDictionary(item => item.Id, StringComparer.OrdinalIgnoreCase);
     }
 
@@ -78,11 +81,16 @@ public sealed class BlackboxRunManager : IBlackboxRunManager, IAsyncDisposable
 
         var scenario = _scenarios[scenarioId.Trim()];
         if (scenario.RequiresAuthenticatedBrowserSession)
-            return new BlackboxStartRunResult(
-                false,
-                null,
-                "AUTHENTICATED_BROWSER_SESSION_REQUIRED",
-                "该场景必须在真实 Playwright persistent browser/Django Session 轨道执行；本机无状态 Runner 未创建运行。");
+        {
+            var authenticated = _authenticatedMonitor is not null &&
+                (await _authenticatedMonitor.ReadAsync(cancellationToken).ConfigureAwait(false)).IsAuthenticatedSessionUsable;
+            if (!authenticated)
+                return new BlackboxStartRunResult(
+                    false,
+                    null,
+                    "AUTHENTICATED_BROWSER_SESSION_REQUIRED",
+                    "该场景需要先通过认证浏览器 SSO/Django Session 门禁；未检测到可用认证 Session，未创建运行。");
+        }
 
         await _startGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try

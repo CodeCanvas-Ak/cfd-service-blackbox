@@ -66,6 +66,22 @@ describe("AcceptanceSuitePanel", () => {
     expect(within(foundationTrack as HTMLElement).getByText("0/3")).toBeInTheDocument();
   });
 
+  it("enables an authenticated protected suite from the SSO gate summary", () => {
+    const onRun = vi.fn();
+    render(<AcceptanceSuitePanel
+      scenario={{ ...suite, enabled: false, requires_authenticated_browser_session: true, execution_surface: "AUTHENTICATED_BROWSER", blocked_reason: "AUTHENTICATED_BROWSER_SESSION_REQUIRED" }}
+      scenarios={scenarios}
+      authenticatedBrowserSessionReady
+      onRun={onRun}
+    />);
+
+    const button = screen.getByRole("button", { name: "运行全部 8 项检查" });
+    expect(button).toBeEnabled();
+    button.click();
+    expect(onRun).toHaveBeenCalledWith(suite.id);
+    expect(screen.queryByText(/持久浏览器 SSO\/Django Session/)).not.toBeInTheDocument();
+  });
+
   it("includes later registered scenarios in the run-all scope without changing the fixed suite run", () => {
     const onRunAll = vi.fn();
     const additional: BlackboxScenario = {

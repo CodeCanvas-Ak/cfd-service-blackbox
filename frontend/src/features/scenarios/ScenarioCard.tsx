@@ -1,6 +1,7 @@
 import type { BlackboxRun, BlackboxScenario } from "../../api/types";
 import { formatDateTime, getBlockedReasonLabel, getStateLabel, isTerminalState, normalizeState } from "../../constants/states";
 import { getScenarioPresentation } from "./scenarioPresentation";
+import { isScenarioEnabledForSession } from "../authentication/authenticationGate";
 import "./ScenarioCard.css";
 
 interface ScenarioCardProps {
@@ -13,11 +14,12 @@ interface ScenarioCardProps {
   activeScenarioId?: string | null;
   onViewActive?: () => void;
   onViewLatest?: (runId: string) => void;
+  authenticatedBrowserSessionReady?: boolean;
 }
 
-export function ScenarioCard({ scenario, activeRunId, latest, recentRuns = [], onRun, pendingScenarioId, activeScenarioId, onViewActive, onViewLatest }: ScenarioCardProps) {
+export function ScenarioCard({ scenario, activeRunId, latest, recentRuns = [], onRun, pendingScenarioId, activeScenarioId, onViewActive, onViewLatest, authenticatedBrowserSessionReady = false }: ScenarioCardProps) {
   const presentation = getScenarioPresentation(scenario);
-  const enabled = scenario.enabled === true;
+  const enabled = isScenarioEnabledForSession(scenario, authenticatedBrowserSessionReady);
   const pending = pendingScenarioId === scenario.id;
   const creatingRun = Boolean(pendingScenarioId);
   const active = Boolean(activeRunId && activeScenarioId === scenario.id);
