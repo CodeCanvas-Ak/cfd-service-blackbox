@@ -117,7 +117,7 @@ ProofBoard 的回归趋势和基线对比是 `/api/runs` 已提交历史的派�
 
 ## 验收批次契约
 
-当前 schema v2 批次固定包含 7 条自动化轨道和 11 条人工/外部证据轨道，共 18 条。Executor、Command、SSE 和 AI→Command 属于认证浏览器轨道；旧无状态 run 即使终态且完整，也会被 `ACCEPTANCE_AUTHENTICATED_BROWSER_EVIDENCE_REQUIRED` 拒绝并保持 `NOT_LINKED`。批次接口当前不桥接浏览器 Session 摘要，因此这些轨道保持 `INCOMPLETE`，不能伪造 `READY_FOR_OWNER_REVIEW`。历史 schema v2 证据继续兼容读取，schema v1 冻结只读。
+当前 schema v2 批次固定包含 7 条自动化轨道和 11 条人工/外部证据轨道，共 18 条。Executor、Command、SSE 和 AI→Command 属于认证浏览器轨道；旧无状态 run 即使终态且完整，也会被 `ACCEPTANCE_AUTHENTICATED_BROWSER_EVIDENCE_REQUIRED` 拒绝并保持 `NOT_LINKED`。新运行在认证摘要可用时由 Runner 将受保护 `/api/*` 请求交给 Playwright Session bridge，bridge 不导出 Cookie 或 `storageState`；认证缺失时仍保持 `INCOMPLETE` 并在创建/发送前阻断。历史 schema v2 证据继续兼容读取，schema v1 冻结只读。
 
 `ai_session` 新提交的 `PASSED` 材料除了 HTTP/SSE、事件、耗时、无工具/重试和会话持久化，还必须显式保存 `provider_or_key_input_not_required=true`；ProofBoard 以“无需用户输入 Provider / Model / API key”展示该事实。旧 schema v2 摘要缺少此字段时只读兼容并显示“历史材料未记录”，不会在加载时回写，也不能作为一次新的通过提交。
 
@@ -141,7 +141,7 @@ ProofBoard 的回归趋势和基线对比是 `/api/runs` 已提交历史的派�
 | 自动重试 | `0` |
 | 非 PASS 策略 | 暂停并等待人工复核 |
 
-新 v3 计划持久状态默认 `enabled=false`；旧配置中的 plan、weekdays、开关和授权不流入 v3，因此配置示例只保留初始北京时间和固定工作窗口。计划 API 接收授权引用后立即转为 `sha256:` 脱敏指纹，原引用不返回、不持久化。原有 cadence、时间窗、授权与去重合同继续兼容，但固定 suite 现要求真实浏览器 Session，生产 `StartAsync` 会在创建 `run_id` 前返回 `AUTHENTICATED_BROWSER_SESSION_REQUIRED`；调度器不桥接或复制 Session，也不发送目标请求。不接受任意 interval/cron、URL、Header、正文、Command ID 或场景数组。
+新 v3 计划持久状态默认 `enabled=false`；旧配置中的 plan、weekdays、开关和授权不流入 v3，因此配置示例只保留初始北京时间和固定工作窗口。计划 API 接收授权引用后立即转为 `sha256:` 脱敏指纹，原引用不返回、不持久化。原有 cadence、时间窗、授权与去重合同继续兼容，但固定 suite 现要求真实浏览器 Session；认证摘要不可用时生产 `StartAsync` 会在创建 `run_id` 前返回 `AUTHENTICATED_BROWSER_SESSION_REQUIRED`，可用时由执行器将受保护 API 请求交给 Session bridge。Bridge 不复制或导出 Session，不接受任意 interval/cron、URL、Header、正文、Command ID 或场景数组。
 
 调度器维持单活动 run：若手工或其他受控入口已有活动运行，本次 occurrence 标记为跳过，不进入队列；停机期间错过的时间点不在重启后补跑；一次 run 的状态轮询不算重试。`schedule_id + scheduled_for_utc` 形成 occurrence key，持久台账阻止进程重启后重复触发。
 
@@ -167,11 +167,11 @@ ProofBoard 的回归趋势和基线对比是 `/api/runs` 已提交历史的派�
 
 当前 Registry 共 11 个场景。suite 保留 46 项冻结兼容形状，仅用于历史证据读取、轨道展示和离线验证器；公开 Foundation 则按 2.0 方案独立为 4 项。增量统一映射到唯一 2.0 方案的 `PLAN2-*` requirement，并在 evidence v2 中保存 `requirement_id`。客户端不能创建 case、修改方法或替换路径。
 
-ProofBoard 继续显示冻结 `acceptance-suite.v2` 的历史证据，但 `/api/scenarios` 将它与其他受保护场景标记为 `AUTHENTICATED_BROWSER_SESSION_REQUIRED`；前端不会为这些场景提交无状态 run。公开 Foundation、Release 和技能包合同仍可按各自门禁独立运行。
+ProofBoard 继续显示冻结 `acceptance-suite.v2` 的历史证据；认证摘要可用时，前端允许提交受保护场景，Runner 通过 Playwright Session bridge 发送其固定 `/api/*` 请求。认证缺失时 `/api/scenarios` 返回 `AUTHENTICATED_BROWSER_SESSION_REQUIRED`，前端不会提交无状态 run。公开 Foundation、Release 和技能包合同仍可按各自门禁独立运行。
 
 ### `service.blackbox.acceptance-suite.v2`
 
-冻结的 46 项 suite 只用于轨道展示、历史证据读取和离线验证器 fixture。它包含 4 个旧 Foundation 受保护兼容 case，以及受保护 Executor 和 Command，因此整个 suite 标记为认证浏览器轨道；生产 RunManager 与 Executor 在创建/发送前双层阻断，不创建新 run、不访问目标。公开 Foundation 的生产执行路径只有 4 项。
+冻结的 46 项 suite 保留轨道展示、历史证据读取和离线验证器 fixture。它包含 4 个旧 Foundation 受保护兼容 case，以及受保护 Executor 和 Command，因此整个 suite 标记为认证浏览器轨道；认证摘要可用时，生产 RunManager 与 Executor 将受保护 API 请求路由到浏览器 bridge，认证缺失时在创建/发送前双层阻断并保持零目标请求。公开 Foundation 的生产执行路径只有 4 项。
 
 ### `service.blackbox.foundation.v3`
 
