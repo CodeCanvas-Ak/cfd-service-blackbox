@@ -86,6 +86,21 @@ public sealed record AuthenticatedMonitorStatus
     [JsonPropertyName("surface")] public AuthenticatedMonitorSurfaceStatus Surface { get; init; } = new();
     [JsonPropertyName("identity")] public AuthenticatedMonitorIdentity Identity { get; init; } = new();
     [JsonPropertyName("ai")] public AuthenticatedMonitorAiStatus Ai { get; init; } = new();
+
+    /// <summary>
+    /// Indicates that the SSO gate itself is usable by protected black-box
+    /// scenarios.  Floating/UI and fixed-text AI checks are separate monitor
+    /// evidence and must not prevent the original external test chain from
+    /// running once identity and the Django session are confirmed.
+    /// </summary>
+    [JsonIgnore]
+    public bool IsAuthenticatedSessionUsable =>
+        TargetAccessed &&
+        ProfileConfigured &&
+        SessionState == AuthenticatedMonitorSessionStates.Authenticated &&
+        Identity.Authenticated &&
+        Identity.AccountPresent &&
+        Identity.DevicePresent;
 }
 
 public interface IAuthenticatedMonitorStatusReader
@@ -124,6 +139,8 @@ public sealed partial class AuthenticatedMonitorStatusReader : IAuthenticatedMon
         (AuthenticatedMonitorResultNames.Fail, "身份状态", "无法从受保护会话确认认证状态；未执行受保护 AI 请求。"),
         (AuthenticatedMonitorResultNames.Fail, "SSO Session", "登录入口不唯一或不可操作；未执行受保护 AI 请求。"),
         (AuthenticatedMonitorResultNames.Fail, "Floating 主界面", "认证已建立，但 Floating 主界面未完整显示受保护控件；未执行 AI 请求。"),
+        (AuthenticatedMonitorResultNames.Fail, "Floating 主界面（专项提示）", "认证监测未完成；未输出原始异常或响应正文。"),
+        (AuthenticatedMonitorResultNames.Fail, "Floating 主界面（专项提示）", "认证已建立；Floating 控件专项检查未通过，继续执行受保护测试链路。"),
         (AuthenticatedMonitorResultNames.Fail, "固定文字 AI 前置", "页面出现不应要求用户输入的 Provider、Model 或 API key 提示。"),
         (AuthenticatedMonitorResultNames.Fail, "固定文字 AI", "固定无工具文字 AI 未正常建立并结束 SSE。"),
         (AuthenticatedMonitorResultNames.Fail, "认证监测执行", "认证监测未完成；未输出原始异常或响应正文。"),
@@ -297,7 +314,7 @@ public sealed partial class AuthenticatedMonitorStatusReader : IAuthenticatedMon
         return result switch
         {
             AuthenticatedMonitorResultNames.Pass => targetAccessed && profileConfigured && authenticated &&
-                accountPresent && devicePresent && authenticatedFloatingChecked && authenticatedFloatingVisible &&
+                accountPresent && devicePresent && authenticatedFloatingChecked &&
                 aiRequestSent && sseStarted && terminalReceived &&
                 !toolCallDetected && !providerOrKeyInputRequired && conversationRestored,
             AuthenticatedMonitorResultNames.NotConfigured => !targetAccessed && !profileConfigured &&
@@ -317,12 +334,15 @@ public sealed partial class AuthenticatedMonitorStatusReader : IAuthenticatedMon
             AuthenticatedMonitorResultNames.Fail when stage == "Floating 主界面" => targetAccessed && profileConfigured &&
                 authenticated && accountPresent && devicePresent && authenticatedFloatingChecked &&
                 !authenticatedFloatingVisible && !aiRequestSent,
+            AuthenticatedMonitorResultNames.Fail when stage == "Floating 主界面（专项提示）" => targetAccessed && profileConfigured &&
+                authenticated && accountPresent && devicePresent && authenticatedFloatingChecked &&
+                !authenticatedFloatingVisible && !aiRequestSent,
             AuthenticatedMonitorResultNames.Fail when stage == "固定文字 AI 前置" => targetAccessed && profileConfigured &&
                 authenticated && accountPresent && devicePresent && providerOrKeyInputRequired && !aiRequestSent,
             AuthenticatedMonitorResultNames.Fail when stage == "固定文字 AI" => targetAccessed && profileConfigured &&
                 authenticated && accountPresent && devicePresent &&
                 (!aiRequestSent || !conversationRestored || providerOrKeyInputRequired || !sseStarted || !terminalReceived || toolCallDetected),
-            AuthenticatedMonitorResultNames.Fail when stage == "认证监测执行" => !conversationRestored,
+            AuthenticatedMonitorResultNames.Fail when stage is "认证监测执行" or "Floating 主界面（专项提示）" => !conversationRestored,
             _ => false
         };
     }

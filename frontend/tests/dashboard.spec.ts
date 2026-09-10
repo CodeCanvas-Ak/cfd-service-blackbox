@@ -154,6 +154,24 @@ test("the frozen suite stays visible but cannot start without an authenticated b
   expect(runPosts).toBe(0);
 });
 
+test("the protected suite becomes actionable when the auth monitor confirms the SSO session", async ({ page }) => {
+  const suiteId = "service.blackbox.acceptance-suite.v2";
+  const suite = { id: suiteId, title: "正式服务器主线验收批次", is_suite: true, case_ids: ["F3-01"], enabled: false, execution_surface: "AUTHENTICATED_BROWSER", requires_authenticated_browser_session: true, blocked_reason: "AUTHENTICATED_BROWSER_SESSION_REQUIRED" };
+  const run = { run_id: "auth-suite-run", scenario_id: suiteId, state: "RUNNING", started_at_utc: "2026-09-10T05:00:00Z", steps: [] };
+  await page.route("**/api/auth-monitor/status", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ schema_version: 1, monitor_name: "Copilot for Design 认证与固定文字 AI 监测", result: "Fail", observed_at_utc: "2026-09-10T05:00:00Z", target_accessed: true, profile_configured: true, session_state: "AUTHENTICATED", surface: { unauthenticated_gate_checked: true, unauthenticated_gate_passed: true, authenticated_floating_checked: true, authenticated_floating_visible: false }, identity: { authenticated: true, account_present: true, device_present: true }, ai: { request_sent: false, sse_started: false, terminal_received: false, tool_call_detected: false, provider_or_key_input_required: false, conversation_restored: false }, failure_stage: "Floating 主界面（专项提示）", redacted_summary: "SSO Session 已认证。" }) }));
+  await page.route("**/api/status", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ service: "online", state: "READY", active_run_id: null, target_access_enabled: true, target_service_configured: true, readonly_access_enabled: true }) }));
+  await page.route("**/api/scenarios", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([suite]) }));
+  await page.route(/\/api\/runs(?:\?.*)?$/, (route) => route.request().method() === "POST"
+    ? route.fulfill({ status: 202, contentType: "application/json", body: JSON.stringify(run) })
+    : route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ runs: [], warnings: [] }) }));
+
+  await page.goto("/#scenarios");
+  const button = page.getByRole("button", { name: "运行全部 1 项检查" });
+  await expect(button).toBeEnabled();
+  await button.click();
+  await expect(page.getByRole("dialog")).toContainText("auth-suite-run");
+});
+
 test("terminal results remain reachable from both scenario cards", async ({ page }) => {
   const scenarios = [
     { id: "scenario.foundation", title: "Foundation", enabled: true },

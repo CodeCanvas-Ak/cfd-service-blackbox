@@ -21,14 +21,16 @@ public sealed class BlackboxScenarioExecutor
     private readonly ILogger<BlackboxScenarioExecutor> _logger;
     private readonly OperationalMetrics _metrics;
     private readonly bool _allowAuthenticatedBrowserFixture;
+    private readonly IAuthenticatedMonitorStatusReader? _authenticatedMonitor;
 
     public BlackboxScenarioExecutor(
         BlackboxOptions options,
         IBlackboxEvidenceStore evidence,
         IBlackboxTransport transport,
         ILogger<BlackboxScenarioExecutor>? logger = null,
-        OperationalMetrics? metrics = null)
-        : this(options, evidence, transport, logger, metrics, allowAuthenticatedBrowserFixture: false)
+        OperationalMetrics? metrics = null,
+        IAuthenticatedMonitorStatusReader? authenticatedMonitor = null)
+        : this(options, evidence, transport, logger, metrics, allowAuthenticatedBrowserFixture: false, authenticatedMonitor: authenticatedMonitor)
     {
     }
 
@@ -38,7 +40,8 @@ public sealed class BlackboxScenarioExecutor
         IBlackboxTransport transport,
         ILogger<BlackboxScenarioExecutor>? logger,
         OperationalMetrics? metrics,
-        bool allowAuthenticatedBrowserFixture)
+        bool allowAuthenticatedBrowserFixture,
+        IAuthenticatedMonitorStatusReader? authenticatedMonitor = null)
     {
         _options = options;
         _evidence = evidence;
@@ -46,6 +49,7 @@ public sealed class BlackboxScenarioExecutor
         _logger = logger ?? NullLogger<BlackboxScenarioExecutor>.Instance;
         _metrics = metrics ?? new OperationalMetrics();
         _allowAuthenticatedBrowserFixture = allowAuthenticatedBrowserFixture;
+        _authenticatedMonitor = authenticatedMonitor;
     }
 
     internal static BlackboxScenarioExecutor CreateAuthenticatedFixtureForTests(
@@ -64,11 +68,16 @@ public sealed class BlackboxScenarioExecutor
 
         if (!_allowAuthenticatedBrowserFixture &&
             BlackboxCaseCatalog.FindScenario(run.ScenarioId)?.RequiresAuthenticatedBrowserSession == true)
-            return await BlockAsync(
-                run,
-                "AUTHENTICATED_BROWSER_SESSION_REQUIRED",
-                "该场景必须在真实 Playwright persistent browser/Django Session 轨道执行；无状态 Transport 未发送请求。",
-                cancellationToken).ConfigureAwait(false);
+        {
+            var authenticated = _authenticatedMonitor is not null &&
+                (await _authenticatedMonitor.ReadAsync(cancellationToken).ConfigureAwait(false)).IsAuthenticatedSessionUsable;
+            if (!authenticated)
+                return await BlockAsync(
+                    run,
+                    "AUTHENTICATED_BROWSER_SESSION_REQUIRED",
+                    "该场景需要先通过认证浏览器 SSO/Django Session 门禁；未检测到可用认证 Session，未发送请求。",
+                    cancellationToken).ConfigureAwait(false);
+        }
 
         if (!_options.HasFoundationAccess)
         {

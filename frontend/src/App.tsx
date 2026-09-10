@@ -28,6 +28,7 @@ import { blockedReasonLabels, countStepStates, formatDateTime, formatDuration, g
 import { AutomatedSuiteScheduleId } from "./api/types";
 import { blackboxApi } from "./api/blackboxApi";
 import { AuthenticatedMonitorStatus } from "./features/authentication/AuthenticatedMonitorStatus";
+import { isAuthenticatedBrowserSessionReady, isScenarioEnabledForSession } from "./features/authentication/authenticationGate";
 
 const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 2_000 } } });
 const dashboardSections = ["overview", "scenarios", "schedules", "runs", "comparison", "evidence"] as const;
@@ -101,6 +102,7 @@ function Dashboard() {
   const targetAccessAuthorized = status.data?.target_access_enabled === true;
   const targetServiceConfigured = status.data?.target_service_configured === true;
   const readonlyAccessAuthorized = status.data?.readonly_access_enabled === true;
+  const authenticatedBrowserSessionReady = isAuthenticatedBrowserSessionReady(authMonitor.data);
   const targetReady = targetAccessAuthorized && targetServiceConfigured;
   const gateReason = status.data?.readonly_access_blocked_reason ? blockedReasonLabels[status.data.readonly_access_blocked_reason] || "Executor/Command 场景当前未获授权。" : status.data?.target_access_blocked_reason ? blockedReasonLabels[status.data.target_access_blocked_reason] || "当前目标访问未获授权。" : null;
   const statusMessage = status.error ? (status.data ? "本次读取失败，以下指标保留上次已读取状态。" : status.error instanceof Error ? status.error.message : "本机服务状态读取失败。") : gateReason || "状态、场景和历史均通过同源 API 读取。";
@@ -130,7 +132,8 @@ function Dashboard() {
   const runAllScenarios = async () => {
     if (activeId || pendingScenarioId || runAllActive || createRun.isPending || !suiteScenario) return;
     const includedIds = new Set(suiteScenario.included_scenario_ids || []);
-    const scenarioIds = [suiteScenario.id, ...individualScenarioItems.filter((scenario) => scenario.enabled === true && !includedIds.has(scenario.id)).map((scenario) => scenario.id)];
+    if (!isScenarioEnabledForSession(suiteScenario, authenticatedBrowserSessionReady)) return;
+    const scenarioIds = [suiteScenario.id, ...individualScenarioItems.filter((scenario) => isScenarioEnabledForSession(scenario, authenticatedBrowserSessionReady) && !includedIds.has(scenario.id)).map((scenario) => scenario.id)];
     setActionError(null);
     setRunAllActive(true);
     try {
@@ -202,7 +205,7 @@ function Dashboard() {
     <ScheduleStatus schedules={schedules.data?.schedules} scenarios={scenarioItems} occurrences={scheduleOccurrences.data?.occurrences} occurrencesLoading={scheduleOccurrences.isLoading} occurrencesError={scheduleOccurrences.error} loading={schedules.isLoading} error={schedules.error} visible={activeSection === "schedules"} onRetry={() => void schedules.refetch()} onRetryOccurrences={() => void scheduleOccurrences.refetch()} savingScheduleId={updateSchedule.isPending ? updateSchedule.variables?.scheduleId : null} revokingScheduleId={revokeScheduleAuthorization.isPending ? revokeScheduleAuthorization.variables : null} resumingScheduleId={resumeSchedule.isPending ? resumeSchedule.variables : null} onSave={(scheduleId, request) => updateSchedule.mutateAsync({ scheduleId, request })} onRevokeAuthorization={(scheduleId) => revokeScheduleAuthorization.mutateAsync(scheduleId)} onResume={(scheduleId) => resumeSchedule.mutateAsync(scheduleId)} onViewRun={viewRun} />
     </div>
     <div className="module-page" hidden={activeSection !== "scenarios"}>
-    <section id="scenarios"><div className="section-heading section-heading-spaced"><div><span className="eyebrow">TEST CATALOG</span><h2>检查场景</h2></div></div>{scenarios.isLoading && !scenarios.data ? <LoadingState message="正在读取检查范围…" /> : scenarios.error && !scenarios.data ? <ErrorState message="检查场景读取失败。" onRetry={() => void scenarios.refetch()} /> : <>{scenarios.error && <div className="query-stale-warning" role="status">检查场景刷新失败，仍显示上次读取结果。<button type="button" className="button-quiet" onClick={() => void scenarios.refetch()}>重新读取</button></div>}{suiteScenario ? <AcceptanceSuitePanel scenario={suiteScenario} scenarios={scenarioItems} latestByScenario={latestByScenario} activeRun={activeRun} activeRunId={activeId} latest={latestByScenario.get(suiteScenario.id)} pendingScenarioId={pendingScenarioId} runAllActive={runAllActive} onRun={runScenario} onRunAll={() => void runAllScenarios()} onViewRun={setSelectedRunId} /> : null}<div className="scenario-list">{individualScenarioItems.map((scenario) => <ScenarioCard key={scenario.id} scenario={scenario} activeRunId={activeId || (runAllActive ? "run-all" : null)} activeScenarioId={activeRun?.scenario_id} latest={latestByScenario.get(scenario.id)} recentRuns={recentRunsByScenario.get(scenario.id)} onRun={runScenario} pendingScenarioId={pendingScenarioId} onViewActive={() => activeId && setSelectedRunId(activeId)} onViewLatest={setSelectedRunId} />)}</div></>}</section>
+    <section id="scenarios"><div className="section-heading section-heading-spaced"><div><span className="eyebrow">TEST CATALOG</span><h2>检查场景</h2></div></div>{scenarios.isLoading && !scenarios.data ? <LoadingState message="正在读取检查范围…" /> : scenarios.error && !scenarios.data ? <ErrorState message="检查场景读取失败。" onRetry={() => void scenarios.refetch()} /> : <>{scenarios.error && <div className="query-stale-warning" role="status">检查场景刷新失败，仍显示上次读取结果。<button type="button" className="button-quiet" onClick={() => void scenarios.refetch()}>重新读取</button></div>}{suiteScenario ? <AcceptanceSuitePanel scenario={suiteScenario} scenarios={scenarioItems} latestByScenario={latestByScenario} activeRun={activeRun} activeRunId={activeId} latest={latestByScenario.get(suiteScenario.id)} pendingScenarioId={pendingScenarioId} runAllActive={runAllActive} authenticatedBrowserSessionReady={authenticatedBrowserSessionReady} onRun={runScenario} onRunAll={() => void runAllScenarios()} onViewRun={setSelectedRunId} /> : null}<div className="scenario-list">{individualScenarioItems.map((scenario) => <ScenarioCard key={scenario.id} scenario={scenario} activeRunId={activeId || (runAllActive ? "run-all" : null)} activeScenarioId={activeRun?.scenario_id} latest={latestByScenario.get(scenario.id)} recentRuns={recentRunsByScenario.get(scenario.id)} onRun={runScenario} pendingScenarioId={pendingScenarioId} onViewActive={() => activeId && setSelectedRunId(activeId)} onViewLatest={setSelectedRunId} authenticatedBrowserSessionReady={authenticatedBrowserSessionReady} />)}</div></>}</section>
     </div>
     <div className="module-page" hidden={activeSection !== "runs"}>
     <section id="runs">

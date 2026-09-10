@@ -32,16 +32,19 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
     private readonly IBlackboxRunManager _runs;
     private readonly TimeProvider _clock;
     private readonly BlackboxScheduleStore _store;
+    private readonly IAuthenticatedMonitorStatusReader? _authenticatedMonitor;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly TimeZoneInfo _timeZone;
+    private volatile bool _authenticatedSessionUsable;
     private int _initialized;
 
-    public BlackboxScheduleService(BlackboxOptions options, IBlackboxRunManager runs, IBlackboxEvidenceStore evidence, TimeProvider? clock = null)
+    public BlackboxScheduleService(BlackboxOptions options, IBlackboxRunManager runs, IBlackboxEvidenceStore evidence, TimeProvider? clock = null, IAuthenticatedMonitorStatusReader? authenticatedMonitor = null)
     {
         _options = options;
         _runs = runs;
         _clock = clock ?? TimeProvider.System;
         _store = new BlackboxScheduleStore(evidence.RootDirectory);
+        _authenticatedMonitor = authenticatedMonitor;
         _timeZone = ResolveChinaTimeZone();
     }
 
@@ -85,6 +88,7 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
 
     public async Task TickAsync(CancellationToken cancellationToken = default)
     {
+        await RefreshAuthenticationAsync(cancellationToken).ConfigureAwait(false);
         await InitializeAsync(cancellationToken).ConfigureAwait(false);
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -175,6 +179,7 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
 
     public async Task<IReadOnlyList<BlackboxScheduleSnapshot>> ListAsync(CancellationToken cancellationToken = default)
     {
+        await RefreshAuthenticationAsync(cancellationToken).ConfigureAwait(false);
         await InitializeAsync(cancellationToken).ConfigureAwait(false);
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -457,8 +462,15 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
         var scenario = _runs.Scenarios.SingleOrDefault(item =>
             string.Equals(item.Id, BlackboxScheduleConstants.ScenarioId, StringComparison.OrdinalIgnoreCase));
         if (scenario is null) return "SCHEDULE_SCENARIO_NOT_REGISTERED";
-        if (scenario.RequiresAuthenticatedBrowserSession) return "AUTHENTICATED_BROWSER_SESSION_REQUIRED";
+        if (scenario.RequiresAuthenticatedBrowserSession && !_authenticatedSessionUsable)
+            return "AUTHENTICATED_BROWSER_SESSION_REQUIRED";
         return _options.ReadOnlyBlockedReason ?? _options.ReleaseBlockedReason;
+    }
+
+    private async Task RefreshAuthenticationAsync(CancellationToken cancellationToken)
+    {
+        _authenticatedSessionUsable = _authenticatedMonitor is not null &&
+            (await _authenticatedMonitor.ReadAsync(cancellationToken).ConfigureAwait(false)).IsAuthenticatedSessionUsable;
     }
 
     private bool TryBuildAuthorization(BlackboxScheduleAuthorizationRequest? request, out BlackboxScheduleAuthorization? authorization, out BlackboxScheduleUpdateResult? error)
