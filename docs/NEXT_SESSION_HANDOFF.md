@@ -15,7 +15,7 @@
 - 当前工作基线：`main` 已包含 PR #52 的认证适配合并结果；后续改动继续从最新 `main` 创建 topic branch。
 - PR #52 已通过 `quality` 并按 `--rebase` 合并；本地与 `origin/main` 当前均为合并后的提交。
 - 当前唯一正式输入是 [`reference/revit-executor-test-plan2.0.md`](./reference/revit-executor-test-plan2.0.md)。两份 2.0 之前的旧方案已删除，仓库文档、目录树和事实路由均已迁移到 2.0。
-- .NET Runner 保持无状态 HTTP Runner，没有新增 API key、Bearer、Cookie、`storageState` 或浏览器凭据桥接。受保护场景由 `AUTHENTICATED_BROWSER` 门禁阻断，不能把 `X-Device-MAC` 单独视为认证成功。
+- .NET Runner 对公开入口继续使用无状态 HTTP；受保护 `/api/*` 请求经独立 Node Playwright persistent-context bridge 复用人工登录的 Django Session。Bridge 只通过 stdin/stdout 传递脱敏请求/响应，不导出 Cookie、`storageState` 或 Token；不能把 `X-Device-MAC` 单独视为认证成功。
 - 认证流程使用独立 Playwright 持久浏览器轨道；只接受绝对路径 `CFD_MONITOR_PROFILE_DIR` 和显式启用开关，目标、未登录门禁、SSO、`/api/me`、Floating 页面和固定无工具文字 AI 流程均为固定合同。
 
 ## 2. 前后台与页面同步
@@ -66,4 +66,3 @@
 2. 由项目所有者在原 `CFD_MONITOR_PROFILE_DIR` Profile 中完成 SSO/MFA 后，重跑固定认证监测，保存新的脱敏状态并复核 ProofBoard 与状态门户。
 3. 认证通过后继续固定无工具文字 AI、SSE 终态与会话恢复；再按独立门禁推进 WebSocket、Revit、只读 Command 和业务 Oracle。
 4. 每项继续使用唯一证据记录；不得用历史结果或其他轨道结果补写未执行步骤。
-

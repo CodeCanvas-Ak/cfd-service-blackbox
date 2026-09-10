@@ -146,7 +146,7 @@ IIS/ARR 示例位于 [`deploy/iis/CFDServiceBlackbox.StatusPortal.web.config.exa
 | `service.blackbox.revit-command-skill-package.v1` | P0-20，14 项 | canonical 20160 字节 ZIP/安全头/内容，非 GET 405，旧 static 别名全方法 404 |
 | `service.blackbox.agent-command-surface.v1` | PLAN2-6.3/9.1，5 项 | 非法 JSON、command list/schema、兼容页 POST 与未知文件拒绝；受保护 Agent 调用只允许认证浏览器轨道 |
 
-Registry 共 11 个场景。`acceptance-suite.v2` 与 schema v2 验收批次保留旧形状用于历史读取，但 suite 与 Executor、Command、SSE、AI、Agent 场景均标记为 `AUTHENTICATED_BROWSER`；`/api/scenarios` 显示其不可由无状态 Runner 运行，RunManager 和 Executor 双层阻断并保持零目标请求。ProofBoard 仍显示历史结果和轨道归属，只允许公开场景创建新无状态 run。完整请求和断言见 [`BLACKBOX.md`](./BLACKBOX.md)。
+Registry 共 11 个场景。`acceptance-suite.v2` 与 schema v2 验收批次保留旧形状用于历史读取，但 suite 与 Executor、Command、SSE、AI、Agent 场景均标记为 `AUTHENTICATED_BROWSER`；认证摘要可用时，RunManager/Executor 将受保护 `/api/*` 请求路由到 Playwright Session bridge，公开 landing/download 仍走无状态 HTTP；认证缺失时保持双层阻断并零目标请求。ProofBoard 仍显示历史结果和轨道归属。完整请求和断言见 [`BLACKBOX.md`](./BLACKBOX.md)。
 
 ## 5. 关键模块
 
