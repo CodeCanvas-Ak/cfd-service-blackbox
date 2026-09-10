@@ -12,7 +12,7 @@ function fail(code, type) {
 }
 
 function validPath(value) {
-  if (typeof value !== "string" || !value.startsWith("/") || value.includes("\\") || value.includes("..") || value.includes("://") || value.includes("?") || value.includes("#")) return false;
+  if (typeof value !== "string" || !value.startsWith("/") || value.includes("\\") || value.includes("..") || value.includes("://") || value.includes("#")) return false;
   try {
     const decoded = decodeURIComponent(value);
     return !decoded.includes("\\") && !decoded.includes("..") && !decoded.includes("://");
