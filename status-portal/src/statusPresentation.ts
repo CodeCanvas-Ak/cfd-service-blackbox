@@ -7,6 +7,7 @@ export const CHECK_NAMES: Record<CheckKey, string> = {
   executor: "Executor 运行",
   "command-isolation": "命令隔离",
   "ai-session": "AI 会话链路",
+  "ai-service-connectivity": "AI 服务连通性",
   "skill-package": "技能包可用性",
 };
 

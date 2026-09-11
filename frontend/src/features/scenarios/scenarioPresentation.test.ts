@@ -9,6 +9,7 @@ const expectedKnownScenarios = {
   "service.blackbox.command-readonly.v3": "Revit 信息读取检查",
   "service.blackbox.sse-negative.v2": "异常请求处理检查",
   "service.blackbox.ai-command-orchestration.v1": "AI 命令编排检查",
+  "service.blackbox.ai-service-connectivity.v1": "AI 服务连通性",
   "service.blackbox.command-concurrency.v1": "同一设备命令隔离检查",
   "service.blackbox.ai-command-orchestration.v2": "AI 会话连续性检查",
   "service.blackbox.agent-command-surface.v1": "命令接口安全检查",
@@ -51,6 +52,7 @@ describe("scenario presentation", () => {
 
   it("marks the AI orchestration and skill package scenarios with stable badges", () => {
     expect(getScenarioPresentation({ id: "service.blackbox.ai-command-orchestration.v1" }).badge).toBe("AI · Command");
+    expect(getScenarioPresentation({ id: "service.blackbox.ai-service-connectivity.v1" }).badge).toBe("AI 服务");
     expect(getScenarioPresentation({ id: "service.blackbox.revit-command-skill-package.v1" }).badge).toBe("下载契约");
   });
 });

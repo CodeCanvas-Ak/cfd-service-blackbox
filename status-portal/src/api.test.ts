@@ -47,6 +47,25 @@ describe("public API client", () => {
     );
   });
 
+  it("accepts the registered AI service connectivity check key", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        ...validDetail(),
+        key: "ai-service-connectivity",
+        name: "AI 服务连通性",
+        state: "UNKNOWN",
+      }),
+    } as Response);
+
+    await getCheckDetail("ai-service-connectivity");
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/v1/checks/ai-service-connectivity",
+      expect.objectContaining({ method: "GET", credentials: "omit" }),
+    );
+  });
+
   it("rejects malformed history day counts", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue({
       ok: true,
@@ -112,7 +131,7 @@ function validOverview() {
   return {
     state: "UNKNOWN", headline: "状态未知", summary: "暂无", source_available: false,
     generated_at_utc: "2026-09-07T00:00:00Z", source_data_at_utc: null, valid_until_utc: null,
-    last_complete_check_at_utc: null, covered_checks: 0, total_checks: 7,
+    last_complete_check_at_utc: null, covered_checks: 0, total_checks: 8,
     recent_passed_rounds: 0, recent_round_count: 0, environment_ready: false,
     evidence_healthy: false, recent_rounds: [], checks: [],
     authenticated_browser: validAuthenticatedBrowser(),
