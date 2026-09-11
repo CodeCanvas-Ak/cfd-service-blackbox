@@ -22,7 +22,9 @@ public sealed class BlackboxOptions
     // internal address and accidentally enable network access.
     public string TargetServiceBaseUrl { get; set; } = string.Empty;
     public string AiServiceBaseUrl { get; set; } = ApprovedAiServiceUrl;
-    public bool AiConnectivityEnabled { get; set; }
+    // The endpoint is registered by default; an API key is still required at
+    // runtime and is never read from configuration or persisted.
+    public bool AiConnectivityEnabled { get; set; } = true;
     public string? TestDeviceId { get; set; }
     public bool AllowExecutorObservation { get; set; }
     public bool AllowCommandTests { get; set; }
