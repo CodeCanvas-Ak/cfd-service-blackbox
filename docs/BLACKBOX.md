@@ -165,7 +165,7 @@ ProofBoard 的回归趋势和基线对比是 `/api/runs` 已提交历史的派�
 
 ## 当前登记场景
 
-除正式服务器场景外，`service.blackbox.ai-connectivity.v1` 登记了 Youngala
+除正式服务器场景外，`service.blackbox.ai-service-connectivity.v1` 登记了 Youngala
 `https://sub.youngala.com/v1/responses` 的只读连通性探测。探测固定使用
 `gpt-5.2` 与短文本“回复 OK”，禁用工具、联网、文件、图像和存储，超时 15 秒。
 API Key 仅可通过本机 loopback 控制面临时注入内存，既不写入配置/运行证据，也不记录
