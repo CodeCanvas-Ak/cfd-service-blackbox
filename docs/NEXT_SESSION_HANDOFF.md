@@ -30,8 +30,8 @@
 
 ## 3. 当前本机运行态
 
-- `127.0.0.1:43120`：本项目 `CFDServiceBlackbox.exe`，PID `34392`；`GET /api/status` 返回 `READY`，无 active run。
-- `127.0.0.1:43121`：本项目 `CFDServiceBlackbox.StatusPortal.exe`，PID `7596`；总状态为 `ATTENTION`，七项固定检查当前覆盖 `0/7`。
+- `127.0.0.1:43120`：本项目 `CFDServiceBlackbox.exe`，PID `47684`；`GET /api/status` 返回 `READY`，无 active run。
+- `127.0.0.1:43121`：本项目 `CFDServiceBlackbox.StatusPortal.exe`，PID `28596`；总状态仍以门户实时读取为准。
 - 后台当前配置允许已登记目标和各受控轨道；执行事实仍以对应 run 或脱敏监测记录为准。
 - PID、监听和状态均属易变事实；继续操作前重新确认进程路径和 API 响应。
 
