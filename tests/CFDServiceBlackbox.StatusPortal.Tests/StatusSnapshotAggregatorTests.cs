@@ -14,7 +14,7 @@ public sealed class StatusSnapshotAggregatorTests
         var overview = Aggregate(Source(Round("mon_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "PASSED", "VERIFIED")));
 
         Assert.Equal(PublicStatusState.HEALTHY, overview.State);
-        Assert.Equal(7, overview.CoveredChecks);
+        Assert.Equal(8, overview.CoveredChecks);
         Assert.Equal(1, overview.RecentPassedRounds);
         Assert.True(overview.EnvironmentReady);
         Assert.True(overview.EvidenceHealthy);
@@ -251,7 +251,7 @@ public sealed class StatusSnapshotAggregatorTests
         var overview = Aggregate(source);
 
         Assert.Equal(5, overview.RecentRoundCount);
-        Assert.Equal(DateTimeOffset.Parse("2026-09-07T00:07:00Z"), overview.LastCompleteCheckAtUtc);
+        Assert.Equal(DateTimeOffset.Parse("2026-09-07T00:08:00Z"), overview.LastCompleteCheckAtUtc);
         Assert.Equal(DateTimeOffset.Parse("2026-09-07T02:30:00Z"), overview.ValidUntilUtc);
     }
 
@@ -287,7 +287,7 @@ public sealed class StatusSnapshotAggregatorTests
 
         var overview = Aggregate(Source(runs));
 
-        Assert.Equal(7, overview.CoveredChecks);
+        Assert.Equal(8, overview.CoveredChecks);
         Assert.Equal(PublicStatusState.HEALTHY, overview.State);
     }
 

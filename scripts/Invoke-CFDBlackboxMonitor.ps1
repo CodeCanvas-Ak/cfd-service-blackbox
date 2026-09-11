@@ -29,6 +29,7 @@ $profiles = @{
             [ordered]@{ Id = 'service.blackbox.executor-readonly.v3'; Stage = 'Executor/Registry' }
             [ordered]@{ Id = 'service.blackbox.command-concurrency.v1'; Stage = '同设备 Command 串行与隔离' }
             [ordered]@{ Id = 'service.blackbox.ai-command-orchestration.v2'; Stage = 'AI 编排与会话恢复' }
+            [ordered]@{ Id = 'service.blackbox.ai-service-connectivity.v1'; Stage = 'AI 服务连通性' }
             [ordered]@{ Id = 'service.blackbox.revit-command-skill-package.v1'; Stage = '技能包' }
         )
     }
