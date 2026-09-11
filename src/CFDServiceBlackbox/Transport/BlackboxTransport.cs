@@ -113,7 +113,7 @@ public sealed class AuthenticatedBrowserTransport : IBlackboxTransport
         // command-concurrency scenario can dispatch two requests together;
         // serialize context ownership so the second request waits for the
         // first instead of failing with an opaque profile-lock error.
-        var profileKey = Path.GetFullPath(profile);
+        var profileKey = Path.GetFullPath(profile!);
         var profileGate = ProfileGates.GetOrAdd(profileKey, static _ => new SemaphoreSlim(1, 1));
         await profileGate.WaitAsync(cancellationToken).ConfigureAwait(false);
 
@@ -160,8 +160,7 @@ public sealed class AuthenticatedBrowserTransport : IBlackboxTransport
             if (process.ExitCode != 0 || string.IsNullOrWhiteSpace(stdout))
                 return Failure("AUTHENTICATED_BROWSER_TRANSPORT_FAILED", "BridgeProcessFailed");
 
-            var response = JsonSerializer.Deserialize<BrowserResponsePayload>(stdout,
-                new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            var response = DeserializeBridgeResponse(stdout);
             return response?.ToBlackboxResponse() ?? Failure("AUTHENTICATED_BROWSER_TRANSPORT_FAILED", "InvalidBridgeResponse");
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
@@ -174,7 +173,12 @@ public sealed class AuthenticatedBrowserTransport : IBlackboxTransport
             TryKill(process);
             throw;
         }
-        catch (Exception ex) when (ex is InvalidOperationException or IOException or JsonException)
+        catch (JsonException ex)
+        {
+            TryKill(process);
+            return Failure("AUTHENTICATED_BROWSER_TRANSPORT_FAILED", $"JsonException@{ex.BytePositionInLine}");
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException)
         {
             TryKill(process);
             return Failure("AUTHENTICATED_BROWSER_TRANSPORT_FAILED", ex.GetType().Name);
@@ -219,6 +223,18 @@ public sealed class AuthenticatedBrowserTransport : IBlackboxTransport
     private static BlackboxResponse Failure(string code, string type) =>
         new(false, null, null, 0, string.Empty, code, type);
 
+    private static BrowserResponsePayload? DeserializeBridgeResponse(string stdout)
+    {
+        // The bridge owns stdout, but Node can append a diagnostic line when
+        // the browser runtime reports a warning. Parse the first complete JSON
+        // value and ignore only trailing whitespace/diagnostics.
+        var bytes = Encoding.UTF8.GetBytes(stdout.TrimStart());
+        var reader = new Utf8JsonReader(bytes, isFinalBlock: true, state: default);
+        if (!reader.Read()) return null;
+        using var document = JsonDocument.ParseValue(ref reader);
+        return document.Deserialize<BrowserResponsePayload>(new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+    }
+
     private sealed class BrowserRequestPayload
     {
         [JsonPropertyName("method")] public string Method { get; init; } = "GET";
@@ -239,6 +255,7 @@ public sealed class AuthenticatedBrowserTransport : IBlackboxTransport
         [JsonPropertyName("content_type")] public string? ContentType { get; init; }
         [JsonPropertyName("response_bytes")] public long ResponseBytes { get; init; }
         [JsonPropertyName("body")] public string Body { get; init; } = string.Empty;
+        [JsonPropertyName("body_base64")] public string? BodyBase64 { get; init; }
         [JsonPropertyName("failure_code")] public string? FailureCode { get; init; }
         [JsonPropertyName("failure_type")] public string? FailureType { get; init; }
         [JsonPropertyName("body_truncated")] public bool BodyTruncated { get; init; }
@@ -251,12 +268,21 @@ public sealed class AuthenticatedBrowserTransport : IBlackboxTransport
         [JsonPropertyName("has_no_index")] public bool HasNoIndex { get; init; }
         [JsonPropertyName("has_immutable_cache")] public bool HasImmutableCache { get; init; }
 
-        public BlackboxResponse ToBlackboxResponse() => new(
-            TransportSucceeded, StatusCode, ContentType, ResponseBytes, Body, FailureCode, FailureType,
-            BodyTruncated, HasNoSniff: HasNoSniff, HasNoReferrer: HasNoReferrer,
-            HasImmutableCache: HasImmutableCache, HasNoIndex: HasNoIndex, HasNoStore: HasNoStore,
-            HasNoCache: HasNoCache, DeclaredContentLength: DeclaredContentLength,
-            AllowMethods: AllowMethods);
+        public BlackboxResponse ToBlackboxResponse()
+        {
+            var body = Body;
+            if (!string.IsNullOrWhiteSpace(BodyBase64))
+            {
+                try { body = Encoding.UTF8.GetString(Convert.FromBase64String(BodyBase64)); }
+                catch (FormatException) { body = string.Empty; }
+            }
+            return new(
+                TransportSucceeded, StatusCode, ContentType, ResponseBytes, body, FailureCode, FailureType,
+                BodyTruncated, HasNoSniff: HasNoSniff, HasNoReferrer: HasNoReferrer,
+                HasImmutableCache: HasImmutableCache, HasNoIndex: HasNoIndex, HasNoStore: HasNoStore,
+                HasNoCache: HasNoCache, DeclaredContentLength: DeclaredContentLength,
+                AllowMethods: AllowMethods);
+        }
     }
 }
 

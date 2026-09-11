@@ -13,6 +13,7 @@
 ## 1. 当前开发状态
 
 - 当前工作基线：`main` 已包含 PR #52 的认证适配合并结果；后续改动继续从最新 `main` 创建 topic branch。
+- 协作默认：日常开发完成本地修改、验证和 Git commit 后停止，不自动 push、创建 PR 或合并；只有项目所有者明确要求更新远程或发起 PR 时才执行远端交付。
 - PR #52 已通过 `quality` 并按 `--rebase` 合并；本地与 `origin/main` 当前均为合并后的提交。
 - 当前唯一正式输入是 [`reference/revit-executor-test-plan2.0.md`](./reference/revit-executor-test-plan2.0.md)。两份 2.0 之前的旧方案已删除，仓库文档、目录树和事实路由均已迁移到 2.0。
 - .NET Runner 对公开入口继续使用无状态 HTTP；受保护 `/api/*` 请求经独立 Node Playwright persistent-context bridge 复用人工登录的 Django Session。Bridge 只通过 stdin/stdout 传递脱敏请求/响应，不导出 Cookie、`storageState` 或 Token；不能把 `X-Device-MAC` 单独视为认证成功。
@@ -62,7 +63,16 @@
 
 ## 7. 下一步
 
-1. 审阅完整 diff，提交当前 topic branch，推送后创建 PR，等待必需 `quality`，解决讨论并按线性历史 rebase merge。
+1. 审阅完整 diff，在当前 topic branch 本地提交并完成验证；只有项目所有者明确要求更新远程时，才推送、创建 PR、等待 `quality` 并按线性历史合并。
 2. 由项目所有者在原 `CFD_MONITOR_PROFILE_DIR` Profile 中完成 SSO/MFA 后，重跑固定认证监测，保存新的脱敏状态并复核 ProofBoard 与状态门户。
 3. 认证通过后继续固定无工具文字 AI、SSE 终态与会话恢复；再按独立门禁推进 WebSocket、Revit、只读 Command 和业务 Oracle。
 4. 每项继续使用唯一证据记录；不得用历史结果或其他轨道结果补写未执行步骤。
+
+## 8. 2026-09-11 本轮执行更新
+
+- 修复 `AuthenticatedBrowserTransport` 对同一 Edge Profile 的并发竞争：按规范化 Profile 路径使用进程内 `SemaphoreSlim`，避免两个 bridge 同时占用 persistent context 导致 `AUTHENTICATED_BROWSER_TRANSPORT_FAILED`。
+- Agent `command/schema` 验证器兼容正式响应的 `availability=online`、`registration_status=registered`、`is_destructive=false` 组合，同时保留旧 `available=true` 合同并继续拒绝离线或破坏性响应。
+- Node bridge 与 .NET 之间的响应正文改用受控 Base64 字段传输，避免 SSE/Unicode 内容在进程边界造成 JSON 解析错误；Cookie、Token 和完整响应仍不写入证据。
+- 完整主线 run `f46d8df0-9e17-462c-80b6-2d3df3550e23` 因目标端 `F3-P003-AGENT-STATE` 一次连接失败按零重试规则停止；随后 run `d27e0948-1498-4ce2-bee7-c5e70df97ab6` 的 46 项全部 `PASSED`、证据完整性已验证。
+- 认证浏览器轨道的 Agent/Command 与 Command concurrency 新 run 已通过；AI 编排 SSE 已能形成两个只读 Command、assistant 和 terminal 终态。外部服务当前未在会话列表返回本轮新 `conversation_id`，因此 AI 编排 v1/v2 的会话持久化步骤保持 `FAILED/BLOCKED`，未放宽验证器。
+- 本轮验证：.NET `274 + 56`、ProofBoard `134`、状态门户 `38`、认证 fixture `10` 全部通过；前端和状态门户 typecheck/lint/build 全部通过。NuGet 仍有 `NU1900` 漏洞源不可达警告。

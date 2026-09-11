@@ -115,6 +115,9 @@ public sealed class AgentCommandSurfaceTests
         var implicitSchemaAvailability = BlackboxResponseValidator.Validate(
             "ACS1-COMMAND-SCHEMA",
             TestResponses.Json(200, """{"ok":true,"endpoint":"command/schema","result":{"input_schema":{},"output_schema":{}}}"""));
+        var registeredOnlineSchema = BlackboxResponseValidator.Validate(
+            "ACS1-COMMAND-SCHEMA",
+            TestResponses.Json(200, """{"ok":true,"endpoint":"command/schema","result":{"availability":"online","registration_status":"registered","is_destructive":false,"input_schema":{},"output_schema":{}}}"""));
         var missingAllow = BlackboxResponseValidator.Validate(
             "ACS1-COMPAT-PAGE-POST",
             TestResponses.Json(405, """{"error":"method_not_allowed"}"""));
@@ -122,6 +125,7 @@ public sealed class AgentCommandSurfaceTests
             "ACS1-COMPAT-OTHER-FILE-404",
             TestResponses.Json(200, """{"ok":true}"""));
 
+        Assert.Equal(BlackboxRunState.PASSED, registeredOnlineSchema.State);
         Assert.All([leaked, acceptedInvalidJson, missingCommand, unavailableSchema, implicitSchemaAvailability, missingAllow, unexpectedFile],
             result => Assert.Equal(BlackboxRunState.FAILED, result.State));
     }
