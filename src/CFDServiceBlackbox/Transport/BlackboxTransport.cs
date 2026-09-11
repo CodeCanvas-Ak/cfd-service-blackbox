@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.IO.Compression;
 using System.Diagnostics;
+using System.Collections.Concurrent;
 using CFDServiceBlackbox.Configuration;
 
 namespace CFDServiceBlackbox.Transport;
@@ -85,6 +86,7 @@ public sealed class AuthenticatedBrowserTransport : IBlackboxTransport
     private const string BridgeScriptName = "Invoke-CFDAuthenticatedRequest.mjs";
     private readonly BlackboxOptions _options;
     private readonly IBlackboxTransport _stateless;
+    private static readonly ConcurrentDictionary<string, SemaphoreSlim> ProfileGates = new(StringComparer.OrdinalIgnoreCase);
 
     public AuthenticatedBrowserTransport(BlackboxOptions options, IBlackboxTransport stateless)
     {
@@ -107,18 +109,26 @@ public sealed class AuthenticatedBrowserTransport : IBlackboxTransport
         if (script is null)
             return Failure("AUTHENTICATED_BROWSER_TRANSPORT_NOT_AVAILABLE", "BridgeScriptMissing");
 
+        // Chromium permits only one persistent context per profile.  The
+        // command-concurrency scenario can dispatch two requests together;
+        // serialize context ownership so the second request waits for the
+        // first instead of failing with an opaque profile-lock error.
+        var profileKey = Path.GetFullPath(profile);
+        var profileGate = ProfileGates.GetOrAdd(profileKey, static _ => new SemaphoreSlim(1, 1));
+        await profileGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+
         var payload = JsonSerializer.Serialize(new BrowserRequestPayload
-        {
-            Method = request.Method.Method,
-            Path = request.Path,
-            JsonBody = request.JsonBody,
-            IncludeDeviceIdentity = request.IncludeDeviceIdentity,
-            DeviceIdentity = request.IncludeDeviceIdentity ? _options.TestDeviceId : null,
-            IncludeFloatingClientHeader = request.IncludeFloatingClientHeader,
-            CaptureBody = request.CaptureBody,
-            MaxResponseBytes = _options.MaxResponseBytes,
-            TimeoutSeconds = Math.Clamp(request.TimeoutSeconds, 1, 300)
-        });
+            {
+                Method = request.Method.Method,
+                Path = request.Path,
+                JsonBody = request.JsonBody,
+                IncludeDeviceIdentity = request.IncludeDeviceIdentity,
+                DeviceIdentity = request.IncludeDeviceIdentity ? _options.TestDeviceId : null,
+                IncludeFloatingClientHeader = request.IncludeFloatingClientHeader,
+                CaptureBody = request.CaptureBody,
+                MaxResponseBytes = _options.MaxResponseBytes,
+                TimeoutSeconds = Math.Clamp(request.TimeoutSeconds, 1, 300)
+            });
 
         var startInfo = new ProcessStartInfo
         {
@@ -168,6 +178,10 @@ public sealed class AuthenticatedBrowserTransport : IBlackboxTransport
         {
             TryKill(process);
             return Failure("AUTHENTICATED_BROWSER_TRANSPORT_FAILED", ex.GetType().Name);
+        }
+        finally
+        {
+            profileGate.Release();
         }
     }
 
