@@ -21,6 +21,7 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             ["service.blackbox.executor-readonly.v3"] = "E3-",
             ["service.blackbox.command-concurrency.v1"] = "CC1-",
             ["service.blackbox.ai-command-orchestration.v2"] = "A2-",
+            ["service.blackbox.ai-service-connectivity.v1"] = "AI-",
             ["service.blackbox.revit-command-skill-package.v1"] = "R2-"
         };
 
@@ -349,8 +350,9 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             return [new StatusCheckStep("检查结果", StateFor(run, round), ReasonFor(run, round))];
 
         var resultState = StateFor(run, round);
+        var aiConnectivity = string.Equals(run.ScenarioId, "service.blackbox.ai-service-connectivity.v1", StringComparison.Ordinal);
         var evidenceState = !IsTerminal(run.State)
-            ? PublicStatusState.CHECKING
+            ? aiConnectivity ? PublicStatusState.UNKNOWN : PublicStatusState.CHECKING
             : IsVerified(run) ? PublicStatusState.HEALTHY : PublicStatusState.ATTENTION;
         var safeSteps = new List<StatusCheckStep>();
         var seenCaseIds = new HashSet<string>(StringComparer.Ordinal);
@@ -361,9 +363,12 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
                 !IsStepForScenario(run.ScenarioId, caseId) ||
                 !SafeStepNames.TryGetValue(caseId, out var businessName))
                 continue;
+            var stepState = StateForStep(step.State);
+            if (aiConnectivity && (step.State is "PENDING" or "RUNNING"))
+                stepState = PublicStatusState.UNKNOWN;
             var publicStep = new StatusCheckStep(
                 businessName,
-                StateForStep(step.State),
+                stepState,
                 SafeStepReason(step.State))
             {
                 Assertions = BuildSafeAssertions(step, run)
@@ -486,7 +491,10 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
     {
         if (run is null)
             return round?.HasRunning == true ? PublicStatusState.CHECKING : PublicStatusState.UNKNOWN;
-        if (run.State is "PENDING" or "RUNNING") return PublicStatusState.CHECKING;
+        if (run.State is "PENDING" or "RUNNING")
+            return string.Equals(run.ScenarioId, "service.blackbox.ai-service-connectivity.v1", StringComparison.Ordinal)
+                ? PublicStatusState.UNKNOWN
+                : PublicStatusState.CHECKING;
         if (string.Equals(run.State, "PASSED", StringComparison.OrdinalIgnoreCase) && IsVerified(run))
             return PublicStatusState.HEALTHY;
         return PublicStatusState.ATTENTION;
@@ -625,6 +633,7 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             ["A2-P016-ORCHESTRATION"] = "AI 只读命令编排",
             ["A2-P017-CONVERSATIONS-AFTER"] = "新会话绑定",
             ["A2-P018-MESSAGES"] = "会话消息确认",
+            ["AI-P021-CONNECTIVITY"] = "AI 服务连通性",
             ["R2-P020-SKILL-PACKAGE"] = "技能包下载"
         };
 
@@ -658,6 +667,7 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
         new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["http_200"] = "HTTP 成功响应",
+            ["http_status_200"] = "HTTP 成功响应",
             ["http_201"] = "HTTP 创建响应",
             ["http_204"] = "HTTP 空响应",
             ["http_400"] = "请求被安全拒绝",
@@ -667,6 +677,7 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             ["json_object"] = "JSON 对象格式",
             ["json_payload"] = "JSON 数据格式",
             ["content_type_expected"] = "响应类型正确",
+            ["content_type_json"] = "JSON 响应类型正确",
             ["content_type_html"] = "页面类型正确",
             ["content_type_zip"] = "压缩包类型正确",
             ["content_type_sse"] = "事件流类型正确",
@@ -686,6 +697,9 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             ["assistant_message_present"] = "助手消息已记录",
             ["terminal_event"] = "终态事件已记录",
             ["request_id_present"] = "请求标识已记录",
+            ["response_id_present"] = "响应标识已返回",
+            ["model_gpt_5_2"] = "模型路由为 gpt-5.2",
+            ["output_present"] = "响应输出已返回",
             ["retry_absent"] = "未发生自动重试",
             ["zip_readable"] = "压缩包可读取",
             ["zip_entries_safe"] = "压缩包内容安全",
