@@ -120,6 +120,7 @@ export const CHECK_KEYS = [
   "executor",
   "command-isolation",
   "ai-session",
+  "ai-service-connectivity",
   "skill-package",
 ] as const;
 

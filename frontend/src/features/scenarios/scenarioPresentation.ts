@@ -36,6 +36,11 @@ const knownScenarios: Readonly<Record<string, ScenarioPresentation>> = {
     description: "检查 AI 会话能否按登记顺序编排两个只读 Revit 命令并完成会话持久化。",
     badge: "AI · Command",
   },
+  "service.blackbox.ai-service-connectivity.v1": {
+    title: "AI 服务连通性",
+    description: "检查登记的 AI 服务 Responses 接口是否可连通并返回可验证结果。",
+    badge: "AI 服务",
+  },
   "service.blackbox.command-concurrency.v1": {
     title: "同一设备命令隔离检查",
     description: "检查同一台设备上的只读命令是否保持独立、互不干扰。",

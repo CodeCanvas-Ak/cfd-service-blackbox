@@ -16,14 +16,14 @@ const historyDays = Array.from({ length: 14 }, (_, index) => ({
 const overview: StatusOverview = {
   state: "HEALTHY",
   headline: "近期运行状态稳定",
-  summary: "七项固定检查均已获得可信结果。",
+  summary: "八项固定检查均已获得可信结果。",
   source_available: true,
   generated_at_utc: "2026-09-07T02:00:00Z",
   source_data_at_utc: "2026-09-07T01:58:00Z",
   valid_until_utc: "2026-09-07T03:30:00Z",
   last_complete_check_at_utc: "2026-09-07T01:58:00Z",
-  covered_checks: 7,
-  total_checks: 7,
+  covered_checks: 8,
+  total_checks: 8,
   recent_passed_rounds: 4,
   recent_round_count: 5,
   environment_ready: true,
@@ -33,8 +33,8 @@ const overview: StatusOverview = {
       state: "HEALTHY",
       checked_at_utc: "2026-09-07T01:58:00Z",
       duration_ms: 12_400,
-      covered_checks: 7,
-      total_checks: 7,
+      covered_checks: 8,
+      total_checks: 8,
     },
   ],
   authenticated_browser: {
@@ -65,6 +65,16 @@ const overview: StatusOverview = {
       checked_at_utc: "2026-09-07T01:58:00Z",
       duration_ms: 320,
       reason: "入口响应符合固定检查要求。",
+      recent_states: ["HEALTHY", "HEALTHY"],
+      history_days: historyDays,
+    },
+    {
+      key: "ai-service-connectivity",
+      name: "AI 服务连通性",
+      state: "HEALTHY",
+      checked_at_utc: "2026-09-07T01:58:00Z",
+      duration_ms: 850,
+      reason: "Responses 接口连通，模型路由返回可验证结果。",
       recent_states: ["HEALTHY", "HEALTHY"],
       history_days: historyDays,
     },
@@ -108,20 +118,21 @@ describe("status portal", () => {
     expect(hero?.querySelectorAll(".freshness-panel > div")).toHaveLength(2);
   });
 
-  it("shows business status, four metrics and seven collapsed history components without duplicate cards", async () => {
+  it("shows business status, four metrics and eight collapsed history components without duplicate cards", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(overview));
 
     render(<App />);
 
     expect(await screen.findByRole("heading", { name: "近期运行状态稳定" })).toBeInTheDocument();
-    expect(screen.getByText("7 / 7", { selector: "strong" })).toBeInTheDocument();
+    expect(screen.getByText("8 / 8", { selector: "strong" })).toBeInTheDocument();
     expect(screen.getByText("4 / 5", { selector: "strong" })).toBeInTheDocument();
     expect(screen.getByText("均就绪", { selector: "strong" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "SSO 登录认证" })).toBeInTheDocument();
     expect(screen.getByText("登录认证正常")).toBeInTheDocument();
     expect(screen.queryByText("无需输入")).not.toBeInTheDocument();
     expect(screen.queryAllByRole("button").filter((button) => button.classList.contains("check-card"))).toHaveLength(0);
-    expect(document.querySelectorAll(".component-history")).toHaveLength(7);
+    expect(document.querySelectorAll(".component-history")).toHaveLength(8);
+    expect(screen.getByText("AI 服务连通性", { selector: ".component-history-name" })).toBeInTheDocument();
     expect(screen.getByText("技能包可用性", { selector: ".component-history-name" })).toBeInTheDocument();
     expect(document.querySelectorAll(".component-history[open]")).toHaveLength(0);
     expect(screen.queryByRole("link", { name: "进入验收中心" })).not.toBeInTheDocument();
@@ -130,7 +141,7 @@ describe("status portal", () => {
     expect(document.body).not.toHaveTextContent("service-entry");
   });
 
-  it("places the Copilot prerequisite card after the seven collapsed history components", async () => {
+  it("places the Copilot prerequisite card after the eight collapsed history components", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(overview));
 
     render(<App />);
@@ -167,8 +178,8 @@ describe("status portal", () => {
     const { container } = render(<App />);
 
     expect(await screen.findByRole("heading", { name: "近期运行状态稳定" })).toBeInTheDocument();
-    expect(container.querySelectorAll(".history-bar-track")).toHaveLength(8);
-    expect(container.querySelectorAll(".history-bar-day")).toHaveLength(112);
+    expect(container.querySelectorAll(".history-bar-track")).toHaveLength(9);
+    expect(container.querySelectorAll(".history-bar-day")).toHaveLength(126);
     const component = screen.getByText("服务入口", { selector: ".component-history-name" });
     fireEvent.click(component);
     const firstComponent = container.querySelector(".component-history");
@@ -196,10 +207,10 @@ describe("status portal", () => {
 
     expect(screen.getByRole("heading", { name: "当前状态未知" })).toBeInTheDocument();
     expect(screen.getByText(/来自上一次成功获取的记录/)).toBeInTheDocument();
-    expect(screen.getByText("7 / 7", { selector: "strong" })).toBeInTheDocument();
+    expect(screen.getByText("8 / 8", { selector: "strong" })).toBeInTheDocument();
     expect(screen.getByText("状态未知", { selector: "strong" })).toBeInTheDocument();
     expect(screen.getByText("上次记录：登录认证正常")).toBeInTheDocument();
-    expect(screen.getAllByText("未知").length).toBeGreaterThanOrEqual(7);
+    expect(screen.getAllByText("未知").length).toBeGreaterThanOrEqual(8);
   });
 
   it("shows a recoverable error when no snapshot is available", async () => {
