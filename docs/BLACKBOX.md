@@ -165,6 +165,12 @@ ProofBoard 的回归趋势和基线对比是 `/api/runs` 已提交历史的派�
 
 ## 当前登记场景
 
+除正式服务器场景外，`service.blackbox.ai-connectivity.v1` 登记了 Youngala
+`https://sub.youngala.com/v1/responses` 的只读连通性探测。探测固定使用
+`gpt-5.2` 与短文本“回复 OK”，禁用工具、联网、文件、图像和存储，超时 15 秒。
+API Key 仅可通过本机 loopback 控制面临时注入内存，既不写入配置/运行证据，也不记录
+完整响应或 Prompt；结果通过既有运行状态映射为 `HEALTHY`、`ATTENTION` 或 `UNKNOWN`。
+
 当前 Registry 共 11 个场景。suite 保留 46 项冻结兼容形状，仅用于历史证据读取、轨道展示和离线验证器；公开 Foundation 则按 2.0 方案独立为 4 项。增量统一映射到唯一 2.0 方案的 `PLAN2-*` requirement，并在 evidence v2 中保存 `requirement_id`。客户端不能创建 case、修改方法或替换路径。
 
 ProofBoard 继续显示冻结 `acceptance-suite.v2` 的历史证据；认证摘要可用时，前端允许提交受保护场景，Runner 通过 Playwright Session bridge 发送其固定 `/api/*` 请求。认证缺失时 `/api/scenarios` 返回 `AUTHENTICATED_BROWSER_SESSION_REQUIRED`，前端不会提交无状态 run。公开 Foundation、Release 和技能包合同仍可按各自门禁独立运行。

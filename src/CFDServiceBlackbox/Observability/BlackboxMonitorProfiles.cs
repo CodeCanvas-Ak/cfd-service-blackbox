@@ -28,6 +28,7 @@ public static class BlackboxMonitorProfileCatalog
             new(BlackboxScenarioIds.ExecutorReadOnly, "Executor/Registry"),
             new(BlackboxScenarioIds.CommandConcurrency, "同设备 Command 串行与隔离"),
             new(BlackboxScenarioIds.AiCommandOrchestrationManaged, "AI 编排与会话恢复"),
+            new(BlackboxScenarioIds.AiConnectivity, "AI 服务连通性"),
             new(BlackboxScenarioIds.RevitCommandSkillPackage, "技能包")
         ]);
 

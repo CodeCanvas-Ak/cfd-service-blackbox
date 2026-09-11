@@ -8,6 +8,7 @@ public sealed class BlackboxOptions
 {
     public const string DefaultServerUrl = "http://127.0.0.1:43120";
     public const string ApprovedTargetUrl = "http://XZA000766616.lhwork.net";
+    public const string ApprovedAiServiceUrl = "https://sub.youngala.com";
     public const string DefaultRuntimeRoot = "runtime/blackbox-runs";
     public const int MaxTestDeviceIdLength = 128;
     public const string CanonicalSkillPackagePath = "/revit-command-template.zip";
@@ -20,6 +21,8 @@ public sealed class BlackboxOptions
     // Deliberately empty: an omitted target must never inherit the approved
     // internal address and accidentally enable network access.
     public string TargetServiceBaseUrl { get; set; } = string.Empty;
+    public string AiServiceBaseUrl { get; set; } = ApprovedAiServiceUrl;
+    public bool AiConnectivityEnabled { get; set; }
     public string? TestDeviceId { get; set; }
     public bool AllowExecutorObservation { get; set; }
     public bool AllowCommandTests { get; set; }
@@ -60,6 +63,14 @@ public sealed class BlackboxOptions
 
     public bool IsApprovedTarget =>
         TryParseApprovedTarget(TargetServiceBaseUrl, out _);
+
+    public bool IsApprovedAiService => TryParseApprovedAiService(AiServiceBaseUrl, out _);
+
+    public bool HasAiConnectivityAccess => AiConnectivityEnabled && IsApprovedAiService;
+
+    public string? AiConnectivityBlockedReason =>
+        !AiConnectivityEnabled ? "AI_CONNECTIVITY_NOT_ENABLED" :
+        !IsApprovedAiService ? "AI_SERVICE_URL_NOT_ALLOWED" : null;
 
     public bool HasFoundationAccess =>
         BlackboxEnabled &&
@@ -193,6 +204,7 @@ public sealed class BlackboxOptions
             ? null
             : TestDeviceId.Trim();
         TargetServiceBaseUrl = TargetServiceBaseUrl?.Trim() ?? string.Empty;
+        AiServiceBaseUrl = AiServiceBaseUrl?.Trim() ?? ApprovedAiServiceUrl;
         SchedulePlanId = string.IsNullOrWhiteSpace(SchedulePlanId)
             ? "weekday.foundation.v2"
             : SchedulePlanId.Trim();
@@ -302,6 +314,19 @@ public sealed class BlackboxOptions
         return true;
     }
 
+    public static bool TryParseApprovedAiService(string? value, out Uri target)
+    {
+        target = default!;
+        if (!Uri.TryCreate(value, UriKind.Absolute, out var uri)) return false;
+        if (!string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(uri.Host, "sub.youngala.com", StringComparison.OrdinalIgnoreCase) ||
+            uri.Port != 443 || uri.AbsolutePath is not "/" and not "" ||
+            !string.IsNullOrEmpty(uri.UserInfo) || !string.IsNullOrEmpty(uri.Query) ||
+            !string.IsNullOrEmpty(uri.Fragment)) return false;
+        target = new Uri(ApprovedAiServiceUrl + "/", UriKind.Absolute);
+        return true;
+    }
+
     public static BlackboxOptions Load(string launchDirectory)
     {
         var options = new BlackboxOptions();
@@ -347,6 +372,8 @@ public sealed class BlackboxOptions
                 case "server_url": options.ServerUrl = property.Value.ToString(); break;
                 case "blackbox_enabled": options.BlackboxEnabled = ReadBool(property.Value, options.BlackboxEnabled); break;
                 case "target_service_base_url": options.TargetServiceBaseUrl = property.Value.ToString(); break;
+                case "ai_service_base_url": options.AiServiceBaseUrl = property.Value.ToString(); break;
+                case "ai_connectivity_enabled": options.AiConnectivityEnabled = ReadBool(property.Value, options.AiConnectivityEnabled); break;
                 case "test_device_id": options.TestDeviceId = property.Value.ValueKind == JsonValueKind.Null ? null : property.Value.ToString(); break;
                 case "allow_executor_observation": options.AllowExecutorObservation = ReadBool(property.Value, options.AllowExecutorObservation); break;
                 case "allow_command_tests": options.AllowCommandTests = ReadBool(property.Value, options.AllowCommandTests); break;

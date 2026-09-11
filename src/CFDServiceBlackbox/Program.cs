@@ -96,8 +96,9 @@ builder.Services.AddSingleton<IBlackboxEvidenceStore>(sp =>
     new BlackboxEvidenceStore(launchDirectory, options.RuntimeRoot));
 builder.Services.AddSingleton<HttpClient>(_ =>
     DirectIntranetHttpClientFactory.CreateClient());
+builder.Services.AddSingleton<IAiApiKeyStore, InMemoryAiApiKeyStore>();
 builder.Services.AddSingleton<HttpBlackboxTransport>(sp =>
-    new HttpBlackboxTransport(options, sp.GetRequiredService<HttpClient>()));
+    new HttpBlackboxTransport(options, sp.GetRequiredService<HttpClient>(), aiApiKeyStore: sp.GetRequiredService<IAiApiKeyStore>()));
 builder.Services.AddSingleton<IBlackboxTransport>(sp =>
     new AuthenticatedBrowserTransport(options, sp.GetRequiredService<HttpBlackboxTransport>()));
 builder.Services.AddSingleton<IAuthenticatedMonitorStatusReader>(_ =>
@@ -207,6 +208,8 @@ app.MapGet("/api/status", (IBlackboxRunManager runs, BlackboxOptions cfg) =>
         allow_ai_command_orchestration = cfg.AllowAiCommandOrchestration,
         ai_command_orchestration_enabled = cfg.HasAiCommandOrchestrationAccess,
         ai_command_orchestration_blocked_reason = cfg.AiCommandOrchestrationBlockedReason,
+        ai_connectivity_enabled = cfg.HasAiConnectivityAccess,
+        ai_connectivity_blocked_reason = cfg.AiConnectivityBlockedReason,
         skill_package_metadata_configured = cfg.HasSkillPackageMetadata,
         skill_package_enabled = cfg.HasSkillPackageAccess,
         skill_package_blocked_reason = cfg.SkillPackageBlockedReason
@@ -241,10 +244,31 @@ app.MapGet("/api/auth-monitor/status", async (
     CancellationToken cancellationToken) =>
     Results.Ok(await reader.ReadAsync(cancellationToken).ConfigureAwait(false)));
 
+// The key is accepted only over the loopback control plane and retained in
+// memory. Responses never echo it and no evidence/logging path receives it.
+app.MapGet("/api/ai-credentials/status", (IAiApiKeyStore keys) =>
+    Results.Ok(new { configured = keys.HasKey }));
+
+app.MapPut("/api/ai-credentials", (AiApiKeyRequest request, IAiApiKeyStore keys) =>
+{
+    var value = request.ApiKey?.Trim();
+    if (string.IsNullOrWhiteSpace(value) || value.Length > 512)
+        return Results.BadRequest(new { code = "AI_API_KEY_INVALID", error = "AI_API_KEY_INVALID", message = "API Key 不能为空且长度不能超过 512。" });
+    keys.Set(value);
+    return Results.Ok(new { configured = true });
+});
+
+app.MapDelete("/api/ai-credentials", (IAiApiKeyStore keys) =>
+{
+    keys.Clear();
+    return Results.NoContent();
+});
+
 app.MapGet("/api/scenarios", async (
     IBlackboxRunManager runs,
     BlackboxOptions cfg,
     IAuthenticatedMonitorStatusReader authMonitor,
+    IAiApiKeyStore aiKeyStore,
     CancellationToken cancellationToken) =>
 {
     var authStatus = await authMonitor.ReadAsync(cancellationToken).ConfigureAwait(false);
@@ -280,8 +304,10 @@ app.MapGet("/api/scenarios", async (
                     : string.Equals(scenario.Id, BlackboxScenarioIds.AiCommandOrchestration, StringComparison.OrdinalIgnoreCase) ||
                       string.Equals(scenario.Id, BlackboxScenarioIds.AiCommandOrchestrationManaged, StringComparison.OrdinalIgnoreCase)
                         ? cfg.HasAiCommandOrchestrationAccess
-                    : string.Equals(scenario.Id, BlackboxScenarioIds.RevitCommandSkillPackage, StringComparison.OrdinalIgnoreCase)
+            : string.Equals(scenario.Id, BlackboxScenarioIds.RevitCommandSkillPackage, StringComparison.OrdinalIgnoreCase)
                         ? cfg.HasSkillPackageAccess
+                    : string.Equals(scenario.Id, BlackboxScenarioIds.AiConnectivity, StringComparison.OrdinalIgnoreCase)
+                        ? cfg.HasAiConnectivityAccess && aiKeyStore.HasKey
                     : cfg.HasFoundationAccess),
         blocked_reason = scenario.RequiresAuthenticatedBrowserSession && !authenticatedSessionUsable
             ? "AUTHENTICATED_BROWSER_SESSION_REQUIRED"
@@ -302,6 +328,8 @@ app.MapGet("/api/scenarios", async (
                     ? cfg.AiCommandOrchestrationBlockedReason
                 : string.Equals(scenario.Id, BlackboxScenarioIds.RevitCommandSkillPackage, StringComparison.OrdinalIgnoreCase)
                     ? cfg.FoundationBlockedReason ?? cfg.SkillPackageBlockedReason
+                : string.Equals(scenario.Id, BlackboxScenarioIds.AiConnectivity, StringComparison.OrdinalIgnoreCase)
+                    ? cfg.AiConnectivityBlockedReason ?? (!aiKeyStore.HasKey ? "AI_API_KEY_NOT_CONFIGURED" : null)
                     : cfg.FoundationBlockedReason
     }));
 });

@@ -45,6 +45,7 @@ public static class BlackboxScenarioIds
     public const string RevitCommandSkillPackage = "service.blackbox.revit-command-skill-package.v1";
     public const string CommandConcurrency = "service.blackbox.command-concurrency.v1";
     public const string AgentCommandSurface = "service.blackbox.agent-command-surface.v1";
+    public const string AiConnectivity = "service.blackbox.ai-service-connectivity.v1";
     public const string ContractId = "revit-executor-formal-2.0.6";
     public const string ReadOnlyCommandId = "revit.Copilot.Context.GetCurrentDocumentInfoCommand";
 }
@@ -59,6 +60,12 @@ public sealed class BlackboxRunRequest
 {
     [JsonPropertyName("scenario_id")]
     public string? ScenarioId { get; init; }
+}
+
+public sealed class AiApiKeyRequest
+{
+    [JsonPropertyName("api_key")]
+    public string? ApiKey { get; init; }
 }
 
 public sealed class BlackboxScenarioDefinition

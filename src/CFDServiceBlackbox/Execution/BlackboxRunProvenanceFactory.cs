@@ -30,10 +30,12 @@ internal static class BlackboxRunProvenanceFactory
             RunnerVersion = string.IsNullOrWhiteSpace(informationalVersion)
                 ? assembly.GetName().Version?.ToString() ?? "unknown"
                 : informationalVersion,
-            TargetAlias = options.IsApprovedTarget ? "approved-formal-server" : null,
-            TargetEndpointFingerprint = options.IsApprovedTarget
-                ? Fingerprint(options.TargetServiceBaseUrl)
-                : null,
+            TargetAlias = string.Equals(scenarioId, BlackboxScenarioIds.AiConnectivity, StringComparison.OrdinalIgnoreCase)
+                ? (options.IsApprovedAiService ? "approved-youngala-ai" : null)
+                : options.IsApprovedTarget ? "approved-formal-server" : null,
+            TargetEndpointFingerprint = string.Equals(scenarioId, BlackboxScenarioIds.AiConnectivity, StringComparison.OrdinalIgnoreCase)
+                ? (options.IsApprovedAiService ? Fingerprint(options.AiServiceBaseUrl) : null)
+                : options.IsApprovedTarget ? Fingerprint(options.TargetServiceBaseUrl) : null,
             DeviceFingerprint = Fingerprint(options.TestDeviceId),
             ExpectedRevitVersion = options.ExpectedRevitVersion,
             ExpectedExecutorVersion = options.ExpectedExecutorVersion,
