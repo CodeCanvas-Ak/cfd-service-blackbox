@@ -28,16 +28,17 @@ export function PortalSkeleton() {
           </div>
         ))}
       </section>
-      <section aria-hidden="true">
+      <section className="status-history-section" aria-hidden="true">
         <div className="skeleton skeleton--section-title" />
-        <div className="checks-grid">
+        <div className="status-history-panel skeleton-history-panel">
+          <div className="history-bar skeleton-history-bar"><div className="skeleton skeleton--label" /><div className="skeleton skeleton--history-track" /></div>
+          <div className="component-history-list">
           {Array.from({ length: 7 }, (_, index) => (
-            <div className="check-card skeleton-panel" key={index}>
-              <div className="skeleton skeleton--label" />
+            <div className="component-history skeleton-history-row" key={index}>
               <div className="skeleton skeleton--copy" />
-              <div className="skeleton skeleton--copy-short" />
             </div>
           ))}
+          </div>
         </div>
       </section>
     </main>

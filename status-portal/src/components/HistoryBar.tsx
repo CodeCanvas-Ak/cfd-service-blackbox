@@ -6,6 +6,7 @@ interface HistoryBarProps {
   stale?: boolean;
   compact?: boolean;
   label?: string;
+  onDayClick?: (day: StatusHistoryDay) => void;
 }
 
 const EMPTY_DAY = (date: string): StatusHistoryDay => ({
@@ -29,7 +30,7 @@ function stateFor(day: StatusHistoryDay, stale: boolean): PublicState {
   return stale ? "UNKNOWN" : day.state;
 }
 
-export function HistoryBar({ days, stale = false, compact = false, label = "状态历史" }: HistoryBarProps) {
+export function HistoryBar({ days, stale = false, compact = false, label = "状态历史", onDayClick }: HistoryBarProps) {
   const normalized = days.length > 0 ? days.slice(-14) : [];
   const bars = normalized.length >= 14
     ? normalized
@@ -58,14 +59,25 @@ export function HistoryBar({ days, stale = false, compact = false, label = "状�
           const state = stateFor(day, stale);
           const presentation = STATE_PRESENTATION[state];
           const isPlaceholder = day.date.startsWith("unknown-");
-          return (
+          const labelText = isPlaceholder ? "暂无记录" : `${formatDay(day.date)}：${presentation.shortLabel}，${day.total_runs} 次`;
+          const className = `history-bar-day history-bar-day--${presentation.tone}${isPlaceholder ? " is-placeholder" : ""}${onDayClick && !isPlaceholder ? " is-clickable" : ""}`;
+          return onDayClick && !isPlaceholder ? (
+            <button
+              className={className}
+              key={`${day.date}-${index}`}
+              type="button"
+              title={`${labelText}，点击查看当前测试项`}
+              aria-label={`${labelText}，点击查看当前测试项`}
+              onClick={() => onDayClick(day)}
+            />
+          ) : (
             <span
-              className={`history-bar-day history-bar-day--${presentation.tone}${isPlaceholder ? " is-placeholder" : ""}`}
+              className={className}
               key={`${day.date}-${index}`}
               role="listitem"
               tabIndex={isPlaceholder ? -1 : 0}
-              title={isPlaceholder ? "暂无记录" : `${formatDay(day.date)}：${presentation.shortLabel}，${day.total_runs} 次`}
-              aria-label={isPlaceholder ? "暂无记录" : `${formatDay(day.date)}：${presentation.shortLabel}，${day.total_runs} 次`}
+              title={labelText}
+              aria-label={labelText}
             />
           );
         })}

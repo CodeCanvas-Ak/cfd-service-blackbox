@@ -27,19 +27,22 @@ afterEach(cleanup);
 
 describe("AuthenticatedBrowserStatus", () => {
   it.each<[AuthenticatedBrowserResult, string]>([
-    ["Pass", "通过"],
-    ["Fail", "失败"],
+    ["Pass", "登录认证正常"],
+    ["Fail", "登录认证失败"],
     ["Not configured", "未配置"],
     ["Re-authentication required", "需要重新认证"],
     ["Not authorized", "未授权"],
     ["Deferred by design", "按设计暂缓"],
   ])("keeps %s distinct as %s", (result, label) => {
-    render(<AuthenticatedBrowserStatus status={{ ...BASE_STATUS, result }} stale={false} />);
+    const status = result === "Pass"
+      ? { ...BASE_STATUS, result, session_state: "AUTHENTICATED" as const, identity: { authenticated: true, account_present: true, device_present: true } }
+      : { ...BASE_STATUS, result };
+    render(<AuthenticatedBrowserStatus status={status} stale={false} />);
 
     expect(screen.getByText(label)).toBeInTheDocument();
   });
 
-  it("shows only redacted identity and fixed-text AI evidence", () => {
+  it("shows only the login authentication result", () => {
     render(<AuthenticatedBrowserStatus status={{
       ...BASE_STATUS,
       result: "Pass",
@@ -59,47 +62,28 @@ describe("AuthenticatedBrowserStatus", () => {
       },
     }} stale={false} />);
 
-    expect(screen.getByRole("heading", { name: "/api/me 脱敏判断" })).toBeInTheDocument();
-    expect(screen.getByText("已认证", { selector: "dt" }).nextElementSibling).toHaveTextContent("是");
-    expect(screen.getByText("Provider / Model / API key 输入").nextElementSibling).toHaveTextContent("无需输入");
-    expect(screen.getByText("工具调用").nextElementSibling).toHaveTextContent("未检测到");
-    expect(screen.getByText("未登录门禁").nextElementSibling).toHaveTextContent("通过");
-    expect(screen.getByText("认证后 Floating 主界面").nextElementSibling).toHaveTextContent("是");
-    expect(screen.getByText(/认证浏览器轨道独立展示，不计入七项固定检查总状态/)).toBeInTheDocument();
-    expect(screen.queryAllByRole("textbox")).toHaveLength(0);
-    expect(document.body).not.toHaveTextContent(/Cookie=|Bearer |sk-[A-Za-z0-9]/);
+    expect(screen.getByText("登录认证正常")).toBeInTheDocument();
+    expect(screen.getByText("已检测到可用的 SSO 登录认证。")).toBeInTheDocument();
+    expect(screen.queryByText("固定文字 AI 流程")).not.toBeInTheDocument();
+    expect(screen.queryByText("Provider / Model / API key 输入")).not.toBeInTheDocument();
   });
 
-  it("keeps detailed prerequisite evidence collapsed until requested", () => {
-    render(<AuthenticatedBrowserStatus status={{ ...BASE_STATUS, result: "Pass" }} stale={false} />);
-
-    const details = screen.getByText("查看 SSO 与固定文字 AI 详情").closest("details");
-    expect(details).toBeInTheDocument();
-    expect(details).not.toHaveAttribute("open");
-    screen.getByText("查看 SSO 与固定文字 AI 详情").click();
-    expect(details).toHaveAttribute("open");
-  });
-
-  it("does not present unchecked false values as verified negative evidence", () => {
+  it("shows an unknown result when authentication is not configured", () => {
     render(<AuthenticatedBrowserStatus status={BASE_STATUS} stale={false} />);
-
-    expect(screen.getByText("已认证", { selector: "dt" }).nextElementSibling).toHaveTextContent("未检查");
-    expect(screen.getByText("工具调用").nextElementSibling).toHaveTextContent("未检查");
-    expect(screen.getByText("Provider / Model / API key 输入").nextElementSibling).toHaveTextContent("未检查");
-    expect(screen.getByText("已收到正常终态").nextElementSibling).toHaveTextContent("未检查");
+    expect(screen.getByText("未配置")).toBeInTheDocument();
+    expect(screen.getByText("尚未配置可用的认证监测。")).toBeInTheDocument();
   });
 
   it("marks a retained snapshot as a previous record after refresh failure", () => {
     render(<AuthenticatedBrowserStatus status={{ ...BASE_STATUS, result: "Pass" }} stale />);
 
-    expect(screen.getByText("上次记录：通过")).toBeInTheDocument();
+    expect(screen.getByText("上次记录：未检查")).toBeInTheDocument();
   });
 
   it("fails closed when the public projection is absent", () => {
     render(<AuthenticatedBrowserStatus status={null} stale={false} />);
 
     expect(screen.getByText("状态未知")).toBeInTheDocument();
-    expect(screen.getByText(/尚未获得可公开的认证监测脱敏摘要/)).toBeInTheDocument();
-    expect(screen.getByText(/不计入七项固定检查总状态/)).toBeInTheDocument();
+    expect(screen.getByText(/尚未获得可公开的登录认证结果/)).toBeInTheDocument();
   });
 });
