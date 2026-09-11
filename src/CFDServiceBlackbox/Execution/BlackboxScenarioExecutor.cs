@@ -22,6 +22,7 @@ public sealed class BlackboxScenarioExecutor
     private readonly OperationalMetrics _metrics;
     private readonly bool _allowAuthenticatedBrowserFixture;
     private readonly IAuthenticatedMonitorStatusReader? _authenticatedMonitor;
+    private readonly IAiApiKeyStore? _aiApiKeyStore;
 
     public BlackboxScenarioExecutor(
         BlackboxOptions options,
@@ -29,8 +30,9 @@ public sealed class BlackboxScenarioExecutor
         IBlackboxTransport transport,
         ILogger<BlackboxScenarioExecutor>? logger = null,
         OperationalMetrics? metrics = null,
-        IAuthenticatedMonitorStatusReader? authenticatedMonitor = null)
-        : this(options, evidence, transport, logger, metrics, allowAuthenticatedBrowserFixture: false, authenticatedMonitor: authenticatedMonitor)
+        IAuthenticatedMonitorStatusReader? authenticatedMonitor = null,
+        IAiApiKeyStore? aiApiKeyStore = null)
+        : this(options, evidence, transport, logger, metrics, allowAuthenticatedBrowserFixture: false, authenticatedMonitor: authenticatedMonitor, aiApiKeyStore: aiApiKeyStore)
     {
     }
 
@@ -41,7 +43,8 @@ public sealed class BlackboxScenarioExecutor
         ILogger<BlackboxScenarioExecutor>? logger,
         OperationalMetrics? metrics,
         bool allowAuthenticatedBrowserFixture,
-        IAuthenticatedMonitorStatusReader? authenticatedMonitor = null)
+        IAuthenticatedMonitorStatusReader? authenticatedMonitor = null,
+        IAiApiKeyStore? aiApiKeyStore = null)
     {
         _options = options;
         _evidence = evidence;
@@ -50,6 +53,7 @@ public sealed class BlackboxScenarioExecutor
         _metrics = metrics ?? new OperationalMetrics();
         _allowAuthenticatedBrowserFixture = allowAuthenticatedBrowserFixture;
         _authenticatedMonitor = authenticatedMonitor;
+        _aiApiKeyStore = aiApiKeyStore;
     }
 
     internal static BlackboxScenarioExecutor CreateAuthenticatedFixtureForTests(
@@ -79,10 +83,16 @@ public sealed class BlackboxScenarioExecutor
                     cancellationToken).ConfigureAwait(false);
         }
 
-        if (!_options.HasFoundationAccess)
+        var isAiConnectivity = string.Equals(run.ScenarioId, BlackboxScenarioIds.AiConnectivity, StringComparison.OrdinalIgnoreCase);
+        if ((!isAiConnectivity && !_options.HasFoundationAccess) ||
+            (isAiConnectivity && (!_options.HasAiConnectivityAccess || _aiApiKeyStore is null || !_aiApiKeyStore.HasKey)))
         {
-            var code = _options.FoundationBlockedReason ?? "FOUNDATION_NOT_READY";
-            var message = "黑盒目标访问门禁未满足；本轮未访问目标服务。";
+            var code = isAiConnectivity
+                ? _options.AiConnectivityBlockedReason ?? "AI_API_KEY_NOT_CONFIGURED"
+                : _options.FoundationBlockedReason ?? "FOUNDATION_NOT_READY";
+            var message = isAiConnectivity
+                ? "AI 服务连通性测试门禁未满足；本轮未访问目标服务。"
+                : "黑盒目标访问门禁未满足；本轮未访问目标服务。";
             foreach (var item in cases)
             {
                 await AddStepAsync(
@@ -703,6 +713,8 @@ public sealed class BlackboxScenarioExecutor
                 ? "SKILL_PACKAGE"
             : string.Equals(scenarioId, BlackboxScenarioIds.AgentCommandSurface, StringComparison.OrdinalIgnoreCase)
                 ? "AGENT_COMMAND_SURFACE"
+            : string.Equals(scenarioId, BlackboxScenarioIds.AiConnectivity, StringComparison.OrdinalIgnoreCase)
+                ? "AI_CONNECTIVITY"
                 : "FOUNDATION";
         var label = isSuite ? "主线 suite" : codePrefix switch
         {
@@ -714,6 +726,7 @@ public sealed class BlackboxScenarioExecutor
             "AI_COMMAND" => "AI Command",
             "SKILL_PACKAGE" => "Skill package",
             "AGENT_COMMAND_SURFACE" => "Agent/Command surface",
+            "AI_CONNECTIVITY" => "AI 服务连通性",
             _ => "Foundation"
         };
         if (outcomes.Any(item => item.State == BlackboxRunState.ERROR))

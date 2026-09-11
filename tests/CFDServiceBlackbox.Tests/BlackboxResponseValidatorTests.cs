@@ -11,6 +11,20 @@ public sealed class BlackboxResponseValidatorTests
         options.Normalize();
         Assert.False(options.HasSkillPackageMetadata);
         Assert.Equal("SKILL_PACKAGE_METADATA_NOT_CONFIGURED", options.SkillPackageBlockedReason);
+        Assert.Contains(BlackboxScenarioIds.AiConnectivity, BlackboxCaseCatalog.Scenarios.Select(s => s.Id));
+        Assert.True(BlackboxOptions.TryParseApprovedAiService("https://sub.youngala.com", out _));
+        Assert.False(BlackboxOptions.TryParseApprovedAiService("https://sub.youngala.com.evil", out _));
+    }
+
+    [Fact]
+    public void Ai_connectivity_validator_is_redacted_and_requires_responses_shape()
+    {
+        const string body = "{\"id\":\"resp_123\",\"model\":\"gpt-5.2\",\"output\":[{\"type\":\"message\"}]}";
+        var result = BlackboxResponseValidator.Validate("AI-P021-CONNECTIVITY",
+            new BlackboxResponse(true, 200, "application/json", body.Length, body));
+        Assert.Equal(BlackboxRunState.PASSED, result.State);
+        Assert.DoesNotContain(result.Message, "resp_123", StringComparison.Ordinal);
+        Assert.DoesNotContain(result.Evidence ?? [], item => item.Contains("回复", StringComparison.Ordinal));
     }
 
     [Fact]

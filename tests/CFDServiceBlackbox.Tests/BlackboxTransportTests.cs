@@ -39,6 +39,29 @@ public sealed class BlackboxTransportTests
     }
 
     [Fact]
+    public async Task Ai_connectivity_uses_registered_youngala_endpoint_and_bearer_key()
+    {
+        var options = new BlackboxOptions { AiConnectivityEnabled = true };
+        options.Normalize();
+        var keys = new InMemoryAiApiKeyStore();
+        keys.Set("sk-test-secret");
+        var handler = new RecordingHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("{\"id\":\"resp\",\"model\":\"gpt-5.2\",\"output\":[]}", System.Text.Encoding.UTF8, "application/json")
+        });
+        using var client = new HttpClient(handler);
+        var transport = new HttpBlackboxTransport(options, client, aiApiKeyStore: keys);
+        var response = await transport.SendAsync(new BlackboxRequest(HttpMethod.Post, "/v1/responses", "{}", false, 15,
+            Authority: BlackboxAuthority.ApprovedAiService));
+
+        Assert.True(response.TransportSucceeded);
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal("sub.youngala.com", request.RequestUri!.Host);
+        Assert.Equal("Bearer", request.Headers.Authorization?.Scheme);
+        Assert.Equal("sk-test-secret", request.Headers.Authorization?.Parameter);
+    }
+
+    [Fact]
     public async Task Page_request_sends_neither_device_nor_floating_client_header()
     {
         var options = EnabledOptions();

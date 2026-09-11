@@ -8,13 +8,15 @@ using System.IO.Compression;
 using System.Diagnostics;
 using System.Collections.Concurrent;
 using CFDServiceBlackbox.Configuration;
+using CFDServiceBlackbox.Security;
 
 namespace CFDServiceBlackbox.Transport;
 
 public enum BlackboxAuthority
 {
     ApprovedFqdn,
-    ApprovedShortHost
+    ApprovedShortHost,
+    ApprovedAiService
 }
 
 public enum BlackboxArtifactKind
@@ -302,20 +304,28 @@ public sealed class HttpBlackboxTransport : IBlackboxTransport
     private readonly BlackboxOptions _options;
     private readonly HttpClient _httpClient;
     private readonly IBlackboxDnsResolver _dnsResolver;
+    private readonly IAiApiKeyStore? _aiApiKeyStore;
 
     public HttpBlackboxTransport(
         BlackboxOptions options,
         HttpClient? httpClient = null,
-        IBlackboxDnsResolver? dnsResolver = null)
+        IBlackboxDnsResolver? dnsResolver = null,
+        IAiApiKeyStore? aiApiKeyStore = null)
     {
         _options = options;
         _httpClient = httpClient ?? CreateClient();
         _dnsResolver = dnsResolver ?? new SystemBlackboxDnsResolver();
+        _aiApiKeyStore = aiApiKeyStore;
     }
 
     public async Task<BlackboxResponse> SendAsync(BlackboxRequest request, CancellationToken cancellationToken = default)
     {
-        if (!_options.HasFoundationAccess)
+        if (request.Authority == BlackboxAuthority.ApprovedAiService)
+        {
+            if (!_options.HasAiConnectivityAccess || _aiApiKeyStore is null || !_aiApiKeyStore.TryGet(out _))
+                return Failure("AI_CONNECTIVITY_NOT_CONFIGURED", "AiCredentialMissing");
+        }
+        else if (!_options.HasFoundationAccess)
             return Failure("TARGET_ACCESS_NOT_ENABLED", "ConfigurationBlocked");
 
         if (!TryBuildUri(request.Path, request.Authority, out var uri))
@@ -346,6 +356,10 @@ public sealed class HttpBlackboxTransport : IBlackboxTransport
             // to a result, event, exception, or log message.
             message.Headers.TryAddWithoutValidation("X-Device-MAC", _options.TestDeviceId!);
         }
+
+        if (request.Authority == BlackboxAuthority.ApprovedAiService && _aiApiKeyStore is not null &&
+            _aiApiKeyStore.TryGet(out var apiKey))
+            message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
 
         if (request.JsonBody is not null)
         {
@@ -455,6 +469,18 @@ public sealed class HttpBlackboxTransport : IBlackboxTransport
             decodedPath.Contains("..", StringComparison.Ordinal) ||
             decodedPath.Contains("://", StringComparison.Ordinal))
             return false;
+        if (authority == BlackboxAuthority.ApprovedAiService)
+        {
+            if (!BlackboxOptions.TryParseApprovedAiService(_options.AiServiceBaseUrl, out var aiTarget))
+                return false;
+            if (!Uri.TryCreate(aiTarget, path.TrimStart('/'), out var aiCandidate) || aiCandidate is null)
+                return false;
+            uri = aiCandidate;
+            return uri.Scheme == Uri.UriSchemeHttps &&
+                string.Equals(uri.Host, "sub.youngala.com", StringComparison.OrdinalIgnoreCase) &&
+                uri.Port == 443;
+        }
+
         if (!BlackboxOptions.TryParseApprovedTarget(_options.TargetServiceBaseUrl, out var target))
             return false;
         var authorityBase = authority switch

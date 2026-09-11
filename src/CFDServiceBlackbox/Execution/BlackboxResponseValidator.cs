@@ -148,6 +148,7 @@ public static class BlackboxResponseValidator
             "ACS1-COMMAND-SCHEMA" => WithCaseCode(caseId, ValidateCommandSchema(response, requireAvailableTrue: true)),
             "ACS1-COMPAT-PAGE-POST" => ValidateMethodRejected(response, caseId),
             "ACS1-COMPAT-OTHER-FILE-404" => ValidateStatusOnly(response, 404, caseId, "兼容 Setup 路径的未知文件名被固定拒绝。"),
+            "AI-P021-CONNECTIVITY" => ValidateAiConnectivity(response),
             "F2-01" => ValidateHtmlPage(response, "F2-01", "正式入口页"),
             "F2-02" => ValidateHtmlPage(response, "F2-02", "Floating 页面"),
             "F2-03" => ValidateDownloadPage(response),
@@ -168,6 +169,36 @@ public static class BlackboxResponseValidator
             "S1-03" => ValidateSseInvalidJson(response),
             _ => Result(BlackboxRunState.ERROR, "CASE_NOT_REGISTERED", "未登记的黑盒用例。", [])
         };
+    }
+
+    private static BlackboxValidationResult ValidateAiConnectivity(BlackboxResponse response)
+    {
+        var assertions = new List<BlackboxAssertionSummary>();
+        var statusOk = response.StatusCode is 200;
+        assertions.Add(new BlackboxAssertionSummary { Name = "http_status_200", Passed = statusOk });
+        var contentTypeOk = response.ContentType?.StartsWith("application/json", StringComparison.OrdinalIgnoreCase) == true;
+        assertions.Add(new BlackboxAssertionSummary { Name = "content_type_json", Passed = contentTypeOk });
+        if (!statusOk || !contentTypeOk)
+            return Result(BlackboxRunState.FAILED, "AI_RESPONSES_HTTP_INVALID", "AI 服务未返回预期的 Responses JSON 响应。", assertions);
+
+        try
+        {
+            using var doc = JsonDocument.Parse(response.Body);
+            var root = doc.RootElement;
+            var idOk = root.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(id.GetString());
+            var modelOk = root.TryGetProperty("model", out var model) && string.Equals(model.GetString(), "gpt-5.2", StringComparison.OrdinalIgnoreCase);
+            var outputOk = root.TryGetProperty("output", out var output) && output.ValueKind == JsonValueKind.Array && output.GetArrayLength() > 0;
+            assertions.Add(new BlackboxAssertionSummary { Name = "response_id_present", Passed = idOk });
+            assertions.Add(new BlackboxAssertionSummary { Name = "model_gpt_5_2", Passed = modelOk });
+            assertions.Add(new BlackboxAssertionSummary { Name = "output_present", Passed = outputOk });
+            return idOk && modelOk && outputOk
+                ? Result(BlackboxRunState.PASSED, "AI_RESPONSES_HEALTHY", "AI 服务连通性正常。", assertions, ["model=gpt-5.2"])
+                : Result(BlackboxRunState.FAILED, "AI_RESPONSES_SCHEMA_INVALID", "AI 服务 Responses 响应缺少固定模型或输出字段。", assertions);
+        }
+        catch (JsonException)
+        {
+            return Result(BlackboxRunState.FAILED, "AI_RESPONSES_INVALID_JSON", "AI 服务返回内容不是有效 JSON。", assertions);
+        }
     }
 
     private static BlackboxValidationResult ValidateAiCommandOrchestration(
