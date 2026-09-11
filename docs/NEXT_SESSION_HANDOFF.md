@@ -31,7 +31,7 @@
 ## 3. 当前本机运行态
 
 - `127.0.0.1:43120`：本项目 `CFDServiceBlackbox.exe`，PID `47684`；`GET /api/status` 返回 `READY`，无 active run。
-- `127.0.0.1:43121`：本项目 `CFDServiceBlackbox.StatusPortal.exe`，PID `28596`；总状态仍以门户实时读取为准。
+- `127.0.0.1:43121`：本项目 `CFDServiceBlackbox.StatusPortal.exe`，PID `42264`；总状态仍以门户实时读取为准。
 - 后台当前配置允许已登记目标和各受控轨道；执行事实仍以对应 run 或脱敏监测记录为准。
 - PID、监听和状态均属易变事实；继续操作前重新确认进程路径和 API 响应。
 
@@ -70,6 +70,7 @@
 
 ## 8. 2026-09-11 本轮执行更新
 
+- 状态门户前台已将 SSO 区域收敛为单一“SSO 登录认证”结果；七项检查默认折叠到状态历史下，展开后各历史竖条可直接打开对应检查详情。
 - 修复 `AuthenticatedBrowserTransport` 对同一 Edge Profile 的并发竞争：按规范化 Profile 路径使用进程内 `SemaphoreSlim`，避免两个 bridge 同时占用 persistent context 导致 `AUTHENTICATED_BROWSER_TRANSPORT_FAILED`。
 - Agent `command/schema` 验证器兼容正式响应的 `availability=online`、`registration_status=registered`、`is_destructive=false` 组合，同时保留旧 `available=true` 合同并继续拒绝离线或破坏性响应。
 - Node bridge 与 .NET 之间的响应正文改用受控 Base64 字段传输，避免 SSE/Unicode 内容在进程边界造成 JSON 解析错误；Cookie、Token 和完整响应仍不写入证据。

@@ -1,7 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
 import {
   Activity,
-  ArrowUpRight,
   CalendarClock,
   CheckCheck,
   History,
@@ -46,28 +45,6 @@ function MetricCard({ icon: Icon, label, value, hint }: {
   );
 }
 
-function CheckCard({ check, stale, onOpen }: {
-  check: CheckSummary;
-  stale: boolean;
-  onOpen: (key: CheckKey) => void;
-}) {
-  const visibleState: PublicState = stale ? "UNKNOWN" : check.state;
-  return (
-    <button className="check-card" type="button" onClick={() => onOpen(check.key)}>
-      <div className="check-card-heading">
-        <span>{CHECK_NAMES[check.key]}</span>
-        <ArrowUpRight aria-hidden="true" size={17} />
-      </div>
-      <StateMark state={visibleState} compact />
-      <p className="check-reason">{check.reason || "没有可公开的补充说明。"}</p>
-      <div className="check-meta">
-        <span>{stale ? "上次记录" : "检查时间"}：{formatDateTime(check.checked_at_utc)}</span>
-        <span>用时：{formatDuration(check.duration_ms)}</span>
-      </div>
-    </button>
-  );
-}
-
 function StatusHistorySection({ checks, overviewDays, stale, onOpen }: {
   checks: CheckSummary[];
   overviewDays: StatusHistoryDay[];
@@ -94,10 +71,13 @@ function StatusHistorySection({ checks, overviewDays, stale, onOpen }: {
                 <span className="component-history-count">{(check.history_days ?? []).reduce((count, day) => count + day.total_runs, 0)} 次</span>
               </summary>
               <div className="component-history-body">
-                <HistoryBar days={check.history_days ?? []} stale={stale} compact label={`${CHECK_NAMES[check.key]}历史`} />
-                <button type="button" className="secondary-button" onClick={() => onOpen(check.key)}>
-                  查看当前测试项
-                </button>
+                <HistoryBar
+                  days={check.history_days ?? []}
+                  stale={stale}
+                  compact
+                  label={`${CHECK_NAMES[check.key]}历史`}
+                  onDayClick={() => onOpen(check.key)}
+                />
               </div>
             </details>
           ))}
@@ -116,7 +96,6 @@ export function App() {
     const byKey = new Map(data?.checks.map((check) => [check.key, check]));
     return CHECK_KEYS.map((key) => byKey.get(key) ?? UNKNOWN_CHECK(key));
   }, [data]);
-
   if (initialLoading && !data) {
     return (
       <div className="portal-shell">
@@ -227,21 +206,6 @@ export function App() {
             />
           </div>
           <StatusHistorySection checks={checks} overviewDays={data.history_days ?? []} stale={stale} onOpen={setSelectedCheck} />
-        </section>
-
-        <section aria-labelledby="checks-title">
-          <div className="section-heading">
-            <div>
-              <p className="eyebrow">检查项目</p>
-              <h2 id="checks-title">七项固定检查</h2>
-            </div>
-            <p>选择任一项目可查看对外公开的检查说明。</p>
-          </div>
-          <div className="checks-grid">
-            {checks.map((check) => (
-              <CheckCard key={check.key} check={check} stale={stale} onOpen={setSelectedCheck} />
-            ))}
-          </div>
         </section>
 
         <AuthenticatedBrowserStatus status={data.authenticated_browser} stale={stale} />
