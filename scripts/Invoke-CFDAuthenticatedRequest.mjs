@@ -62,12 +62,15 @@ async function execute(request) {
   const target = new URL(request.path, BASE_URL);
   if (target.origin !== BASE_URL) return fail("TARGET_PATH_NOT_ALLOWED", "InvalidAuthority");
   let context;
+  let stage = "launch";
   try {
     context = await chromium.launchPersistentContext(profile, {
       channel: "msedge", headless: true, args: ["--no-proxy-server"],
     });
+    stage = "navigate";
     const page = context.pages()[0] || await context.newPage();
     await page.goto(`${BASE_URL}/floating.html`, { waitUntil: "domcontentloaded", timeout: Math.max(5_000, (request.timeout_seconds || 30) * 1_000) });
+    stage = "fetch";
     const result = await page.evaluate(async ({ url, method, body, includeDeviceIdentity, deviceIdentity, includeFloatingClientHeader, timeoutSeconds, maxResponseBytes, captureBody }) => {
       const headers = {};
       if (body != null) headers["Content-Type"] = "application/json";
@@ -120,9 +123,13 @@ async function execute(request) {
       timeoutSeconds: request.timeout_seconds || 30, maxResponseBytes: Math.max(1, request.max_response_bytes || 1024 * 1024),
       captureBody: request.capture_body !== false,
     });
+    if (result?.transport_succeeded && typeof result.body === "string" && result.body.length > 0) {
+      result.body_base64 = Buffer.from(result.body, "utf8").toString("base64");
+      result.body = "";
+    }
     return result;
   } catch (error) {
-    return fail("AUTHENTICATED_BROWSER_TRANSPORT_FAILED", error?.name || "BrowserError");
+    return fail("AUTHENTICATED_BROWSER_TRANSPORT_FAILED", `${stage}:${error?.name || "BrowserError"}`);
   } finally {
     if (context) await context.close().catch(() => {});
   }

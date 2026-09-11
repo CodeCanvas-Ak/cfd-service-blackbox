@@ -22,6 +22,8 @@ if (Test-Path -LiteralPath .git) {
 
 `main` 是受保护分支，所有变更（包括小型文档修改）都必须通过 PR 合并。开始编辑或提交前，先同步 `main` 并创建短生命周期 topic branch；不要先在 `main` 上提交，也不要尝试直接推送 `main`：
 
+日常开发协作默认只做到本地 topic branch：完成修改、验证和本地 Git commit 即可，不自动 push、创建 PR、等待 CI 或合并。只有项目所有者明确要求“更新远程”“发 PR”“合并”或同义操作时，才继续执行远端交付流程；届时仍必须遵守本文件的 origin、代理、quality 和受保护分支要求。
+
 ```powershell
 git switch main
 git fetch origin

@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using CFDServiceBlackbox.Models;
 using CFDServiceBlackbox.Transport;
+using CFDServiceBlackbox.Security;
 
 namespace CFDServiceBlackbox.Execution;
 
@@ -83,7 +84,9 @@ public static class BlackboxResponseValidator
             return Result(
                 state,
                 response.FailureCode ?? "TRANSPORT_ERROR",
-                state == BlackboxRunState.INCONCLUSIVE ? "目标响应未形成明确终态。" : "黑盒传输层异常。",
+                state == BlackboxRunState.INCONCLUSIVE
+                    ? "目标响应未形成明确终态。"
+                    : $"黑盒传输层异常（类型：{BlackboxRedactor.FixedExceptionType(response.FailureType ?? "Unknown")}）。",
                 []);
         }
 
@@ -971,10 +974,22 @@ public static class BlackboxResponseValidator
             return InvalidJson("command/schema 返回不是可解析 JSON。");
         var result = FindObject(root, "result") ?? root;
         var available = GetBool(result, "available");
+        var availability = GetString(result, "availability");
+        var registrationStatus = GetString(result, "registration_status");
+        var isDestructive = GetBool(result, "is_destructive");
         var inputSchema = FindObject(result, "input_schema");
         var outputSchema = FindObject(result, "output_schema");
         var endpoint = GetString(root, "endpoint") ?? GetString(result, "endpoint");
-        var availableValid = requireAvailableTrue ? available == true : available != false;
+        // The current Agent surface reports availability as the registry string
+        // "online" instead of the legacy boolean `available`. Accept that
+        // shape only when the registry also proves the fixed command is
+        // registered and non-destructive; retain legacy boolean compatibility.
+        var registryOnline = string.Equals(availability, "online", StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(registrationStatus, "registered", StringComparison.OrdinalIgnoreCase) &&
+            isDestructive == false;
+        var availableValid = requireAvailableTrue
+            ? available == true || registryOnline
+            : available != false && (availability is null || string.Equals(availability, "online", StringComparison.OrdinalIgnoreCase));
         var schemaAvailable = availableValid && inputSchema is not null && outputSchema is not null;
         return Contract(
             response.StatusCode == 200 && GetBool(root, "ok") == true &&
@@ -986,6 +1001,7 @@ public static class BlackboxResponseValidator
                 A("ok_true", GetBool(root, "ok") == true),
                 A("endpoint_command_schema", string.Equals(endpoint, "command/schema", StringComparison.Ordinal)),
                 A("command_available", availableValid),
+                A("registry_online_or_legacy", available == true || registryOnline),
                 A("input_schema_object", inputSchema is not null),
                 A("output_schema_object", outputSchema is not null)
             ]);
