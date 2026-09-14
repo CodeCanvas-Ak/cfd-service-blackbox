@@ -56,6 +56,12 @@ const overview: StatusOverview = {
     failure_stage: null,
     summary: "认证 Session 与固定文字 AI 流程满足脱敏监测合同。",
   },
+  scheduled_plan: {
+    state: "HEALTHY",
+    checked_at_utc: "2026-09-07T01:58:00Z",
+    evidence_verified: true,
+    summary: "运行终态 PASSED，证据 VERIFIED。",
+  },
   history_days: historyDays,
   checks: [
     {
@@ -125,6 +131,7 @@ describe("status portal", () => {
 
     expect(await screen.findByRole("heading", { name: "近期运行状态稳定" })).toBeInTheDocument();
     expect(screen.getByText("8 / 8", { selector: "strong" })).toBeInTheDocument();
+    expect(screen.getByText("PASSED · VERIFIED", { selector: "strong" })).toBeInTheDocument();
     expect(screen.getByText("4 / 5", { selector: "strong" })).toBeInTheDocument();
     expect(screen.getByText("均就绪", { selector: "strong" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "SSO 登录认证" })).toBeInTheDocument();
@@ -189,6 +196,20 @@ describe("status portal", () => {
     expect(dayButton).toBeInTheDocument();
     fireEvent.click(dayButton);
     expect(await screen.findByRole("dialog", { name: "服务入口" })).toBeInTheDocument();
+  });
+
+  it("distinguishes mixed history from a completely unknown day", async () => {
+    const mixedHistory = historyDays.map((day, index) => index === 10
+      ? { ...day, state: "UNKNOWN" as const, total_runs: 1, healthy_runs: 0, unknown_runs: 1 }
+      : day);
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse({ ...overview, history_days: mixedHistory }));
+
+    const { container } = render(<App />);
+    await screen.findByRole("heading", { name: "近期运行状态稳定" });
+
+    const overviewBar = container.querySelector(".status-history-panel > .history-bar");
+    expect(overviewBar?.querySelector(".history-bar-day--attention")).toBeInTheDocument();
+    expect(overviewBar?.querySelector(".history-bar-day--unknown")).toBeInTheDocument();
   });
 
   it("keeps the last snapshot but immediately marks it unknown after a refresh fails", async () => {

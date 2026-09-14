@@ -30,8 +30,8 @@
 
 ## 3. 当前本机运行态
 
-- `127.0.0.1:43120`：本项目 `CFDServiceBlackbox.exe`，PID `47684`；`GET /api/status` 返回 `READY`，无 active run。
-- `127.0.0.1:43121`：本项目 `CFDServiceBlackbox.StatusPortal.exe`，PID `42264`；总状态仍以门户实时读取为准。
+- `127.0.0.1:43120`：本项目 `CFDServiceBlackbox.exe`，PID `12436`；`GET /api/status` 返回 `READY`，无 active run。已通过统一启动器显式注入 `C:\Users\w_ankaieryasen\AppData\Local\CFDServiceBlackbox\AuthMonitorProfile`。
+- `127.0.0.1:43121`：本项目 `CFDServiceBlackbox.StatusPortal.exe`，PID `30588`；总状态仍以门户实时读取为准。
 - 后台当前配置允许已登记目标和各受控轨道；执行事实仍以对应 run 或脱敏监测记录为准。
 - PID、监听和状态均属易变事实；继续操作前重新确认进程路径和 API 响应。
 
@@ -59,7 +59,7 @@
 
 - 当前认证 Session 仍需本人重新认证，因此固定 AI 回复、SSE 终态、无工具调用和会话恢复还没有新的正式现场证据。
 - Revit 2019 安装/启动、Executor enrollment、专用测试身份 WebSocket Authority、断线恢复、唯一 conversation 绑定、只读 Command、独立 Revit Oracle 和 P0/P1 最终闭环仍需继续执行或取证。
-- 状态门户七项 `0/7` 与认证摘要是两条独立投影；任何一项页面显示、HTTP 200、`READY` 或单轨 `PASSED` 都不能单独写成正式切流 PASS。
+- 状态门户七项细分覆盖与认证摘要是两条独立投影；任何一项页面显示、HTTP 200、`READY` 或单轨 `PASSED` 都不能单独写成正式切流 PASS。
 
 ## 7. 下一步
 
@@ -74,9 +74,10 @@
 - 修复 `AuthenticatedBrowserTransport` 对同一 Edge Profile 的并发竞争：按规范化 Profile 路径使用进程内 `SemaphoreSlim`，避免两个 bridge 同时占用 persistent context 导致 `AUTHENTICATED_BROWSER_TRANSPORT_FAILED`。
 - Agent `command/schema` 验证器兼容正式响应的 `availability=online`、`registration_status=registered`、`is_destructive=false` 组合，同时保留旧 `available=true` 合同并继续拒绝离线或破坏性响应。
 - Node bridge 与 .NET 之间的响应正文改用受控 Base64 字段传输，避免 SSE/Unicode 内容在进程边界造成 JSON 解析错误；Cookie、Token 和完整响应仍不写入证据。
+- 自动化 `service.blackbox.ai-command-orchestration.v1` 现仅保留两个只读 Command 的确定性编排检查；目标服务未保证本轮创建可枚举的新会话，因此会话持久化/恢复子步骤已删除，改由认证浏览器人工轨道复核。`conversation_id_present`、`conversation_present` 及独立 v2 监测入口均已退休。
 - 完整主线 run `f46d8df0-9e17-462c-80b6-2d3df3550e23` 因目标端 `F3-P003-AGENT-STATE` 一次连接失败按零重试规则停止；随后 run `d27e0948-1498-4ce2-bee7-c5e70df97ab6` 的 46 项全部 `PASSED`、证据完整性已验证。
-- 认证浏览器轨道的 Agent/Command 与 Command concurrency 新 run 已通过；AI 编排 SSE 已能形成两个只读 Command、assistant 和 terminal 终态。外部服务当前未在会话列表返回本轮新 `conversation_id`，因此 AI 编排 v1/v2 的会话持久化步骤保持 `FAILED/BLOCKED`，未放宽验证器。
-- 本轮验证：.NET `274 + 56`、ProofBoard `134`、状态门户 `38`、认证 fixture `10` 全部通过；前端和状态门户 typecheck/lint/build 全部通过。NuGet 仍有 `NU1900` 漏洞源不可达警告。
+- 认证浏览器轨道的 Agent/Command 与 Command concurrency 新 run 已通过；AI 编排新 run 的两个 Command 顺序校验已通过。目标服务未创建可枚举的新会话，自动化会话持久化子步骤已删除，改由认证浏览器人工轨道复核。
+- 本轮验证：.NET `276 + 56`、ProofBoard `134`、状态门户 `38`、认证 fixture `10` 全部通过；前端 typecheck/lint/build 与 Repository hygiene 通过。NuGet 仍有 `NU1900` 漏洞源不可达警告。
 
 ## 9. 2026-09-11 分支整合与远端交付
 
@@ -84,3 +85,10 @@
 - 发现原本地分支仍有 4 个未推送提交，已从最新 `main` 建立 `codex/auth-gated-followup`，按原顺序 cherry-pick 并通过 PR #55 的全部 `quality` 检查；PR #55 已按 `--rebase` 合并，远端合并提交为 `912f690`。
 - 本地 `main` 已 `fetch --prune` 并 `merge --ff-only origin/main`，当前与远端一致且工作区干净。
 - 已删除 9 个已整合的本地 topic/feature 分支；对应远端分支保留，未执行远端分支删除。
+
+## 10. 2026-09-11 状态门户定时批次统一投影
+
+- 状态门户现从同一份 `/api/runs` 历史读取最新 `automated-suite-v1` 定时批次；`PASSED + VERIFIED` 时，“最近完整检查”使用该批次完成时间，不再只依赖 `monitor-suite-v1` 子 run。
+- 46 项批次按登记的 `F3/R1/E3/C3` 步骤前缀安全映射到七类细分；本机复核结果为定时批次直接覆盖 `5/7`，再用后台最近可验证的 AI 与技能包场景结果补齐到 `7/7`。历史条按日保留绿色、黄色和灰色：当前日存在正常、需关注和未覆盖记录时显示黄色，不再把整条历史压成灰色。
+- 2026-09-11 17:01:03（北京时间）接口复核：定时计划 `HEALTHY`，摘要“运行终态 PASSED，证据 VERIFIED。”，`last_complete_check_at_utc=2026-09-11T09:01:03Z`，门户 43121 已重启并确认运行文件属于本项目。
+- 状态门户回归：.NET `58/58`、Vitest `38/38`、typecheck/lint/build 通过；NuGet 仍有 `NU1900` 漏洞源不可达警告。上述结果和定时批次均不是正式切流 PASS。

@@ -88,6 +88,12 @@ public sealed record StatusCheckSummary(
     [JsonPropertyName("history_days")] public IReadOnlyList<StatusHistoryDay> HistoryDays { get; init; } = [];
 }
 
+public sealed record PublicScheduledPlanStatus(
+    [property: JsonPropertyName("state")] PublicStatusState State,
+    [property: JsonPropertyName("checked_at_utc")] DateTimeOffset? CheckedAtUtc,
+    [property: JsonPropertyName("evidence_verified")] bool EvidenceVerified,
+    [property: JsonPropertyName("summary")] string Summary);
+
 public sealed record StatusOverview(
     [property: JsonPropertyName("state")] PublicStatusState State,
     [property: JsonPropertyName("headline")] string Headline,
@@ -108,6 +114,7 @@ public sealed record StatusOverview(
 {
     [JsonPropertyName("history_days")] public IReadOnlyList<StatusHistoryDay> HistoryDays { get; init; } = [];
     [JsonPropertyName("authenticated_browser")] public PublicAuthenticatedBrowserStatus? AuthenticatedBrowser { get; init; }
+    [JsonPropertyName("scheduled_plan")] public PublicScheduledPlanStatus? ScheduledPlan { get; init; }
 }
 
 public sealed record StatusCheckDetail(

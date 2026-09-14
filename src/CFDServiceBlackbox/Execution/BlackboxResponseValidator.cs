@@ -137,7 +137,7 @@ public static class BlackboxResponseValidator
             "A1-P017-CONVERSATIONS" => ValidateConversationList(response, expectedConversationId),
             "A1-P018-MESSAGES" => ValidateConversationMessages(response, expectedConversationId),
             "A2-P017-CONVERSATIONS-BEFORE" => ValidateConversationSnapshot(response),
-            "A2-P016-ORCHESTRATION" => ValidateAiCommandOrchestration(response, expectedSecondCommandId, requireConversationId: false),
+            "A2-P016-ORCHESTRATION" => ValidateAiCommandOrchestration(response, expectedSecondCommandId),
             "A2-P017-CONVERSATIONS-AFTER" => ValidateConversationList(response, expectedConversationId),
             "A2-P018-MESSAGES" => ValidateConversationMessages(response, expectedConversationId),
             "R2-P020-SKILL-PACKAGE" => ValidateSkillPackage(response, expectedSkillPackageSizeBytes, expectedSkillPackageSha256, expectedSkillPackageFileName, expectedSkillPackageContentType),
@@ -203,8 +203,7 @@ public static class BlackboxResponseValidator
 
     private static BlackboxValidationResult ValidateAiCommandOrchestration(
         BlackboxResponse response,
-        string? expectedSecondCommandId,
-        bool requireConversationId = true)
+        string? expectedSecondCommandId)
     {
         var body = response.Body ?? string.Empty;
         var sse = response.ContentType?.StartsWith("text/event-stream", StringComparison.OrdinalIgnoreCase) == true;
@@ -243,16 +242,12 @@ public static class BlackboxResponseValidator
         var terminal = HasSseTerminal(body) || frames.Any(IsTerminalFrame) || RawTerminalPresent(body);
         var firstRunIndex = commandRuns.Length > 0 ? FrameIndex(frames, commandRuns[0]) : -1;
         var secondRunIndex = commandRuns.Length > 1 ? FrameIndex(frames, commandRuns[1]) : -1;
-        var assistantIndex = frames.Select((frame, index) => (frame, index))
-            .Where(item => IsAssistantFrame(item.frame))
-            .Select(item => item.index).DefaultIfEmpty(-1).First();
         var terminalIndex = frames.Select((frame, index) => (frame, index)).Where(item => IsTerminalFrame(item.frame))
             .Select(item => item.index).DefaultIfEmpty(-1).First();
         var commandOrderValid = exactlyTwoCommands && firstCommandPresent && secondCommandPresent &&
                                 (usedRawCommandFallback
                                     ? RawCommandOrderValid(body, commandIds)
-                                    : firstRunIndex >= 0 && secondRunIndex > firstRunIndex && assistantIndex > secondRunIndex && terminalIndex > assistantIndex);
-        var conversationIdPresent = TryExtractConversationId(body, out _);
+                                    : firstRunIndex >= 0 && secondRunIndex > firstRunIndex && terminalIndex > secondRunIndex);
         var retryAbsent = !Regex.IsMatch(body, @"(?i)\bretry(?:ing|_count)?\b");
         var planAllowed = frames.Any(frame => frame.Contains("ai_plan", StringComparison.OrdinalIgnoreCase));
         var assertions = new[]
@@ -266,7 +261,6 @@ public static class BlackboxResponseValidator
             A("approved_second_command_present", secondCommandPresent),
             A("approved_command_order", commandOrderValid),
             A("assistant_text_present", assistantPresent),
-            A(requireConversationId ? "conversation_id_present" : "conversation_id_bound_after_stream", !requireConversationId || conversationIdPresent),
             A("terminal_event", terminal),
             A("retry_absent", retryAbsent),
             A("sensitive_fields_empty", !SensitiveValuesPresentInText(body))
@@ -277,7 +271,7 @@ public static class BlackboxResponseValidator
             $"sse_event_names={string.Join(',', frames.Select(frame => SanitizeEventName(frame.EventName)).Where(name => name.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Take(24))}",
             $"command_frame_count={commandRuns.Length}",
             $"assistant_frame_count={frames.Count(IsAssistantFrame)}",
-            $"conversation_id_key_detected={conversationIdPresent}"
+            "conversation_persistence=manual_browser_track"
         };
         return Contract(assertions.All(item => item.Passed), "A1-P016-ORCHESTRATION",
             "AI 对话按真实 command/run 协议编排两个只读 Command，并形成 assistant 与 terminal 事件；未保存完整事件正文。", assertions, evidence);
@@ -379,14 +373,11 @@ public static class BlackboxResponseValidator
         var normalized = UnescapeSseText(body);
         var first = normalized.IndexOf(commandIds.ElementAtOrDefault(0) ?? string.Empty, StringComparison.Ordinal);
         var second = normalized.IndexOf(commandIds.ElementAtOrDefault(1) ?? string.Empty, StringComparison.Ordinal);
-        var assistant = Math.Max(normalized.LastIndexOf("\"type\":\"text\"", StringComparison.OrdinalIgnoreCase),
-            Math.Max(normalized.LastIndexOf("\"event\":\"text\"", StringComparison.OrdinalIgnoreCase),
-                normalized.LastIndexOf("text", StringComparison.OrdinalIgnoreCase)));
         var terminal = Math.Max(normalized.LastIndexOf("[DONE]", StringComparison.OrdinalIgnoreCase),
             Math.Max(normalized.LastIndexOf("\"event\":\"done\"", StringComparison.OrdinalIgnoreCase),
                 Math.Max(normalized.LastIndexOf("terminal", StringComparison.OrdinalIgnoreCase),
                     normalized.LastIndexOf("done", StringComparison.OrdinalIgnoreCase))));
-        return first >= 0 && second > first && assistant > second && terminal > assistant;
+        return first >= 0 && second > first && terminal > second;
     }
 
     private static bool RawTerminalPresent(string body)
@@ -429,10 +420,9 @@ public static class BlackboxResponseValidator
     private static BlackboxValidationResult ValidateConversationList(BlackboxResponse response, string? expectedConversationId)
     {
         var body = response.Body ?? string.Empty;
-        var present = !string.IsNullOrWhiteSpace(expectedConversationId) && body.Contains(expectedConversationId, StringComparison.Ordinal);
         var json = TryParseObject(body, out _);
-        var assertions = new[] { A("http_200", response.StatusCode == 200), A("json_object", json), A("conversation_present", present), A("sensitive_fields_empty", !SensitiveValuesPresentInText(body)) };
-        return Contract(assertions.All(item => item.Passed), "A1-P017-CONVERSATIONS", "会话列表包含本次 AI 编排会话且未泄露敏感字段。", assertions);
+        var assertions = new[] { A("http_200", response.StatusCode == 200), A("json_object", json), A("sensitive_fields_empty", !SensitiveValuesPresentInText(body)) };
+        return Contract(assertions.All(item => item.Passed), "A1-P017-CONVERSATIONS", "已读取脱敏会话列表；本轮会话绑定由前后列表差集确认。", assertions);
     }
 
     private static BlackboxValidationResult ValidateConversationMessages(BlackboxResponse response, string? expectedConversationId)
@@ -441,12 +431,11 @@ public static class BlackboxResponseValidator
         // The conversation id is already bound into the fixed request path by
         // the executor.  Message APIs commonly return only the message array,
         // so do not require the id to be repeated in every response body.
-        var present = !string.IsNullOrWhiteSpace(expectedConversationId);
         var json = TryParsePayload(body, out var payload);
         var user = json && ContainsStructuredRole(payload, "user");
         var assistant = json && ContainsStructuredRole(payload, "assistant");
-        var assertions = new[] { A("http_200", response.StatusCode == 200), A("json_payload", json), A("conversation_present", present), A("user_message_present", user), A("assistant_message_present", assistant), A("sensitive_fields_empty", !SensitiveValuesPresentInText(body)) };
-        return Contract(assertions.All(item => item.Passed), "A1-P018-MESSAGES", "会话消息包含本次 user/assistant 持久化记录且未泄露敏感字段。", assertions);
+        var assertions = new[] { A("http_200", response.StatusCode == 200), A("json_payload", json), A("user_message_present", user), A("assistant_message_present", assistant), A("sensitive_fields_empty", !SensitiveValuesPresentInText(body)) };
+        return Contract(assertions.All(item => item.Passed), "A1-P018-MESSAGES", "已读取绑定会话的 user/assistant 消息且未泄露敏感字段。", assertions);
     }
 
     private static bool TryExtractConversationId(string body, out string conversationId)

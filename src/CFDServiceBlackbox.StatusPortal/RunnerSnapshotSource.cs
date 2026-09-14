@@ -237,6 +237,7 @@ public sealed record RunnerAssertionSource
 public sealed record RunnerProvenanceSource
 {
     [JsonRequired, JsonPropertyName("run_origin")] public string? RunOrigin { get; init; }
+    [JsonPropertyName("schedule_id")] public string? ScheduleId { get; init; }
     [JsonRequired, JsonPropertyName("monitor_profile_id")] public string? MonitorProfileId { get; init; }
     [JsonRequired, JsonPropertyName("monitor_request_id")] public string? MonitorRequestId { get; init; }
 }

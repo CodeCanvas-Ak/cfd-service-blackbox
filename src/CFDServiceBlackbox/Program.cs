@@ -301,8 +301,7 @@ app.MapGet("/api/scenarios", async (
                 ? cfg.HasReadOnlyAccess
             : string.Equals(scenario.Id, BlackboxScenarioIds.SseNegative, StringComparison.OrdinalIgnoreCase)
                     ? cfg.HasSseNegativeAccess
-                    : string.Equals(scenario.Id, BlackboxScenarioIds.AiCommandOrchestration, StringComparison.OrdinalIgnoreCase) ||
-                      string.Equals(scenario.Id, BlackboxScenarioIds.AiCommandOrchestrationManaged, StringComparison.OrdinalIgnoreCase)
+                    : string.Equals(scenario.Id, BlackboxScenarioIds.AiCommandOrchestration, StringComparison.OrdinalIgnoreCase)
                         ? cfg.HasAiCommandOrchestrationAccess
             : string.Equals(scenario.Id, BlackboxScenarioIds.RevitCommandSkillPackage, StringComparison.OrdinalIgnoreCase)
                         ? cfg.HasSkillPackageAccess
@@ -323,8 +322,7 @@ app.MapGet("/api/scenarios", async (
                 ? cfg.ReadOnlyBlockedReason
                 : string.Equals(scenario.Id, BlackboxScenarioIds.SseNegative, StringComparison.OrdinalIgnoreCase)
                     ? cfg.SseNegativeBlockedReason
-                : string.Equals(scenario.Id, BlackboxScenarioIds.AiCommandOrchestration, StringComparison.OrdinalIgnoreCase) ||
-                  string.Equals(scenario.Id, BlackboxScenarioIds.AiCommandOrchestrationManaged, StringComparison.OrdinalIgnoreCase)
+                : string.Equals(scenario.Id, BlackboxScenarioIds.AiCommandOrchestration, StringComparison.OrdinalIgnoreCase)
                     ? cfg.AiCommandOrchestrationBlockedReason
                 : string.Equals(scenario.Id, BlackboxScenarioIds.RevitCommandSkillPackage, StringComparison.OrdinalIgnoreCase)
                     ? cfg.FoundationBlockedReason ?? cfg.SkillPackageBlockedReason

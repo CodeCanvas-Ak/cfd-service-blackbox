@@ -81,6 +81,13 @@ export interface CheckSummary {
   history_days?: StatusHistoryDay[];
 }
 
+export interface ScheduledPlanStatus {
+  state: PublicState;
+  checked_at_utc: string | null;
+  evidence_verified: boolean;
+  summary: string;
+}
+
 export interface StatusOverview {
   state: PublicState;
   headline: string;
@@ -100,6 +107,7 @@ export interface StatusOverview {
   checks: CheckSummary[];
   history_days?: StatusHistoryDay[];
   authenticated_browser: AuthenticatedBrowserStatus | null;
+  scheduled_plan?: ScheduledPlanStatus | null;
 }
 
 export interface CheckStep {
@@ -230,6 +238,16 @@ function parseCheckSummary(value: unknown): CheckSummary {
   return { ...value, history_days: parseHistoryDays(value.history_days) } as unknown as CheckSummary;
 }
 
+function parseScheduledPlan(value: unknown): ScheduledPlanStatus | null {
+  if (value === undefined || value === null) return null;
+  if (!isRecord(value) || !isPublicState(value.state) ||
+      (value.checked_at_utc !== null && typeof value.checked_at_utc !== "string") ||
+      typeof value.evidence_verified !== "boolean" || typeof value.summary !== "string") {
+    throw new Error("定时计划状态格式无效");
+  }
+  return value as unknown as ScheduledPlanStatus;
+}
+
 function parseOverview(value: unknown): StatusOverview {
   if (!isRecord(value) || !isPublicState(value.state) || typeof value.headline !== "string" ||
       typeof value.summary !== "string" || typeof value.source_available !== "boolean" ||
@@ -253,6 +271,7 @@ function parseOverview(value: unknown): StatusOverview {
     checks: value.checks.map(parseCheckSummary),
     history_days: parseHistoryDays(value.history_days),
     authenticated_browser: parseAuthenticatedBrowserStatus(value.authenticated_browser),
+    scheduled_plan: parseScheduledPlan(value.scheduled_plan),
   } as unknown as StatusOverview;
 }
 

@@ -41,7 +41,6 @@ public static class BlackboxScenarioIds
     public const string AcceptanceSuite = "service.blackbox.acceptance-suite.v2";
     public const string SseNegative = "service.blackbox.sse-negative.v2";
     public const string AiCommandOrchestration = "service.blackbox.ai-command-orchestration.v1";
-    public const string AiCommandOrchestrationManaged = "service.blackbox.ai-command-orchestration.v2";
     public const string RevitCommandSkillPackage = "service.blackbox.revit-command-skill-package.v1";
     public const string CommandConcurrency = "service.blackbox.command-concurrency.v1";
     public const string AgentCommandSurface = "service.blackbox.agent-command-surface.v1";

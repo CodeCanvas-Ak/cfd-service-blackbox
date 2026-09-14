@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
-    [int]$StartupTimeoutSeconds = 30
+    [int]$StartupTimeoutSeconds = 30,
+    [string]$AuthenticatedBrowserProfileDir = $env:CFD_MONITOR_PROFILE_DIR
 )
 
 $ErrorActionPreference = 'Stop'
@@ -8,6 +9,19 @@ $repoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $projectPath = Join-Path $repoRoot 'src\CFDServiceBlackbox\CFDServiceBlackbox.csproj'
 $appHostPath = Join-Path $repoRoot 'src\CFDServiceBlackbox\bin\Debug\net8.0\CFDServiceBlackbox.exe'
 $baseUrl = 'http://127.0.0.1:43120'
+
+if ($AuthenticatedBrowserProfileDir) {
+    $resolvedProfile = [System.IO.Path]::GetFullPath($AuthenticatedBrowserProfileDir)
+    $repoFullPath = [System.IO.Path]::GetFullPath($repoRoot)
+    $runtimeFullPath = [System.IO.Path]::GetFullPath((Join-Path $repoRoot 'runtime'))
+    if (-not [System.IO.Path]::IsPathFullyQualified($AuthenticatedBrowserProfileDir) -or
+        [string]::Equals($resolvedProfile, [System.IO.Path]::GetPathRoot($resolvedProfile), [System.StringComparison]::OrdinalIgnoreCase) -or
+        $resolvedProfile.StartsWith("$repoFullPath\", [System.StringComparison]::OrdinalIgnoreCase) -or
+        $resolvedProfile.StartsWith("$runtimeFullPath\", [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw 'AuthenticatedBrowserProfileDir must be an absolute path outside the repository and runtime directories.'
+    }
+    $env:CFD_MONITOR_PROFILE_DIR = $resolvedProfile
+}
 
 if (-not (Test-Path -LiteralPath $projectPath -PathType Leaf)) {
     throw 'CFDServiceBlackbox project was not found.'
@@ -30,10 +44,23 @@ if ($listeners) {
         try {
             $status = Invoke-RestMethod -Uri "$baseUrl/api/status" -Method Get -TimeoutSec 3
             if ($status.state -eq 'READY') {
-                Write-Output "CFDServiceBlackbox is already READY: $baseUrl"
-                return
+                if (-not $AuthenticatedBrowserProfileDir) {
+                    Write-Output "CFDServiceBlackbox is already READY: $baseUrl"
+                    return
+                }
+                # A process cannot receive a changed environment after it has
+                # started.  This listener is confirmed to be our apphost, so
+                # restart it once when an explicit authenticated profile was
+                # supplied, allowing the transport to inherit the path.
+                Stop-Process -Id $listenerList[0].OwningProcess -Force
+                for ($attempt = 0; $attempt -lt 40; $attempt++) {
+                    if (-not (Get-NetTCPConnection -LocalAddress '127.0.0.1' -LocalPort 43120 -State Listen -ErrorAction SilentlyContinue)) { break }
+                    Start-Sleep -Milliseconds 100
+                }
             }
-            throw "The existing project backend reported state '$($status.state)' instead of READY. No process was changed."
+            else {
+                throw "The existing project backend reported state '$($status.state)' instead of READY. No process was changed."
+            }
         } catch {
             throw "The existing 43120 listener belongs to this project but is not ready: $($_.Exception.Message)"
         }

@@ -140,7 +140,7 @@ git diff --check
 6. 只审阅脱敏摘要和最终提交，不输出原始身份或正文。
 7. 超时、断连、响应过大、没有终态、目标不符、证据不完整或执行器异常时停止。
 
-场景 Registry 当前共 11 个版本化场景。冻结 46 项兼容 suite 及所有 Agent、Executor、Command、SSE、AI 场景均要求认证浏览器 Session；生产 `/api/runs`、RunManager 与 Executor 必须在目标请求前 fail-closed。公开 Foundation 为 PLAN2-7.1 的 4 项，Release 和技能包下载仍属于公开无状态轨道；历史 46 项运行只读兼容。
+场景 Registry 当前共 10 个版本化场景。冻结 46 项兼容 suite 及所有 Agent、Executor、Command、SSE、AI 场景均要求认证浏览器 Session；生产 `/api/runs`、RunManager 与 Executor 必须在目标请求前 fail-closed。公开 Foundation 为 PLAN2-7.1 的 4 项，Release 和技能包下载仍属于公开无状态轨道；历史 46 项运行只读兼容。
 
 ProofBoard 对认证浏览器轨道显示固定阻断原因和执行轨道，不提供无状态运行按钮；历史 run 仍可查看。浏览器认证摘要卡片只读本机脱敏文件，不通过页面触发真实监测。
 
@@ -181,7 +181,7 @@ ProofBoard 对认证浏览器轨道显示固定阻断原因和执行轨道，不
 
 ### 固定外部监测程序
 
-外部连续监测只允许 `monitor-suite-v1`；其唯一来源为 `BlackboxMonitorProfileCatalog` 和只读 `/api/monitor-profiles`。固定顺序为 Foundation、Release 下载合同、Agent/Command surface、Executor/Registry、Command concurrency、AI v2 会话恢复、技能包。它不接受任意场景数组、Cron、间隔或立即执行，也不复用或修改 `automated-suite-v1` 调度状态。每个子 run 必须使用成对固定 Header 形成 `MONITOR` provenance，并关联同一 profile/请求编号；非法或漂移组合在 `StartAsync` 前零运行拒绝。
+外部连续监测只允许 `monitor-suite-v1`；其唯一来源为 `BlackboxMonitorProfileCatalog` 和只读 `/api/monitor-profiles`。固定顺序为 Foundation、Release 下载合同、Agent/Command surface、Executor/Registry、Command concurrency、AI 编排、技能包。它不接受任意场景数组、Cron、间隔或立即执行，也不复用或修改 `automated-suite-v1` 调度状态。每个子 run 必须使用成对固定 Header 形成 `MONITOR` provenance，并关联同一 profile/请求编号；非法或漂移组合在 `StartAsync` 前零运行拒绝。
 
 离线脚本测试必须覆盖：只接受该 profile、场景 Registry 缺失/禁用时零运行、每次提交独立固定 `scenario_id`、只轮询返回的同一 `run_id`、首个非 PASS/超时/证据不完整后停止、提交零重试、失败非零退出码，以及秘密异常不会进入输出。文本/JSON和 `runtime/monitor-summaries/` 文件都必须只有监测名称、结果、UTC 时间、请求编号、失败阶段、脱敏摘要六字段。`Pass` 不能映射为验收批次通过、业务 PASS 或切流结论。
 
@@ -216,9 +216,8 @@ ProofBoard 对认证浏览器轨道显示固定阻断原因和执行轨道，不
 - 空请求不得创建正常会话或无限等待；非法 JSON 不得泄露内部堆栈、Token 或 Credential。
 - 普通无工具正常 SSE 仍由 `ai_session` 外部轨道复核；固定工具调用只接受代码登记的测试消息和两个只读 Command，不接受调用者提供任意 Prompt 或 Command。
 - `ai_session` 新提交 `PASSED` 时必须显式确认 `provider_or_key_input_not_required=true`；旧 schema v2 字段缺失只读兼容、不回写，页面显示为“历史材料未记录”。
-- `service.blackbox.ai-command-orchestration.v1` 保留为既有验收批次自动轨道：要求两个只读 Command 串行完成、assistant/terminal 和 SSE conversation ID，并验证该 ID 的 conversation/message 持久化。
-- `service.blackbox.ai-command-orchestration.v2` 在请求前冻结会话列表；SSE 无可验证 ID 时只接受前后集合恰好一个新增会话，零个/多个新增或仍缺失 ID 时在“会话恢复”停止，绝不选择旧记录替代。多行 SSE、转义 envelope、第三个 Command、retry、静默断流和错误后无 terminal 都必须有离线 fixture。
-- 两个 AI 场景都不能替代独立 Revit Oracle；v2 供 `monitor-suite-v1` 使用，不迁移 v1 历史证据或验收轨道。
+- `service.blackbox.ai-command-orchestration.v1` 仅覆盖 AI 编排与两个固定只读 Command：必须按顺序调用、返回完成结果并形成 assistant/terminal。会话持久化与恢复不纳入自动化子步骤，改由认证浏览器人工轨道复核；历史 v2 运行仅作兼容读取，不迁移或改写既有证据。
+- AI 编排场景不能替代独立 Revit Oracle。
 - `service.blackbox.revit-command-skill-package.v1` 只访问 `/revit-command-template.zip`：验证 20160 字节及 Content-Length、固定文件名/`application/zip`、受控 SHA-256、内存 ZIP 可读/路径安全/模板与 README、`nosniff`/`no-referrer`/`noindex`/`no-store`，canonical 非 GET 方法为 405，旧 `/static/revit-command-template.zip` 全方法为 404。metadata 缺失时零请求阻断，不安装 Skill。
 
 ## 9. 证据和问题等级
