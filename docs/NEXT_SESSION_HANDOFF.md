@@ -97,3 +97,8 @@
 - 门户认证历史原先将整体 result=Fail 当作登录失败；现复用 session_state 与 identity 的登录判定。9 月 11 日记录为已认证、失败阶段为固定文字 AI，显示“上次登录认证正常”并保留检查时间，不宣称当前会话仍有效。
 - 认证相关前端测试 12/12 通过，production build 通过；已将静态产物部署到当前门户 wwwroot，HTTP 200 返回的新 JS 已确认包含修复，无需中断后台。
 - 当前定时测试授权为 2026-09-11 13:36 至 2026-09-17 13:36（北京时间），不是 SSO Cookie 有效期。认证请求继续使用原 persistent Profile，未修改 SSO 服务端过期策略、未复制 Cookie、未扩大测试授权。
+
+## 2026-09-14 分支整合与远端交付
+- 本地状态门户与 AI 连通性改动从整合 topic 分支提交 PR #57；两条 `quality` 检查均通过，PR 按 rebase 线性合并。
+- 远端 `main` 当前提交为 `eb269f6`，本地 `main` 已 fetch 并与 `origin/main` 祖先一致（0 ahead / 0 behind）。
+- 本次未删除远端 topic 分支；本地已删除整合分支，其他历史 topic 分支保留以便追溯。
