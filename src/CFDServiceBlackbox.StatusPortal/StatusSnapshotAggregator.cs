@@ -542,9 +542,13 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
 
     private static bool IsStepForDefinition(PublicCheckDefinition definition, RunnerRunSource run, string caseId) =>
         IsStepForScenario(run.ScenarioId, caseId) ||
-        (IsCurrentScheduledRun(run) && ScheduledCaseBelongsTo(definition, caseId));
+        // Acceptance-suite runs are persisted as a single batch (manual or
+        // scheduled) and expose the component cases in their step list. Map
+        // those cases to the corresponding public check so a completed batch
+        // is reflected consistently across all cards.
+        (IsAcceptanceSuite(run) && AcceptanceSuiteCaseBelongsTo(definition, caseId));
 
-    private static bool ScheduledCaseBelongsTo(PublicCheckDefinition definition, string caseId) => definition.Key switch
+    private static bool AcceptanceSuiteCaseBelongsTo(PublicCheckDefinition definition, string caseId) => definition.Key switch
     {
         "service-entry" => caseId.StartsWith("F3-", StringComparison.Ordinal),
         "install-update" => caseId.StartsWith("R1-", StringComparison.Ordinal),
@@ -559,7 +563,7 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
         if (run is null) return PublicStatusState.UNKNOWN;
         if (run.State is "PENDING" or "RUNNING") return PublicStatusState.CHECKING;
         var states = run.Steps
-            .Where(step => !string.IsNullOrWhiteSpace(step.CaseId) && ScheduledCaseBelongsTo(definition, step.CaseId!))
+            .Where(step => !string.IsNullOrWhiteSpace(step.CaseId) && AcceptanceSuiteCaseBelongsTo(definition, step.CaseId!))
             .Select(step => StateForStep(step.State))
             .ToArray();
         if (states.Length == 0) return PublicStatusState.UNKNOWN;
@@ -728,7 +732,14 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
     private static bool IsRunForDefinition(PublicCheckDefinition definition, RunnerRunSource run) =>
         string.Equals(definition.ScenarioId, run.ScenarioId, StringComparison.Ordinal) ||
         (string.Equals(definition.ScenarioId, "service.blackbox.ai-command-orchestration.v1", StringComparison.Ordinal) &&
-         string.Equals(run.ScenarioId, "service.blackbox.ai-command-orchestration.v2", StringComparison.Ordinal));
+         string.Equals(run.ScenarioId, "service.blackbox.ai-command-orchestration.v2", StringComparison.Ordinal)) ||
+        (IsAcceptanceSuite(run) && run.Steps.Any(step =>
+            !string.IsNullOrWhiteSpace(step.CaseId) &&
+            AcceptanceSuiteCaseBelongsTo(definition, step.CaseId!)));
+
+    private static bool IsAcceptanceSuite(RunnerRunSource run) =>
+        string.Equals(run.ScenarioId, "service.blackbox.acceptance-suite.v1", StringComparison.Ordinal) ||
+        string.Equals(run.ScenarioId, "service.blackbox.acceptance-suite.v2", StringComparison.Ordinal);
 
     private static DateTimeOffset RunTime(RunnerRunSource run) => run.EndedAtUtc ?? run.StartedAtUtc;
 
