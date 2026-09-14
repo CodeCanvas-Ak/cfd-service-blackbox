@@ -182,6 +182,40 @@ public sealed class StatusSnapshotAggregatorTests
     }
 
     [Fact]
+    public void Manual_acceptance_suite_projects_one_batch_timestamp_to_component_checks()
+    {
+        var batchEnded = Now.AddMinutes(20);
+        var acceptance = new RunnerRunSource
+        {
+            ScenarioId = "service.blackbox.acceptance-suite.v2",
+            State = "PASSED",
+            StartedAtUtc = Now.AddMinutes(19),
+            EndedAtUtc = batchEnded,
+            EvidenceIntegrity = "VERIFIED",
+            Steps =
+            [
+                new RunnerStepSource { CaseId = "F3-P001-LANDING", State = "PASSED" },
+                new RunnerStepSource { CaseId = "R1-P006-COMPAT-PAGE", State = "PASSED" },
+                new RunnerStepSource { CaseId = "F3-P003-AGENT-STATE", State = "PASSED" },
+                new RunnerStepSource { CaseId = "E3-P010-STATUS", State = "PASSED" },
+                new RunnerStepSource { CaseId = "C3-P012-EXECUTE", State = "PASSED" }
+            ],
+            Provenance = new RunnerProvenanceSource { RunOrigin = "MANUAL" }
+        };
+
+        var overview = Aggregate(Source(Round("mon_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "FAILED", "FAILED")
+            .Concat([acceptance])));
+
+        Assert.Equal(PublicStatusState.HEALTHY, overview.Checks[0].State);
+        Assert.Equal(PublicStatusState.HEALTHY, overview.Checks[1].State);
+        Assert.Equal(PublicStatusState.HEALTHY, overview.Checks[2].State);
+        Assert.Equal(PublicStatusState.HEALTHY, overview.Checks[3].State);
+        Assert.Equal(PublicStatusState.HEALTHY, overview.Checks[4].State);
+        Assert.All(overview.Checks.Take(5), check => Assert.Equal(batchEnded, check.CheckedAtUtc));
+        Assert.Equal(batchEnded, overview.LastCompleteCheckAtUtc);
+    }
+
+    [Fact]
     public void Authenticated_browser_summary_is_projected_with_fixed_public_copy_and_boolean_facts()
     {
         var source = Source(Round("mon_a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1", "PASSED", "VERIFIED")) with
