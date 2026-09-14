@@ -425,14 +425,14 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             .FirstOrDefault();
         var useScheduled = scheduledRun is not null && ReferenceEquals(latestRun, scheduledRun);
         var useMonitor = monitorRun is not null && ReferenceEquals(latestRun, monitorRun);
-        var state = useScheduled
-            ? scheduledState
+        var state = useScheduled || (latestRun is not null && IsAcceptanceSuite(latestRun))
+            ? StateForAcceptanceSuite(definition, latestRun)
             : latestRun is not null ? StateFor(latestRun, useMonitor ? latest : null)
                 : StateFor(null, latest);
         state = NormalizeCheckState(definition, state);
         var selectedRound = useMonitor || latestRun is null ? latest : null;
-        var reason = useScheduled
-            ? ReasonForScheduled(scheduledState)
+        var reason = useScheduled || (latestRun is not null && IsAcceptanceSuite(latestRun))
+            ? ReasonForAcceptanceSuite(state)
             : ReasonFor(latestRun, selectedRound);
         var recentStates = rounds
             .Select(round => (round.SortTime, State: NormalizeCheckState(definition, StateFor(round.RunFor(definition.ScenarioId), round))))
@@ -441,7 +441,7 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
                 : [])
             .Concat(sourceRuns
                 .Where(run => IsIndependentPublicRun(run) && IsRunForDefinition(definition, run))
-                .Select(run => (RunTime(run), State: NormalizeCheckState(definition, StateFor(run, null)))))
+                .Select(run => (RunTime(run), State: NormalizeCheckState(definition, StateForPublic(definition, run, null)))))
             .OrderByDescending(item => item.Item1)
             .Take(5)
             .Select(item => item.State)
@@ -455,7 +455,7 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             historyEntries.Add((scheduledRun.EndedAtUtc ?? scheduledRun.StartedAtUtc, scheduledState));
         historyEntries.AddRange(sourceRuns
             .Where(run => IsIndependentPublicRun(run) && IsRunForDefinition(definition, run))
-            .Select(run => (run.EndedAtUtc ?? run.StartedAtUtc, State: NormalizeCheckState(definition, StateFor(run, null)))));
+            .Select(run => (run.EndedAtUtc ?? run.StartedAtUtc, State: NormalizeCheckState(definition, StateForPublic(definition, run, null)))));
 
         return new StatusCheckSummary(
             definition.Key,
@@ -502,7 +502,7 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
                     ? "结果尚未形成明确终态。" : ReasonFor(run, round))];
         }
 
-        var resultState = StateFor(run, round);
+        var resultState = StateForPublic(definition, run, round);
         var aiConnectivity = string.Equals(run.ScenarioId, "service.blackbox.ai-service-connectivity.v1", StringComparison.Ordinal);
         var evidenceState = !IsTerminal(run.State)
             ? aiConnectivity ? PublicStatusState.UNKNOWN : PublicStatusState.CHECKING
@@ -577,12 +577,31 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             : PublicStatusState.ATTENTION;
     }
 
+    private static PublicStatusState StateForAcceptanceSuite(PublicCheckDefinition definition, RunnerRunSource? run) =>
+        run is not null && IsAcceptanceSuite(run) ? StateForScheduled(definition, run) : PublicStatusState.UNKNOWN;
+
+    private static PublicStatusState StateForPublic(
+        PublicCheckDefinition definition,
+        RunnerRunSource? run,
+        MonitorRound? round) =>
+        run is not null && IsAcceptanceSuite(run)
+            ? StateForAcceptanceSuite(definition, run)
+            : StateFor(run, round);
+
     private static string ReasonForScheduled(PublicStatusState state) => state switch
     {
         PublicStatusState.HEALTHY => "定时验收批次中已有对应检查结果，且证据已验证。",
         PublicStatusState.CHECKING => "定时验收批次正在执行。",
         PublicStatusState.ATTENTION => "定时验收批次中的对应检查需要关注。",
         _ => "最近定时验收批次未包含本项可公开映射的结果。"
+    };
+
+    private static string ReasonForAcceptanceSuite(PublicStatusState state) => state switch
+    {
+        PublicStatusState.HEALTHY => "验收批次中本项检查已通过，且证据已验证。",
+        PublicStatusState.CHECKING => "验收批次正在执行本项检查。",
+        PublicStatusState.ATTENTION => "验收批次中的本项检查需要关注。",
+        _ => "最近验收批次未包含本项可公开映射的结果。"
     };
 
     private static bool IsStepForScenario(string scenarioId, string caseId)
