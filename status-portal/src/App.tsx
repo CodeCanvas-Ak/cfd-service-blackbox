@@ -7,9 +7,9 @@ import {
   RotateCcw,
   ShieldCheck,
 } from "lucide-react";
-import { CHECK_KEYS, type CheckKey, type CheckSummary, type PublicState, type StatusHistoryDay } from "./api";
+import { CHECK_KEYS, type CheckKey, type CheckSummary, type PublicState, type StatusHistoryDay, type StatusOverview } from "./api";
 import { CheckDetailDialog } from "./components/CheckDetailDialog";
-import { AuthenticatedBrowserStatus } from "./components/AuthenticatedBrowserStatus";
+import { AuthenticationHistory } from "./components/AuthenticatedBrowserStatus";
 import { HistoryBar } from "./components/HistoryBar";
 import { PortalSkeleton } from "./components/PortalSkeleton";
 import { StateMark } from "./components/StateMark";
@@ -31,7 +31,7 @@ function MetricCard({ icon: Icon, label, value, hint }: {
   icon: typeof Activity;
   label: string;
   value: string;
-  hint: string;
+  hint?: string;
 }) {
   return (
     <article className="metric-card">
@@ -40,14 +40,15 @@ function MetricCard({ icon: Icon, label, value, hint }: {
         {label}
       </div>
       <strong>{value}</strong>
-      <p>{hint}</p>
+      {hint ? <p>{hint}</p> : null}
     </article>
   );
 }
 
-function StatusHistorySection({ checks, overviewDays, stale, onOpen }: {
+function StatusHistorySection({ checks, overviewDays, authenticatedBrowser, stale, onOpen }: {
   checks: CheckSummary[];
   overviewDays: StatusHistoryDay[];
+  authenticatedBrowser: StatusOverview["authenticated_browser"];
   stale: boolean;
   onOpen: (key: CheckKey) => void;
 }) {
@@ -58,7 +59,6 @@ function StatusHistorySection({ checks, overviewDays, stale, onOpen }: {
           <p className="eyebrow">状态历史</p>
           <h2 id="history-title">近期每日运行情况</h2>
         </div>
-        <p>按北京时间自然日汇总最近 14 天的监测轮次；数据不可验证时显示为未知。</p>
       </div>
       <div className="status-history-panel">
         <HistoryBar days={overviewDays} stale={stale} />
@@ -81,6 +81,7 @@ function StatusHistorySection({ checks, overviewDays, stale, onOpen }: {
               </div>
             </details>
           ))}
+          {authenticatedBrowser ? <AuthenticationHistory status={authenticatedBrowser} stale={stale} /> : null}
         </div>
       </div>
     </section>
@@ -129,15 +130,17 @@ export function App() {
   const presentation = STATE_PRESENTATION[visibleState];
   const scheduledPlan = data.scheduled_plan;
   const latestCompleteValue = scheduledPlan?.state === "HEALTHY" && scheduledPlan.evidence_verified
-    ? "PASSED · VERIFIED"
-    : formatDateTime(data.last_complete_check_at_utc);
+    ? "正常"
+      : formatDateTime(data.last_complete_check_at_utc);
   const runtimeEvidence = stale || data.state === "UNKNOWN"
     ? "状态未知"
     : data.environment_ready && data.evidence_healthy
       ? "均就绪"
       : data.environment_ready || data.evidence_healthy
         ? "部分需关注"
-        : "需关注";
+      : "需关注";
+  const recentThreeDays = (data.history_days ?? []).slice(-3);
+  const recentThreeDayRuns = recentThreeDays.reduce((sum, day) => sum + day.total_runs, 0);
 
   return (
     <div className="portal-shell">
@@ -186,35 +189,29 @@ export function App() {
           <div className="metrics-grid">
             <MetricCard
               icon={CheckCheck}
-              label="已知细分覆盖"
-              value={`${data.covered_checks} / ${data.total_checks}`}
-              hint={stale ? "上次记录中已获得明确结论的细分项" : "当前后台记录中已获得明确结论的细分项"}
+              label="已确认的检查项"
+              value={`${data.covered_checks} 项 / 共 ${data.total_checks} 项`}
             />
             <MetricCard
               icon={CalendarClock}
               label="最近完整检查"
               value={latestCompleteValue}
-              hint={scheduledPlan
-                ? `${scheduledPlan.summary}${scheduledPlan.checked_at_utc ? ` · 完成于 ${formatDateTime(scheduledPlan.checked_at_utc)}` : ""}`
-                : stale ? "上次记录的完整检查时间" : "尚未读取到完整检查结果"}
+              hint={scheduledPlan?.checked_at_utc ? `完成：${formatDateTime(scheduledPlan.checked_at_utc)}` : undefined}
             />
             <MetricCard
               icon={History}
-              label="近期稳定性"
-              value={`${data.recent_passed_rounds} / ${data.recent_round_count}`}
-              hint={stale ? "上次获取记录中的历史轮次" : "最近记录中未发现异常的轮次"}
+              label="近三天检查次数"
+              value={`${recentThreeDayRuns} 次`}
+              hint="最近三天所有检查轮次"
             />
             <MetricCard
               icon={ShieldCheck}
               label="运行与证据"
               value={runtimeEvidence}
-              hint={stale ? "当前无法确认运行条件和结果证据" : "运行条件和结果证据的可用情况"}
             />
           </div>
-          <StatusHistorySection checks={checks} overviewDays={data.history_days ?? []} stale={stale} onOpen={setSelectedCheck} />
+          <StatusHistorySection checks={checks} overviewDays={data.history_days ?? []} authenticatedBrowser={data.authenticated_browser} stale={stale} onOpen={setSelectedCheck} />
         </section>
-
-        <AuthenticatedBrowserStatus status={data.authenticated_browser} stale={stale} />
 
         <section className="recent-section" aria-labelledby="recent-title">
           <div className="section-heading">

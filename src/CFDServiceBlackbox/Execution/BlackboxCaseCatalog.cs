@@ -30,7 +30,7 @@ public static class BlackboxCaseCatalog
     [
         new("AI-P021-CONNECTIVITY", HttpMethod.Post, "/v1/responses", "AI 服务连通性",
             o => new BlackboxRequest(HttpMethod.Post, "/v1/responses",
-                "{\"model\":\"gpt-5.2\",\"input\":\"回复 OK\",\"tools\":[],\"store\":false,\"max_output_tokens\":8}",
+                "{\"model\":\"gpt-5.5\",\"input\":\"回复 OK\",\"max_output_tokens\":8,\"stream\":false}",
                 false, 15, CaptureBody: true, Authority: BlackboxAuthority.ApprovedAiService),
             o => o.HasAiConnectivityAccess,
             "AI_CONNECTIVITY_NOT_CONFIGURED", "未登记 Youngala Responses 入口或未启用 AI 连通性测试。")
@@ -200,7 +200,7 @@ public static class BlackboxCaseCatalog
             AgentCommandSurfaceCases,
             ["PLAN2-6.3", "PLAN2-9.1"],
             "AGENT_COMMAND_SURFACE_V1_FIXED_READ_ONLY", requiresAuthenticatedBrowserSession: true),
-        Scenario(BlackboxScenarioIds.AiConnectivity, "AI 服务连通性", "Youngala Responses API gpt-5.2 连通性",
+        Scenario(BlackboxScenarioIds.AiConnectivity, "AI 服务连通性", "Youngala Responses API gpt-5.5 连通性",
             "仅发送固定短文本，验证 API Key、模型路由与 Responses 请求链路；禁用工具、联网、文件和图像能力。",
             AiConnectivityCases, ["PLAN2-AI-01"], "AI_CONNECTIVITY_RESPONSES_READ_ONLY")
     ];

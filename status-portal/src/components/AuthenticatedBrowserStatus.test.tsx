@@ -42,7 +42,7 @@ describe("AuthenticatedBrowserStatus", () => {
     expect(screen.getByText(label)).toBeInTheDocument();
   });
 
-  it("shows only the login authentication result", () => {
+  it("shows the login authentication result in the history row", () => {
     render(<AuthenticatedBrowserStatus status={{
       ...BASE_STATUS,
       result: "Pass",
@@ -63,7 +63,7 @@ describe("AuthenticatedBrowserStatus", () => {
     }} stale={false} />);
 
     expect(screen.getByText("登录认证正常")).toBeInTheDocument();
-    expect(screen.getByText("已检测到可用的 SSO 登录认证。")).toBeInTheDocument();
+    expect(screen.getByText("SSO 登录认证历史")).toBeInTheDocument();
     expect(screen.queryByText("固定文字 AI 流程")).not.toBeInTheDocument();
     expect(screen.queryByText("Provider / Model / API key 输入")).not.toBeInTheDocument();
   });
@@ -71,19 +71,19 @@ describe("AuthenticatedBrowserStatus", () => {
   it("shows an unknown result when authentication is not configured", () => {
     render(<AuthenticatedBrowserStatus status={BASE_STATUS} stale={false} />);
     expect(screen.getByText("未配置")).toBeInTheDocument();
-    expect(screen.getByText("尚未配置可用的认证监测。")).toBeInTheDocument();
+    expect(screen.getByText("SSO 登录认证历史")).toBeInTheDocument();
   });
 
-  it("marks a retained snapshot as a previous record after refresh failure", () => {
+  it("marks a retained snapshot as unknown after refresh failure", () => {
     render(<AuthenticatedBrowserStatus status={{ ...BASE_STATUS, result: "Pass" }} stale />);
 
-    expect(screen.getByText("上次记录：未检查")).toBeInTheDocument();
+    expect(screen.getByText("状态未知")).toBeInTheDocument();
   });
 
   it("fails closed when the public projection is absent", () => {
     render(<AuthenticatedBrowserStatus status={null} stale={false} />);
 
-    expect(screen.getByText("状态未知")).toBeInTheDocument();
-    expect(screen.getByText(/尚未获得可公开的登录认证结果/)).toBeInTheDocument();
+    expect(screen.getByText("未检查")).toBeInTheDocument();
+    expect(screen.getByText("SSO 登录认证")).toBeInTheDocument();
   });
 });
