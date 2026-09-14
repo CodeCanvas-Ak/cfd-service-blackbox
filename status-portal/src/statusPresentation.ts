@@ -37,6 +37,23 @@ export function formatDateTime(value: string | null | undefined): string {
   }).format(date);
 }
 
+export function toShanghaiDateKey(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+  const get = (type: Intl.DateTimeFormatPartTypes) => parts.find((part) => part.type === type)?.value;
+  const year = get("year");
+  const month = get("month");
+  const day = get("day");
+  return year && month && day ? `${year}-${month}-${day}` : null;
+}
+
 export function formatDuration(value: number | null | undefined): string {
   if (value == null || value < 0) return "暂无";
   if (value < 1000) return `${Math.round(value)} 毫秒`;

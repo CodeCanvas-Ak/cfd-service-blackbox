@@ -3,6 +3,7 @@ import {
   Activity,
   CalendarClock,
   CheckCheck,
+  ChevronDown,
   ChevronRight,
   History,
   RotateCcw,
@@ -19,7 +20,7 @@ import { DayHistoryDialog } from "./components/DayHistoryDialog";
 import { HistoryBar } from "./components/HistoryBar";
 import { PortalSkeleton } from "./components/PortalSkeleton";
 import { StateMark } from "./components/StateMark";
-import { CHECK_NAMES, formatDateTime, formatDuration, STATE_PRESENTATION } from "./statusPresentation";
+import { CHECK_NAMES, formatDateTime, formatDuration, STATE_PRESENTATION, toShanghaiDateKey } from "./statusPresentation";
 import { useStatusOverview } from "./useStatusOverview";
 
 const UNKNOWN_CHECK = (key: CheckKey): CheckSummary => ({
@@ -64,7 +65,7 @@ function LatestCheckResults({ checks, authenticatedBrowser, stale, onOpen, onOpe
       <div className="section-heading">
         <div>
           <p className="eyebrow">最近一次运行结果</p>
-          <h1 id="latest-checks-title">九项检查结果</h1>
+          <h2 id="latest-checks-title">九项检查结果</h2>
         </div>
       </div>
       <ol className="latest-check-list">
@@ -107,11 +108,50 @@ function LatestCheckResults({ checks, authenticatedBrowser, stale, onOpen, onOpe
   );
 }
 
-function StatusHistorySection({ overviewDays, stale, onDayClick }: {
+function authenticationHistoryDays(
+  overviewDays: StatusHistoryDay[],
+  authenticatedBrowser: StatusOverview["authenticated_browser"],
+): StatusHistoryDay[] {
+  const observedDate = toShanghaiDateKey(authenticatedBrowser?.observed_at_utc);
+  const state = authenticatedBrowser ? loginState(authenticatedBrowser) : "UNKNOWN";
+  return overviewDays.slice(-14).map((day) => {
+    const hasObservation = Boolean(observedDate && observedDate === day.date && authenticatedBrowser);
+    return {
+      date: day.date,
+      state: hasObservation ? state : "UNKNOWN",
+      total_runs: hasObservation ? 1 : 0,
+      healthy_runs: hasObservation && state === "HEALTHY" ? 1 : 0,
+      attention_runs: hasObservation && state === "ATTENTION" ? 1 : 0,
+      checking_runs: hasObservation && state === "CHECKING" ? 1 : 0,
+      unknown_runs: hasObservation && state === "UNKNOWN" ? 1 : 0,
+    };
+  });
+}
+
+function StatusHistorySection({ overviewDays, checks, authenticatedBrowser, stale, onDayClick }: {
   overviewDays: StatusHistoryDay[];
+  checks: CheckSummary[];
+  authenticatedBrowser: StatusOverview["authenticated_browser"];
   stale: boolean;
   onDayClick: (day: StatusHistoryDay) => void;
 }) {
+  const authDays = authenticationHistoryDays(overviewDays, authenticatedBrowser);
+  const histories = [
+    ...checks.map((check) => ({
+      key: check.key,
+      name: CHECK_NAMES[check.key],
+      state: check.state,
+      days: check.history_days ?? [],
+      hint: null,
+    })),
+    {
+      key: "sso-authentication",
+      name: "SSO 登录认证",
+      state: authenticatedBrowser ? loginState(authenticatedBrowser) : "UNKNOWN" as const,
+      days: authDays,
+      hint: "仅在实际完成登录认证观测的日期显示结果。",
+    },
+  ];
   return (
     <section className="status-history-section" aria-labelledby="history-title">
       <div className="section-heading">
@@ -122,6 +162,30 @@ function StatusHistorySection({ overviewDays, stale, onDayClick }: {
       </div>
       <div className="status-history-panel">
         <HistoryBar days={overviewDays} stale={stale} onDayClick={onDayClick} />
+        <div className="component-history-list" aria-label="各测试项状态历史">
+          {histories.map((history) => (
+            <details className="component-history" key={history.key}>
+              <summary>
+                <span className="component-history-name">{history.name}</span>
+                <StateMark state={stale ? "UNKNOWN" : history.state} compact />
+                <span className="component-history-count">
+                  {history.days.reduce((count, day) => count + day.total_runs, 0)} 次
+                </span>
+                <ChevronDown className="component-history-chevron" aria-hidden="true" size={18} />
+              </summary>
+              <div className="component-history-body">
+                <HistoryBar
+                  days={history.days}
+                  stale={stale}
+                  compact
+                  label={`${history.name}历史`}
+                  onDayClick={onDayClick}
+                />
+                {history.hint ? <p className="component-history-hint">{history.hint}</p> : null}
+              </div>
+            </details>
+          ))}
+        </div>
       </div>
     </section>
   );
@@ -236,19 +300,11 @@ export function App() {
           </div>
         ) : null}
 
-        <LatestCheckResults
-          checks={checks}
-          authenticatedBrowser={data.authenticated_browser}
-          stale={stale}
-          onOpen={setSelectedCheck}
-          onOpenAuthentication={() => setAuthenticationOpen(true)}
-        />
-
         <section aria-labelledby="metrics-title">
           <div className="section-heading">
             <div>
               <p className="eyebrow">关键指标</p>
-              <h2 id="metrics-title">一眼判断运行情况</h2>
+              <h1 id="metrics-title">一眼判断运行情况</h1>
             </div>
           </div>
           <div className="metrics-grid">
@@ -276,12 +332,23 @@ export function App() {
               value={runtimeEvidence}
             />
           </div>
-          <StatusHistorySection
-            overviewDays={data.history_days ?? []}
-            stale={stale}
-            onDayClick={setSelectedHistoryDay}
-          />
         </section>
+
+        <LatestCheckResults
+          checks={checks}
+          authenticatedBrowser={data.authenticated_browser}
+          stale={stale}
+          onOpen={setSelectedCheck}
+          onOpenAuthentication={() => setAuthenticationOpen(true)}
+        />
+
+        <StatusHistorySection
+          overviewDays={data.history_days ?? []}
+          checks={checks}
+          authenticatedBrowser={data.authenticated_browser}
+          stale={stale}
+          onDayClick={setSelectedHistoryDay}
+        />
 
         <section className="recent-section" aria-labelledby="recent-title">
           <div className="section-heading">

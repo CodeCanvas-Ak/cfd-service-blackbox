@@ -7,7 +7,7 @@ import {
   type PublicState,
   type StatusHistoryDay,
 } from "../api";
-import { CHECK_NAMES } from "../statusPresentation";
+import { CHECK_NAMES, toShanghaiDateKey } from "../statusPresentation";
 import { authenticationSummary, loginState } from "./AuthenticatedBrowserStatus";
 import { formatHistoryDay } from "./HistoryBar";
 import { StateMark } from "./StateMark";
@@ -25,23 +25,6 @@ interface DayCheckRow {
   name: string;
   state: PublicState;
   summary: string;
-}
-
-function localDate(value: string | null): string | null {
-  if (!value) return null;
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return null;
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Shanghai",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(parsed);
-  const get = (type: Intl.DateTimeFormatPartTypes) => parts.find((part) => part.type === type)?.value;
-  const year = get("year");
-  const month = get("month");
-  const day = get("day");
-  return year && month && day ? `${year}-${month}-${day}` : null;
 }
 
 function dayRunSummary(day: StatusHistoryDay): string {
@@ -80,7 +63,7 @@ function buildRows(
     };
   });
 
-  const authenticationMatchesDay = localDate(authenticatedBrowser?.observed_at_utc ?? null) === selectedDay.date;
+  const authenticationMatchesDay = toShanghaiDateKey(authenticatedBrowser?.observed_at_utc) === selectedDay.date;
   rows.push({
     key: "sso-authentication",
     name: "SSO 登录认证",
