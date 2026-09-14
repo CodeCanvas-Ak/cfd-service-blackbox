@@ -214,6 +214,20 @@ public sealed class BackendContractV206Tests
     }
 
     [Fact]
+    public void Non_revit_update_is_either_rejected_or_strictly_isolated()
+    {
+        var rejected = TestResponses.Json(400, """{"error":"unsupported_production_software"}""");
+        var isolated = TestResponses.Json(200, """{"software":"autocad","channel":"production","latest_version":"1.0.1","package_url":"http://xza000766616.lhwork.net/downloads/autocad/updates/production/1.0.1/CopilotForDesign.AutoCAD-Update.zip","package_size":748571,"sha256":"4425021f3a7474223f4fa97b57b4be5585fbfa12d15927a56f9c8052f53d0527"}""");
+        var crossedProduct = TestResponses.Json(200, """{"software":"autocad","channel":"production","latest_version":"1.0.1","package_url":"http://xza000766616.lhwork.net/downloads/revit/updates/production/2.0.6/CopilotForDesign-Update.zip","package_size":748571,"sha256":"4425021f3a7474223f4fa97b57b4be5585fbfa12d15927a56f9c8052f53d0527"}""");
+        var leaked = TestResponses.Json(200, """{"software":"autocad","channel":"production","latest_version":"1.0.1","package_url":"http://xza000766616.lhwork.net/downloads/autocad/updates/production/1.0.1/CopilotForDesign.AutoCAD-Update.zip","package_size":748571,"sha256":"4425021f3a7474223f4fa97b57b4be5585fbfa12d15927a56f9c8052f53d0527","access_token":"redacted"}""");
+
+        Assert.Equal(BlackboxRunState.PASSED, BlackboxResponseValidator.Validate("R1-P009-UNSUPPORTED-SOFTWARE", rejected).State);
+        Assert.Equal(BlackboxRunState.PASSED, BlackboxResponseValidator.Validate("R1-P009-UNSUPPORTED-SOFTWARE", isolated).State);
+        Assert.Equal(BlackboxRunState.FAILED, BlackboxResponseValidator.Validate("R1-P009-UNSUPPORTED-SOFTWARE", crossedProduct).State);
+        Assert.Equal(BlackboxRunState.FAILED, BlackboxResponseValidator.Validate("R1-P009-UNSUPPORTED-SOFTWARE", leaked).State);
+    }
+
+    [Fact]
     public void Release_method_matrix_covers_hidden_compatibility_setup()
     {
         var compatMethods = BlackboxCaseCatalog.ReleaseContractCases

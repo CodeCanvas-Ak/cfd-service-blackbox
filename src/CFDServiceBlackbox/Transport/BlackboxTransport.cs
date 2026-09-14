@@ -76,13 +76,20 @@ public interface IBlackboxTransport
     Task<BlackboxResponse> SendAsync(BlackboxRequest request, CancellationToken cancellationToken = default);
 }
 
+public interface IBlackboxConcurrentTransport : IBlackboxTransport
+{
+    Task<IReadOnlyList<BlackboxResponse>> SendConcurrentAsync(
+        IReadOnlyList<BlackboxRequest> requests,
+        CancellationToken cancellationToken = default);
+}
+
 /// <summary>
 /// Routes explicitly marked protected requests through a Playwright persistent
 /// browser context.  The browser owns the Django session; cookies and
 /// storageState never cross the process boundary.  All other requests retain
 /// the stateless HTTP transport and its existing no-cookie contract.
 /// </summary>
-public sealed class AuthenticatedBrowserTransport : IBlackboxTransport
+public sealed class AuthenticatedBrowserTransport : IBlackboxConcurrentTransport
 {
     private const string ProfileEnvironmentVariable = "CFD_MONITOR_PROFILE_DIR";
     private const string BridgeScriptName = "Invoke-CFDAuthenticatedRequest.mjs";
@@ -111,26 +118,57 @@ public sealed class AuthenticatedBrowserTransport : IBlackboxTransport
         if (script is null)
             return Failure("AUTHENTICATED_BROWSER_TRANSPORT_NOT_AVAILABLE", "BridgeScriptMissing");
 
-        // Chromium permits only one persistent context per profile.  The
-        // command-concurrency scenario can dispatch two requests together;
-        // serialize context ownership so the second request waits for the
-        // first instead of failing with an opaque profile-lock error.
-        var profileKey = Path.GetFullPath(profile!);
+        var payload = JsonSerializer.Serialize(ToBrowserPayload(request));
+        var bridge = await InvokeBridgeAsync(script, profile!, payload, request.TimeoutSeconds, cancellationToken)
+            .ConfigureAwait(false);
+        if (bridge.Failure is not null) return bridge.Failure;
+        var response = DeserializeBridgeResponse<BrowserResponsePayload>(bridge.Stdout!);
+        return response?.ToBlackboxResponse() ?? Failure("AUTHENTICATED_BROWSER_TRANSPORT_FAILED", "InvalidBridgeResponse");
+    }
+
+    public async Task<IReadOnlyList<BlackboxResponse>> SendConcurrentAsync(
+        IReadOnlyList<BlackboxRequest> requests,
+        CancellationToken cancellationToken = default)
+    {
+        if (requests.Count != 2 || requests.Any(request => !request.UseAuthenticatedBrowserSession))
+            return await Task.WhenAll(requests.Select(request => SendAsync(request, cancellationToken))).ConfigureAwait(false);
+
+        var profile = Environment.GetEnvironmentVariable(ProfileEnvironmentVariable);
+        if (!IsUsableProfile(profile))
+            return RepeatFailure(requests.Count, "AUTHENTICATED_BROWSER_SESSION_REQUIRED", "ProfileNotConfigured");
+
+        var script = ResolveBridgeScript();
+        if (script is null)
+            return RepeatFailure(requests.Count, "AUTHENTICATED_BROWSER_TRANSPORT_NOT_AVAILABLE", "BridgeScriptMissing");
+
+        // Chromium permits only one persistent context per profile.  Launch a
+        // single context, then let the bridge issue the two frozen requests in
+        // one page-side Promise.all so they actually reach the server together.
+        var payload = JsonSerializer.Serialize(new BrowserBatchRequestPayload
+        {
+            Requests = requests.Select(ToBrowserPayload).ToArray()
+        });
+        var bridge = await InvokeBridgeAsync(script, profile!, payload, requests.Max(request => request.TimeoutSeconds), cancellationToken)
+            .ConfigureAwait(false);
+        if (bridge.Failure is not null)
+            return Enumerable.Repeat(bridge.Failure, requests.Count).ToArray();
+
+        var response = DeserializeBridgeResponse<BrowserBatchResponsePayload>(bridge.Stdout!);
+        if (response?.Responses is not { Length: 2 })
+            return RepeatFailure(requests.Count, "AUTHENTICATED_BROWSER_TRANSPORT_FAILED", "InvalidBridgeBatchResponse");
+        return response.Responses.Select(item => item.ToBlackboxResponse()).ToArray();
+    }
+
+    private async Task<BridgeInvocationResult> InvokeBridgeAsync(
+        string script,
+        string profile,
+        string payload,
+        int requestTimeoutSeconds,
+        CancellationToken cancellationToken)
+    {
+        var profileKey = Path.GetFullPath(profile);
         var profileGate = ProfileGates.GetOrAdd(profileKey, static _ => new SemaphoreSlim(1, 1));
         await profileGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-
-        var payload = JsonSerializer.Serialize(new BrowserRequestPayload
-            {
-                Method = request.Method.Method,
-                Path = request.Path,
-                JsonBody = request.JsonBody,
-                IncludeDeviceIdentity = request.IncludeDeviceIdentity,
-                DeviceIdentity = request.IncludeDeviceIdentity ? _options.TestDeviceId : null,
-                IncludeFloatingClientHeader = request.IncludeFloatingClientHeader,
-                CaptureBody = request.CaptureBody,
-                MaxResponseBytes = _options.MaxResponseBytes,
-                TimeoutSeconds = Math.Clamp(request.TimeoutSeconds, 1, 300)
-            });
 
         var startInfo = new ProcessStartInfo
         {
@@ -147,7 +185,7 @@ public sealed class AuthenticatedBrowserTransport : IBlackboxTransport
         try
         {
             if (!process.Start())
-                return Failure("AUTHENTICATED_BROWSER_TRANSPORT_UNAVAILABLE", "ProcessStartFailed");
+                return new(null, Failure("AUTHENTICATED_BROWSER_TRANSPORT_UNAVAILABLE", "ProcessStartFailed"));
 
             await process.StandardInput.WriteAsync(payload.AsMemory(), cancellationToken).ConfigureAwait(false);
             await process.StandardInput.WriteAsync("\n".AsMemory(), cancellationToken).ConfigureAwait(false);
@@ -160,20 +198,18 @@ public sealed class AuthenticatedBrowserTransport : IBlackboxTransport
             // that startup grace separate from the request timeout enforced by
             // the bridge's page fetch, otherwise a healthy target response is
             // misclassified as TARGET_TIMEOUT before fetch starts.
-            timeout.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(request.TimeoutSeconds + 15, 15, 315)));
+            timeout.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(requestTimeoutSeconds + 15, 15, 315)));
             await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
             var stdout = await stdoutTask.ConfigureAwait(false);
             _ = await stderrTask.ConfigureAwait(false); // Never expose bridge diagnostics.
             if (process.ExitCode != 0 || string.IsNullOrWhiteSpace(stdout))
-                return Failure("AUTHENTICATED_BROWSER_TRANSPORT_FAILED", "BridgeProcessFailed");
-
-            var response = DeserializeBridgeResponse(stdout);
-            return response?.ToBlackboxResponse() ?? Failure("AUTHENTICATED_BROWSER_TRANSPORT_FAILED", "InvalidBridgeResponse");
+                return new(null, Failure("AUTHENTICATED_BROWSER_TRANSPORT_FAILED", "BridgeProcessFailed"));
+            return new(stdout, null);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             TryKill(process);
-            return Failure("TARGET_TIMEOUT", "AuthenticatedBrowserTimeout");
+            return new(null, Failure("TARGET_TIMEOUT", "AuthenticatedBrowserTimeout"));
         }
         catch (OperationCanceledException)
         {
@@ -183,12 +219,12 @@ public sealed class AuthenticatedBrowserTransport : IBlackboxTransport
         catch (JsonException ex)
         {
             TryKill(process);
-            return Failure("AUTHENTICATED_BROWSER_TRANSPORT_FAILED", $"JsonException@{ex.BytePositionInLine}");
+            return new(null, Failure("AUTHENTICATED_BROWSER_TRANSPORT_FAILED", $"JsonException@{ex.BytePositionInLine}"));
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException)
         {
             TryKill(process);
-            return Failure("AUTHENTICATED_BROWSER_TRANSPORT_FAILED", ex.GetType().Name);
+            return new(null, Failure("AUTHENTICATED_BROWSER_TRANSPORT_FAILED", ex.GetType().Name));
         }
         finally
         {
@@ -230,16 +266,44 @@ public sealed class AuthenticatedBrowserTransport : IBlackboxTransport
     private static BlackboxResponse Failure(string code, string type) =>
         new(false, null, null, 0, string.Empty, code, type);
 
-    private static BrowserResponsePayload? DeserializeBridgeResponse(string stdout)
+    private static IReadOnlyList<BlackboxResponse> RepeatFailure(int count, string code, string type) =>
+        Enumerable.Range(0, count).Select(_ => Failure(code, type)).ToArray();
+
+    private BrowserRequestPayload ToBrowserPayload(BlackboxRequest request) => new()
+    {
+        Method = request.Method.Method,
+        Path = request.Path,
+        JsonBody = request.JsonBody,
+        IncludeDeviceIdentity = request.IncludeDeviceIdentity,
+        DeviceIdentity = request.IncludeDeviceIdentity ? _options.TestDeviceId : null,
+        IncludeFloatingClientHeader = request.IncludeFloatingClientHeader,
+        CaptureBody = request.CaptureBody,
+        MaxResponseBytes = _options.MaxResponseBytes,
+        TimeoutSeconds = Math.Clamp(request.TimeoutSeconds, 1, 300)
+    };
+
+    private static T? DeserializeBridgeResponse<T>(string stdout)
     {
         // The bridge owns stdout, but Node can append a diagnostic line when
         // the browser runtime reports a warning. Parse the first complete JSON
         // value and ignore only trailing whitespace/diagnostics.
         var bytes = Encoding.UTF8.GetBytes(stdout.TrimStart());
         var reader = new Utf8JsonReader(bytes, isFinalBlock: true, state: default);
-        if (!reader.Read()) return null;
+        if (!reader.Read()) return default;
         using var document = JsonDocument.ParseValue(ref reader);
-        return document.Deserialize<BrowserResponsePayload>(new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        return document.Deserialize<T>(new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+    }
+
+    private sealed record BridgeInvocationResult(string? Stdout, BlackboxResponse? Failure);
+
+    private sealed class BrowserBatchRequestPayload
+    {
+        [JsonPropertyName("requests")] public BrowserRequestPayload[] Requests { get; init; } = [];
+    }
+
+    private sealed class BrowserBatchResponsePayload
+    {
+        [JsonPropertyName("responses")] public BrowserResponsePayload[] Responses { get; init; } = [];
     }
 
     private sealed class BrowserRequestPayload

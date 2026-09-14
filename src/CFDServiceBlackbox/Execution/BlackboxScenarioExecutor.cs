@@ -366,14 +366,38 @@ public sealed class BlackboxScenarioExecutor
         {
             JsonBody = second.BuildRequest(_options).JsonBody?.Replace("__SECOND_COMMAND_ID__", secondCommandId!, StringComparison.Ordinal)
         };
-        // Create both work items before releasing a single dispatch gate.  This
-        // preserves the intended "near simultaneous" client submission while
-        // keeping the transport strictly zero-retry.
-        var dispatchGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var firstTask = Task.Run(() => DispatchConcurrentCommandAsync(firstRequest, dispatchGate.Task, cancellationToken), CancellationToken.None);
-        var secondTask = Task.Run(() => DispatchConcurrentCommandAsync(secondRequest, dispatchGate.Task, cancellationToken), CancellationToken.None);
-        dispatchGate.TrySetResult();
-        var dispatches = await Task.WhenAll(firstTask, secondTask).ConfigureAwait(false);
+        ConcurrentCommandDispatch[] dispatches;
+        if (_transport is IBlackboxConcurrentTransport concurrentTransport)
+        {
+            var startedAtUtc = DateTimeOffset.UtcNow;
+            var stopwatch = Stopwatch.StartNew();
+            var batchResponses = await concurrentTransport.SendConcurrentAsync(
+                [firstRequest, secondRequest], cancellationToken).ConfigureAwait(false);
+            stopwatch.Stop();
+            var completedAtUtc = DateTimeOffset.UtcNow;
+            dispatches = batchResponses.Select(response => new ConcurrentCommandDispatch(
+                response, startedAtUtc, completedAtUtc, stopwatch.ElapsedMilliseconds)).ToArray();
+            if (dispatches.Length != 2)
+            {
+                var invalid = new BlackboxResponse(false, null, null, 0, string.Empty,
+                    "AUTHENTICATED_BROWSER_TRANSPORT_FAILED", "InvalidConcurrentResponseCount");
+                dispatches = [
+                    new(invalid, startedAtUtc, completedAtUtc, stopwatch.ElapsedMilliseconds),
+                    new(invalid, startedAtUtc, completedAtUtc, stopwatch.ElapsedMilliseconds)
+                ];
+            }
+        }
+        else
+        {
+            // Test doubles and non-browser transports retain the generic
+            // simultaneous dispatch path. The authenticated production
+            // transport uses one shared browser context above.
+            var dispatchGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var firstTask = Task.Run(() => DispatchConcurrentCommandAsync(firstRequest, dispatchGate.Task, cancellationToken), CancellationToken.None);
+            var secondTask = Task.Run(() => DispatchConcurrentCommandAsync(secondRequest, dispatchGate.Task, cancellationToken), CancellationToken.None);
+            dispatchGate.TrySetResult();
+            dispatches = await Task.WhenAll(firstTask, secondTask).ConfigureAwait(false);
+        }
         var responses = dispatches.Select(dispatch => dispatch.Response).ToArray();
         var items = new[] { first, second };
         var validations = responses.Select((response, index) =>

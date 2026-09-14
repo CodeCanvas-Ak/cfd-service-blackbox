@@ -776,7 +776,7 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             ["R1-P009-CURRENT"] = "当前版本检查",
             ["R1-P009-NO-DOWNGRADE"] = "版本降级保护",
             ["R1-P009-UNKNOWN-CHANNEL"] = "未知更新通道处理",
-            ["R1-P009-UNSUPPORTED-SOFTWARE"] = "非 Revit 更新请求处理",
+            ["R1-P009-UNSUPPORTED-SOFTWARE"] = "AutoCAD 更新信息隔离",
             ["ACS1-INVALID-JSON"] = "异常请求处理",
             ["ACS1-COMMAND-LIST"] = "可用命令读取",
             ["ACS1-COMMAND-SCHEMA"] = "命令参数说明读取",

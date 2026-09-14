@@ -185,7 +185,7 @@ ProofBoard 继续显示冻结 `acceptance-suite.v2` 的历史证据；认证摘�
 
 ### `service.blackbox.release-contract.v1`
 
-覆盖 P0-06～P0-09：隐藏兼容下载页、canonical/兼容 Setup、canonical Update ZIP、未知版本/文件/旁路拒绝、三个固定制品端点的 HEAD/POST/PUT/PATCH/DELETE/OPTIONS `405 Allow: GET`，以及 production update 的 2.0.5、2.0.6、2.0.7、未知 channel/software 固定矩阵。2.0.5 升级响应必须让 canonical URL、`size` / `package_size_bytes` / `package_size`、SHA-256 和版本结论与批准的实际制品字节一致；证据只保存匹配布尔值，不保存完整摘要。`release_deployment` 在黑盒测试机上复核最终 Setup/ZIP、已配置 release metadata、实际安装结果和最终入口可观察的外部部署行为。现有 `executor_source_commit` 与 `release_commit` 字段为兼容历史 schema 继续保留，但其值只是提供方声明的 provenance，测试机未独立验证，不能将其写成测试机确认的源码/发布身份。direct-intranet 现场行为继续由 `proxy_bypass_restore` 人工轨道复核，不能由自动下载轨道替代。
+覆盖 P0-06～P0-09：隐藏兼容下载页、canonical/兼容 Setup、canonical Update ZIP、未知版本/文件/旁路拒绝、三个固定制品端点的 HEAD/POST/PUT/PATCH/DELETE/OPTIONS `405 Allow: GET`，以及 production update 的 2.0.5、2.0.6、2.0.7、未知 channel 和非 Revit 产品隔离固定矩阵。非 Revit 查询可以明确返回 `400 unsupported_production_software`；若同一服务已登记支持 AutoCAD，则 `200` 响应必须保持 `software=autocad`、production 通道、批准主机下的 AutoCAD ZIP 路径、完整包元数据和敏感字段为空，不能串用 Revit 制品。2.0.5 升级响应必须让 canonical URL、`size` / `package_size_bytes` / `package_size`、SHA-256 和版本结论与批准的实际制品字节一致；证据只保存匹配布尔值，不保存完整摘要。`release_deployment` 在黑盒测试机上复核最终 Setup/ZIP、已配置 release metadata、实际安装结果和最终入口可观察的外部部署行为。现有 `executor_source_commit` 与 `release_commit` 字段为兼容历史 schema 继续保留，但其值只是提供方声明的 provenance，测试机未独立验证，不能将其写成测试机确认的源码/发布身份。direct-intranet 现场行为继续由 `proxy_bypass_restore` 人工轨道复核，不能由自动下载轨道替代。
 
 Setup/ZIP 只在内存中流式检查 PE/ZIP 标记、大小、SHA-256 和响应头，硬上限 512 MiB。完整正文和摘要不落盘、不写日志；双 Setup 只保存 `identity_match=true/false`。缺少未跟踪 release metadata 时整个 Release 场景为 `BLOCKED / RELEASE_METADATA_NOT_CONFIGURED`，目标请求数为零。服务端故障注入的 `503 production_update_unavailable` 只在隔离 fixture 验证，不在正式服务上篡改产物。
 
@@ -204,7 +204,7 @@ P0-13 未知 Command 等安全失败只由隔离 fixture 和外部受控证据�
 
 ### `service.blackbox.command-concurrency.v1`
 
-先读取 Executor 状态与 Registry，冻结固定 `GetCurrentDocumentInfoCommand` 和第二个同时满足 online、registered、non-destructive、object schema、无必填输入的只读 Command；前置失败时两个执行请求均不发送。两个 `/api/commands/execute` 请求随后近同时交给 Transport，并分别要求 HTTP 200、`ok=true`、非空且不同的 `request_id`、`result.status=completed` 和非空 content。证据只保存请求号指纹和脱敏断言；任一请求失败不会把另一请求的终态改写为成功或失败。
+先读取 Executor 状态与 Registry，冻结固定 `GetCurrentDocumentInfoCommand` 和第二个同时满足 online、registered、non-destructive、object schema、无必填输入的只读 Command；前置失败时两个执行请求均不发送。两个 `/api/commands/execute` 请求随后由同一个认证浏览器上下文在一次 page-side `Promise.all` 中近同时提交，避免两个 persistent-context 进程争用同一 Profile 后退化为串行；两个目标请求仍各自执行一次且不重试。响应分别要求 HTTP 200、`ok=true`、非空且不同的 `request_id`、`result.status=completed` 和非空 content。证据只保存请求号指纹和脱敏断言；任一请求失败不会把另一请求的终态改写为成功或失败。
 
 该自动化能够证明 Runner 近同时发出了两个固定请求、各响应终态独立且 request ID 未串用。产品侧是否真正避免两个 Command 同时进入 Revit 执行区，只有服务端返回可靠的开始/完成时间或等价协议字段时才能自动断言；当前不得仅凭客户端任务重叠或总耗时宣称“不重入 Revit”。
 

@@ -67,6 +67,39 @@ internal sealed class AsyncFakeBlackboxTransport : IBlackboxTransport
     }
 }
 
+internal sealed class ConcurrentFakeBlackboxTransport : IBlackboxConcurrentTransport
+{
+    private readonly Func<BlackboxRequest, BlackboxResponse> _singleFactory;
+    private readonly Func<IReadOnlyList<BlackboxRequest>, IReadOnlyList<BlackboxResponse>> _concurrentFactory;
+    public List<BlackboxRequest> Requests { get; } = [];
+    public int ConcurrentCalls { get; private set; }
+
+    public ConcurrentFakeBlackboxTransport(
+        Func<BlackboxRequest, BlackboxResponse> singleFactory,
+        Func<IReadOnlyList<BlackboxRequest>, IReadOnlyList<BlackboxResponse>> concurrentFactory)
+    {
+        _singleFactory = singleFactory;
+        _concurrentFactory = concurrentFactory;
+    }
+
+    public Task<BlackboxResponse> SendAsync(BlackboxRequest request, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        Requests.Add(request);
+        return Task.FromResult(_singleFactory(request));
+    }
+
+    public Task<IReadOnlyList<BlackboxResponse>> SendConcurrentAsync(
+        IReadOnlyList<BlackboxRequest> requests,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ConcurrentCalls++;
+        Requests.AddRange(requests);
+        return Task.FromResult(_concurrentFactory(requests));
+    }
+}
+
 internal static class TestResponses
 {
     public static BlackboxResponse Json(int status, string body) =>

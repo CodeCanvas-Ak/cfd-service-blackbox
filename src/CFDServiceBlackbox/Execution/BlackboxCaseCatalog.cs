@@ -239,7 +239,7 @@ public static class BlackboxCaseCatalog
                 o => Get("/api/update/check?software=revit&current_version=2.0.7&channel=production", o)),
             new("R1-P009-UNKNOWN-CHANNEL", HttpMethod.Get, "/api/update/check?software=revit&current_version=2.0.5&channel=unknown", "未知通道安全失败",
                 o => Get("/api/update/check?software=revit&current_version=2.0.5&channel=unknown", o)),
-            new("R1-P009-UNSUPPORTED-SOFTWARE", HttpMethod.Get, "/api/update/check?software=autocad&current_version=2.0.5&channel=production", "非 Revit production 查询安全失败",
+            new("R1-P009-UNSUPPORTED-SOFTWARE", HttpMethod.Get, "/api/update/check?software=autocad&current_version=2.0.5&channel=production", "AutoCAD production 更新信息安全隔离",
                 o => Get("/api/update/check?software=autocad&current_version=2.0.5&channel=production", o))
         };
         // Both the canonical Setup and the hidden compatibility Setup are

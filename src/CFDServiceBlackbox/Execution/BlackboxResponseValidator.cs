@@ -117,7 +117,7 @@ public static class BlackboxResponseValidator
             "R1-P009-UPGRADE" => WithCaseCode(caseId, ValidateUpdateCheck(response, true, 200, null, expectedUpdateSizeBytes, expectedUpdateSha256)),
             "R1-P009-CURRENT" or "R1-P009-NO-DOWNGRADE" => WithCaseCode(caseId, ValidateUpdateCheck(response, false, 200, null, expectedUpdateSizeBytes, expectedUpdateSha256)),
             "R1-P009-UNKNOWN-CHANNEL" => WithCaseCode(caseId, ValidateUpdateCheck(response, false, 400, "unsupported_update_channel", expectedUpdateSizeBytes, expectedUpdateSha256)),
-            "R1-P009-UNSUPPORTED-SOFTWARE" => WithCaseCode(caseId, ValidateUpdateCheck(response, false, 400, "unsupported_production_software", expectedUpdateSizeBytes, expectedUpdateSha256)),
+            "R1-P009-UNSUPPORTED-SOFTWARE" => WithCaseCode(caseId, ValidateNonRevitUpdateIsolation(response)),
             // This branch is exercised by an isolated release fixture when
             // the server detects that the ZIP or release metadata no longer
             // matches.  It is intentionally not sent to a live production
@@ -630,6 +630,46 @@ public static class BlackboxResponseValidator
         }
         return Contract(assertions.All(a => a.Passed), "R1-P009",
             "production update 通道满足 2.0.6 URL、版本、大小、摘要和不降级契约；源码、部署和代理行为由独立轨道复核。", assertions);
+    }
+
+    private static BlackboxValidationResult ValidateNonRevitUpdateIsolation(BlackboxResponse response)
+    {
+        if (!TryParseObject(response.Body, out var root)) return InvalidJson("非 Revit production update 响应不是 JSON object。");
+
+        if (response.StatusCode == 400)
+        {
+            var rejected = string.Equals(GetString(root, "error"), "unsupported_production_software", StringComparison.Ordinal);
+            var rejectionSanitized = SensitiveValuesEmpty(root);
+            return Contract(rejected && rejectionSanitized, "R1-P009-NON-REVIT-ISOLATION",
+                "非 Revit production update 查询被明确拒绝。",
+                [A("http_400", true), A("error_expected", rejected), A("sensitive_fields_empty", rejectionSanitized)]);
+        }
+
+        var packageUrlText = GetString(root, "package_url") ?? GetString(root, "download_url") ?? GetString(root, "url");
+        var packageUrlSafe = Uri.TryCreate(packageUrlText, UriKind.Absolute, out var packageUrl) &&
+            packageUrl.Scheme == Uri.UriSchemeHttp && packageUrl.Port == 80 &&
+            string.Equals(packageUrl.Host, "XZA000766616.lhwork.net", StringComparison.OrdinalIgnoreCase) &&
+            packageUrl.AbsolutePath.StartsWith("/downloads/autocad/updates/production/", StringComparison.OrdinalIgnoreCase) &&
+            packageUrl.AbsolutePath.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) &&
+            !packageUrl.AbsolutePath.Contains("/revit/", StringComparison.OrdinalIgnoreCase);
+        var productIsolated = string.Equals(GetString(root, "software"), "autocad", StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(GetString(root, "channel"), "production", StringComparison.OrdinalIgnoreCase);
+        var versionPresent = !string.IsNullOrWhiteSpace(GetString(root, "latest_version") ?? GetString(root, "version"));
+        var packageSize = GetInteger(root, "size") ?? GetInteger(root, "package_size_bytes") ?? GetInteger(root, "package_size");
+        var packageSha256 = GetString(root, "sha256") ?? GetString(root, "package_sha256");
+        var packageMetadataPresent = packageSize > 0 && packageSha256 is { Length: 64 } && packageSha256.All(Uri.IsHexDigit);
+        var sanitized = SensitiveValuesEmpty(root);
+        var assertions = new[]
+        {
+            A("http_200", response.StatusCode == 200),
+            A("software_autocad", productIsolated),
+            A("version_present", versionPresent),
+            A("package_url_autocad_production", packageUrlSafe),
+            A("package_metadata_present", packageMetadataPresent),
+            A("sensitive_fields_empty", sanitized)
+        };
+        return Contract(assertions.All(a => a.Passed), "R1-P009-NON-REVIT-ISOLATION",
+            "非 Revit production update 响应保持产品、下载路径和元数据隔离。", assertions);
     }
 
     private static BlackboxValidationResult ValidateUpdateUnavailable(BlackboxResponse response)

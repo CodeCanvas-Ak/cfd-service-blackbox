@@ -45,6 +45,7 @@ describe("step presentation", () => {
       expect(title).not.toBe(caseId);
       expect(title).not.toBe("未命名检查");
     }
+    expect(getStepTitle("R1-P009-UNSUPPORTED-SOFTWARE")).toBe("AutoCAD 更新信息隔离");
   });
 
   it("covers every generated release method case", () => {

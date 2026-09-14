@@ -102,3 +102,12 @@
 - 本地状态门户与 AI 连通性改动从整合 topic 分支提交 PR #57；两条 `quality` 检查均通过，PR 按 rebase 线性合并。
 - 远端 `main` 当前提交为 `eb269f6`，本地 `main` 已 fetch 并与 `origin/main` 祖先一致（0 ahead / 0 behind）。
 - 本次未删除远端 topic 分支；本地已删除整合分支，其他历史 topic 分支保留以便追溯。
+
+## 2026-09-14 AutoCAD 合同与 76 项自动验收修复
+
+- 正式服务器的 production 更新查询已新增 AutoCAD 信息。冻结 case ID `R1-P009-UNSUPPORTED-SOFTWARE` 与 46 项主线形状保持不变；HTTP 200 时改为严格校验 `software=autocad`、`channel=production`、canonical 主机下独立 AutoCAD production ZIP 路径、正数包大小、64 位 SHA-256 和敏感字段为空，同时继续兼容旧服务器的 `400 unsupported_production_software`。
+- Command concurrency 失败根因是认证 Transport 按 Profile 锁串行启动两个 persistent-context 进程，导致两个目标请求没有近同时进入服务器。现由一个认证浏览器上下文在一次 page-side `Promise.all` 中提交两个冻结只读请求；仍保持零重试、独立 request ID/终态/content 校验和原目标超时。
+- 修复后的现场并发 run `143cf30a-3ecf-4330-94de-45d7692590ab` 为 `PASSED + VERIFIED`，4/4；先前诊断 run `a62c1de0-93ea-4c6c-b3e6-7a12717d0f1f` 与桥脚本回归诊断 run `cc88b401-9596-46dc-bb2e-3a452087661c` 保留为失败事实，不覆盖、不删除。
+- 新 76 项组合已全部 `PASSED + VERIFIED`：主线 46 项 `b73bbec6-806f-425f-b7d2-938ef203c7e7`；并发 4 项见上一条；SSE 3 项 `b141489f-b58c-4b29-b3f4-cd52d3eb28e5`；AI→Command 3 项 `57f81ca9-4dbe-4400-9b55-9eaf94611436`；技能包 14 项 `093952a6-bd94-46f5-a113-c368d3cc175b`；Agent/Command 5 项 `9a30f48f-df5e-4365-bbe2-34d3201531d8`；AI 连通性 1 项 `4a7b86b0-eaf3-4f42-afb0-6786c2074f7e`。
+- 本地质量门：ProofBoard 134/134、状态门户前端 42/42、.NET 主测试 279 通过及 4 个既有显式跳过、.NET 门户 58/58、认证 fixture 10/10；两个前端 typecheck/lint/build、Release restore/build、Repository hygiene 和 `git diff --check` 均通过，build 为 0 warning/0 error，本轮 NuGet restore 未出现 `NU1900`。
+- `Start-CFDServiceBlackboxBackend.ps1` 修复了已确认本项目监听并停止后仍落入“未知进程”异常分支的问题。上述 76 项只构成本次登记自动化轨道通过，不替代 Revit 模型业务 Oracle、WebSocket 专用身份、客户端安装/升级、断线恢复或正式切流总验收。

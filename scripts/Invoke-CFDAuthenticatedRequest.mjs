@@ -1,4 +1,3 @@
-import fs from "node:fs";
 import path from "node:path";
 import playwright from "../frontend/node_modules/playwright/index.js";
 
@@ -19,48 +18,43 @@ function validPath(value) {
   } catch { return false; }
 }
 
-async function readBody(response, maxBytes, captureBody) {
-  const reader = response.body?.getReader();
-  if (!reader) return { bytes: 0, body: "", truncated: false };
-  const chunks = [];
-  let bytes = 0;
-  let truncated = false;
-  while (true) {
-    const next = await reader.read();
-    if (next.done) break;
-    const value = next.value || new Uint8Array();
-    bytes += value.byteLength;
-    if (captureBody && !truncated) {
-      const remaining = Math.max(0, maxBytes - chunks.reduce((sum, item) => sum + item.byteLength, 0));
-      if (value.byteLength <= remaining) chunks.push(value);
-      else {
-        if (remaining > 0) chunks.push(value.slice(0, remaining));
-        truncated = true;
-      }
-    } else if (!captureBody && bytes > maxBytes) {
-      truncated = true;
-    }
-  }
-  const body = captureBody ? new TextDecoder().decode(merge(chunks)) : "";
-  return { bytes, body, truncated };
+function normalizeRequest(request) {
+  if (!validPath(request?.path)) return { failure: fail("TARGET_PATH_NOT_ALLOWED", "InvalidPath") };
+  const method = typeof request.method === "string" ? request.method.toUpperCase() : "";
+  if (!["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"].includes(method)) return { failure: fail("TARGET_METHOD_NOT_ALLOWED", "InvalidMethod") };
+  const target = new URL(request.path, BASE_URL);
+  if (target.origin !== BASE_URL) return { failure: fail("TARGET_PATH_NOT_ALLOWED", "InvalidAuthority") };
+  return { value: {
+    url: target.toString(), method, body: request.json_body ?? null,
+    includeDeviceIdentity: request.include_device_identity === true, deviceIdentity: request.device_identity ?? null,
+    includeFloatingClientHeader: request.include_floating_client_header === true,
+    timeoutSeconds: request.timeout_seconds || 30, maxResponseBytes: Math.max(1, request.max_response_bytes || 1024 * 1024),
+    captureBody: request.capture_body !== false,
+  } };
 }
 
-function merge(chunks) {
-  const total = chunks.reduce((sum, item) => sum + item.byteLength, 0);
-  const result = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) { result.set(chunk, offset); offset += chunk.byteLength; }
+function encodeBody(result) {
+  if (result?.transport_succeeded && typeof result.body === "string" && result.body.length > 0) {
+    result.body_base64 = Buffer.from(result.body, "utf8").toString("base64");
+    result.body = "";
+  }
   return result;
 }
 
-async function execute(request) {
+async function execute(input) {
+  const isBatch = Array.isArray(input?.requests);
+  const requests = isBatch ? input.requests : [input];
+  if (isBatch && requests.length !== 2) {
+    return { responses: [fail("AUTHENTICATED_BROWSER_TRANSPORT_FAILED", "InvalidBatchSize"), fail("AUTHENTICATED_BROWSER_TRANSPORT_FAILED", "InvalidBatchSize")] };
+  }
   const profile = process.env[PROFILE_ENV];
-  if (!profile || !path.isAbsolute(profile) || path.parse(path.resolve(profile)).root === path.resolve(profile)) return fail("AUTHENTICATED_BROWSER_SESSION_REQUIRED", "ProfileNotConfigured");
-  if (!validPath(request.path)) return fail("TARGET_PATH_NOT_ALLOWED", "InvalidPath");
-  const method = typeof request.method === "string" ? request.method.toUpperCase() : "";
-  if (!["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"].includes(method)) return fail("TARGET_METHOD_NOT_ALLOWED", "InvalidMethod");
-  const target = new URL(request.path, BASE_URL);
-  if (target.origin !== BASE_URL) return fail("TARGET_PATH_NOT_ALLOWED", "InvalidAuthority");
+  if (!profile || !path.isAbsolute(profile) || path.parse(path.resolve(profile)).root === path.resolve(profile)) {
+    const failure = fail("AUTHENTICATED_BROWSER_SESSION_REQUIRED", "ProfileNotConfigured");
+    return isBatch ? { responses: requests.map(() => failure) } : failure;
+  }
+  const normalized = requests.map(normalizeRequest);
+  const invalid = normalized.find(item => item.failure)?.failure;
+  if (invalid) return isBatch ? { responses: requests.map(() => invalid) } : invalid;
   let context;
   let stage = "launch";
   try {
@@ -69,9 +63,10 @@ async function execute(request) {
     });
     stage = "navigate";
     const page = context.pages()[0] || await context.newPage();
-    await page.goto(`${BASE_URL}/floating.html`, { waitUntil: "domcontentloaded", timeout: Math.max(5_000, (request.timeout_seconds || 30) * 1_000) });
+    const navigationTimeoutMs = Math.max(5_000, ...normalized.map(item => item.value.timeoutSeconds * 1_000));
+    await page.goto(`${BASE_URL}/floating.html`, { waitUntil: "domcontentloaded", timeout: navigationTimeoutMs });
     stage = "fetch";
-    const result = await page.evaluate(async ({ url, method, body, includeDeviceIdentity, deviceIdentity, includeFloatingClientHeader, timeoutSeconds, maxResponseBytes, captureBody }) => {
+    const results = await page.evaluate(async requestItems => Promise.all(requestItems.map(async ({ url, method, body, includeDeviceIdentity, deviceIdentity, includeFloatingClientHeader, timeoutSeconds, maxResponseBytes, captureBody }) => {
       const headers = {};
       if (body != null) headers["Content-Type"] = "application/json";
       if (includeFloatingClientHeader) headers["X-CFD-Client"] = "floating-ui";
@@ -116,20 +111,12 @@ async function execute(request) {
       } catch (error) {
         return { transport_succeeded: false, status_code: null, content_type: null, response_bytes: 0, body: "", failure_code: error?.name === "AbortError" ? "TARGET_TIMEOUT" : "TARGET_CONNECTION_FAILED", failure_type: error?.name || "FetchError", body_truncated: false };
       } finally { clearTimeout(timer); }
-    }, {
-      url: target.toString(), method, body: request.json_body ?? null,
-      includeDeviceIdentity: request.include_device_identity === true, deviceIdentity: request.device_identity ?? null,
-      includeFloatingClientHeader: request.include_floating_client_header === true,
-      timeoutSeconds: request.timeout_seconds || 30, maxResponseBytes: Math.max(1, request.max_response_bytes || 1024 * 1024),
-      captureBody: request.capture_body !== false,
-    });
-    if (result?.transport_succeeded && typeof result.body === "string" && result.body.length > 0) {
-      result.body_base64 = Buffer.from(result.body, "utf8").toString("base64");
-      result.body = "";
-    }
-    return result;
+    })), normalized.map(item => item.value));
+    const encoded = results.map(encodeBody);
+    return isBatch ? { responses: encoded } : encoded[0];
   } catch (error) {
-    return fail("AUTHENTICATED_BROWSER_TRANSPORT_FAILED", `${stage}:${error?.name || "BrowserError"}`);
+    const failure = fail("AUTHENTICATED_BROWSER_TRANSPORT_FAILED", `${stage}:${error?.name || "BrowserError"}`);
+    return isBatch ? { responses: requests.map(() => failure) } : failure;
   } finally {
     if (context) await context.close().catch(() => {});
   }
