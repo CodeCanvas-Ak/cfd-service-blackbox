@@ -312,6 +312,7 @@ public sealed class BlackboxScenarioExecutor
             var id when id == BlackboxScenarioIds.AiCommandOrchestration => BlackboxCaseCatalog.AiCommandOrchestrationCases,
             var id when id == BlackboxScenarioIds.RevitCommandSkillPackage => BlackboxCaseCatalog.RevitCommandSkillPackageCases,
             var id when id == BlackboxScenarioIds.AgentCommandSurface => BlackboxCaseCatalog.AgentCommandSurfaceCases,
+            var id when id == BlackboxScenarioIds.AiConnectivity => BlackboxCaseCatalog.AiConnectivityCases,
             _ => null
         };
 

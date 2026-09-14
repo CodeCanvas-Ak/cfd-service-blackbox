@@ -176,23 +176,35 @@ public static class BlackboxResponseValidator
         var assertions = new List<BlackboxAssertionSummary>();
         var statusOk = response.StatusCode is 200;
         assertions.Add(new BlackboxAssertionSummary { Name = "http_status_200", Passed = statusOk });
-        var contentTypeOk = response.ContentType?.StartsWith("application/json", StringComparison.OrdinalIgnoreCase) == true;
+        var contentTypeOk = response.ContentType?.StartsWith("application/json", StringComparison.OrdinalIgnoreCase) == true || response.ContentType?.StartsWith("text/event-stream", StringComparison.OrdinalIgnoreCase) == true;
         assertions.Add(new BlackboxAssertionSummary { Name = "content_type_json", Passed = contentTypeOk });
         if (!statusOk || !contentTypeOk)
             return Result(BlackboxRunState.FAILED, "AI_RESPONSES_HTTP_INVALID", "AI 服务未返回预期的 Responses JSON 响应。", assertions);
+
+        if (response.ContentType?.StartsWith("text/event-stream", StringComparison.OrdinalIgnoreCase) == true)
+        {
+            var sseBody = response.Body ?? string.Empty;
+            var completed = sseBody.Contains("response.completed", StringComparison.OrdinalIgnoreCase);
+            var model = sseBody.Contains("gpt-5.5", StringComparison.OrdinalIgnoreCase);
+            assertions.Add(new BlackboxAssertionSummary { Name = "sse_response_completed", Passed = completed });
+            assertions.Add(new BlackboxAssertionSummary { Name = "model_gpt_5_5", Passed = model });
+            return completed && model
+                ? Result(BlackboxRunState.PASSED, "AI_RESPONSES_HEALTHY", "AI 服务连通性正常。", assertions, ["model=gpt-5.5"])
+                : Result(BlackboxRunState.FAILED, "AI_RESPONSES_SCHEMA_INVALID", "AI 服务 SSE 响应未形成固定完成终态。", assertions);
+        }
 
         try
         {
             using var doc = JsonDocument.Parse(response.Body);
             var root = doc.RootElement;
             var idOk = root.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(id.GetString());
-            var modelOk = root.TryGetProperty("model", out var model) && string.Equals(model.GetString(), "gpt-5.2", StringComparison.OrdinalIgnoreCase);
+            var modelOk = root.TryGetProperty("model", out var model) && string.Equals(model.GetString(), "gpt-5.5", StringComparison.OrdinalIgnoreCase);
             var outputOk = root.TryGetProperty("output", out var output) && output.ValueKind == JsonValueKind.Array && output.GetArrayLength() > 0;
             assertions.Add(new BlackboxAssertionSummary { Name = "response_id_present", Passed = idOk });
-            assertions.Add(new BlackboxAssertionSummary { Name = "model_gpt_5_2", Passed = modelOk });
+            assertions.Add(new BlackboxAssertionSummary { Name = "model_gpt_5_5", Passed = modelOk });
             assertions.Add(new BlackboxAssertionSummary { Name = "output_present", Passed = outputOk });
             return idOk && modelOk && outputOk
-                ? Result(BlackboxRunState.PASSED, "AI_RESPONSES_HEALTHY", "AI 服务连通性正常。", assertions, ["model=gpt-5.2"])
+                ? Result(BlackboxRunState.PASSED, "AI_RESPONSES_HEALTHY", "AI 服务连通性正常。", assertions, ["model=gpt-5.5"])
                 : Result(BlackboxRunState.FAILED, "AI_RESPONSES_SCHEMA_INVALID", "AI 服务 Responses 响应缺少固定模型或输出字段。", assertions);
         }
         catch (JsonException)

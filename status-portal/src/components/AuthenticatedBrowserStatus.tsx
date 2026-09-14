@@ -1,6 +1,6 @@
-import type {
-  AuthenticatedBrowserStatus as AuthenticatedBrowserStatusValue,
-} from "../api";
+import type { AuthenticatedBrowserStatus as AuthenticatedBrowserStatusValue, PublicState, StatusHistoryDay } from "../api";
+import { formatDateTime, STATE_PRESENTATION } from "../statusPresentation";
+import { HistoryBar } from "./HistoryBar";
 
 interface AuthenticatedBrowserStatusProps {
   status: AuthenticatedBrowserStatusValue | null;
@@ -8,6 +8,61 @@ interface AuthenticatedBrowserStatusProps {
 }
 
 type LoginPresentation = { label: string; tone: "healthy" | "attention" | "unknown" };
+
+function loginState(status: AuthenticatedBrowserStatusValue): PublicState {
+  const presentation = loginPresentation(status);
+  return presentation.tone === "healthy" ? "HEALTHY" : presentation.tone === "attention" ? "ATTENTION" : "UNKNOWN";
+}
+
+function observedDate(value: string | null): string | null {
+  if (!value) return null;
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return null;
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit",
+  }).formatToParts(parsed);
+  const date = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return date.year && date.month && date.day ? `${date.year}-${date.month}-${date.day}` : null;
+}
+
+function authenticationHistory(status: AuthenticatedBrowserStatusValue | null): StatusHistoryDay[] {
+  if (!status) return [];
+  const date = observedDate(status.observed_at_utc);
+  if (!date) return [];
+  const state = loginState(status);
+  const observed = new Date(`${date}T00:00:00+08:00`);
+  return Array.from({ length: 14 }, (_, index) => {
+    const day = new Date(observed);
+    day.setUTCDate(day.getUTCDate() - (13 - index));
+    const dayDate = day.toISOString().slice(0, 10);
+    const isObserved = index === 13;
+    return {
+      date: dayDate,
+      state: isObserved ? state : "UNKNOWN",
+      total_runs: isObserved ? 1 : 0,
+      healthy_runs: isObserved && state === "HEALTHY" ? 1 : 0,
+      attention_runs: isObserved && state === "ATTENTION" ? 1 : 0,
+      checking_runs: 0,
+      unknown_runs: isObserved && state === "UNKNOWN" ? 1 : 0,
+    };
+  });
+}
+
+export function AuthenticationHistory({ status, stale }: AuthenticatedBrowserStatusProps) {
+  const presentation = status ? loginPresentation(status) : { label: "未检查", tone: "unknown" };
+  const state: PublicState = stale || !status ? "UNKNOWN" : loginState(status);
+  return <details className="component-history">
+    <summary>
+      <span className="component-history-name">SSO 登录认证</span>
+      <span className={`state-mark state-mark--${STATE_PRESENTATION[state].tone}`}>{stale ? "状态未知" : presentation.label}</span>
+      <span className="component-history-count">{status?.observed_at_utc ? "1 次" : "暂无"}</span>
+    </summary>
+    <div className="component-history-body">
+      <HistoryBar days={authenticationHistory(status)} stale={stale} compact label="SSO 登录认证历史" />
+      <p>最近：{formatDateTime(status?.observed_at_utc)}</p>
+    </div>
+  </details>;
+}
 
 function loginPresentation(status: AuthenticatedBrowserStatusValue): LoginPresentation {
   if (status.result === "Not configured") return { label: "未配置", tone: "unknown" };
@@ -23,37 +78,6 @@ function loginPresentation(status: AuthenticatedBrowserStatusValue): LoginPresen
   return { label: "登录认证失败", tone: "attention" };
 }
 
-function loginSummary(status: AuthenticatedBrowserStatusValue, presentation: LoginPresentation): string {
-  if (presentation.label === "登录认证正常") return "已检测到可用的 SSO 登录认证。";
-  if (presentation.label === "需要重新认证") return "当前登录状态已失效，请重新完成 SSO 认证。";
-  if (presentation.label === "未配置") return "尚未配置可用的认证监测。";
-  if (presentation.label === "未检查") return "当前没有可验证的登录认证结果。";
-  return status.result === "Fail" ? "最近一次 SSO 登录认证未通过。" : "当前无法确认登录认证状态。";
-}
-
 export function AuthenticatedBrowserStatus({ status, stale }: AuthenticatedBrowserStatusProps) {
-  if (!status) {
-    return (
-      <section className="auth-browser-panel auth-browser-panel--unknown" aria-labelledby="auth-browser-title">
-        <div className="auth-browser-heading">
-          <div><p className="eyebrow">认证浏览器轨道</p><h2 id="auth-browser-title">SSO 登录认证</h2></div>
-          <span className="auth-browser-result auth-browser-result--unknown">状态未知</span>
-        </div>
-      <p className="auth-browser-summary">尚未获得可公开的登录认证结果。</p>
-      </section>
-    );
-  }
-
-  const presentation = loginPresentation(status);
-  const visibleLabel = stale ? `上次记录：${presentation.label}` : presentation.label;
-
-  return (
-    <section className={`auth-browser-panel auth-browser-panel--${stale ? "unknown" : presentation.tone}`} aria-labelledby="auth-browser-title">
-      <div className="auth-browser-heading">
-        <div><p className="eyebrow">认证浏览器轨道</p><h2 id="auth-browser-title">SSO 登录认证</h2></div>
-        <span className={`auth-browser-result auth-browser-result--${stale ? "unknown" : presentation.tone}`}>{visibleLabel}</span>
-      </div>
-      <p className="auth-browser-summary">{loginSummary(status, presentation)}</p>
-    </section>
-  );
+  return <AuthenticationHistory status={status} stale={stale} />;
 }

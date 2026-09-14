@@ -124,21 +124,21 @@ describe("status portal", () => {
     expect(hero?.querySelectorAll(".freshness-panel > div")).toHaveLength(2);
   });
 
-  it("shows business status, four metrics and eight collapsed history components without duplicate cards", async () => {
+  it("shows business status, four metrics and nine collapsed history components without duplicate cards", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(overview));
 
     render(<App />);
 
     expect(await screen.findByRole("heading", { name: "近期运行状态稳定" })).toBeInTheDocument();
-    expect(screen.getByText("8 / 8", { selector: "strong" })).toBeInTheDocument();
-    expect(screen.getByText("PASSED · VERIFIED", { selector: "strong" })).toBeInTheDocument();
-    expect(screen.getByText("4 / 5", { selector: "strong" })).toBeInTheDocument();
+    expect(screen.getByText("8 项 / 共 8 项", { selector: "strong" })).toBeInTheDocument();
+    expect(screen.getByText("正常", { selector: "strong" })).toBeInTheDocument();
+    expect(screen.getByText("3 次", { selector: "strong" })).toBeInTheDocument();
     expect(screen.getByText("均就绪", { selector: "strong" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "SSO 登录认证" })).toBeInTheDocument();
+    expect(screen.getByText("SSO 登录认证", { selector: ".component-history-name" })).toBeInTheDocument();
     expect(screen.getByText("登录认证正常")).toBeInTheDocument();
     expect(screen.queryByText("无需输入")).not.toBeInTheDocument();
     expect(screen.queryAllByRole("button").filter((button) => button.classList.contains("check-card"))).toHaveLength(0);
-    expect(document.querySelectorAll(".component-history")).toHaveLength(8);
+    expect(document.querySelectorAll(".component-history")).toHaveLength(9);
     expect(screen.getByText("AI 服务连通性", { selector: ".component-history-name" })).toBeInTheDocument();
     expect(screen.getByText("技能包可用性", { selector: ".component-history-name" })).toBeInTheDocument();
     expect(document.querySelectorAll(".component-history[open]")).toHaveLength(0);
@@ -148,14 +148,14 @@ describe("status portal", () => {
     expect(document.body).not.toHaveTextContent("service-entry");
   });
 
-  it("places the Copilot prerequisite card after the eight collapsed history components", async () => {
+  it("places SSO authentication after the eight collapsed history components", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(overview));
 
     render(<App />);
 
     const checksHeading = await screen.findByRole("heading", { name: "近期每日运行情况" });
-    const authHeading = screen.getByRole("heading", { name: "SSO 登录认证" });
-    expect(Boolean(checksHeading.compareDocumentPosition(authHeading) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    const authRow = screen.getByText("SSO 登录认证", { selector: ".component-history-name" });
+    expect(Boolean(checksHeading.compareDocumentPosition(authRow) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
     expect(screen.getByText("登录认证正常")).toBeInTheDocument();
   });
 
@@ -185,8 +185,8 @@ describe("status portal", () => {
     const { container } = render(<App />);
 
     expect(await screen.findByRole("heading", { name: "近期运行状态稳定" })).toBeInTheDocument();
-    expect(container.querySelectorAll(".history-bar-track")).toHaveLength(9);
-    expect(container.querySelectorAll(".history-bar-day")).toHaveLength(126);
+    expect(container.querySelectorAll(".history-bar-track")).toHaveLength(10);
+    expect(container.querySelectorAll(".history-bar-day")).toHaveLength(140);
     const component = screen.getByText("服务入口", { selector: ".component-history-name" });
     fireEvent.click(component);
     const firstComponent = container.querySelector(".component-history");
@@ -228,9 +228,9 @@ describe("status portal", () => {
 
     expect(screen.getByRole("heading", { name: "当前状态未知" })).toBeInTheDocument();
     expect(screen.getByText(/来自上一次成功获取的记录/)).toBeInTheDocument();
-    expect(screen.getByText("8 / 8", { selector: "strong" })).toBeInTheDocument();
+    expect(screen.getByText("8 项 / 共 8 项", { selector: "strong" })).toBeInTheDocument();
     expect(screen.getByText("状态未知", { selector: "strong" })).toBeInTheDocument();
-    expect(screen.getByText("上次记录：登录认证正常")).toBeInTheDocument();
+    expect(screen.getAllByText("状态未知").length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText("未知").length).toBeGreaterThanOrEqual(8);
   });
 
@@ -269,7 +269,7 @@ describe("status portal", () => {
 
     expect(await screen.findByRole("heading", { name: "当前状态未知" })).toBeInTheDocument();
     expect(screen.getByText("状态未知", { selector: "strong" })).toBeInTheDocument();
-    expect(screen.getByText("上次记录：登录认证正常")).toBeInTheDocument();
+    expect(screen.getAllByText("状态未知").length).toBeGreaterThanOrEqual(1);
     expect(screen.queryByText("需关注", { selector: "strong" })).not.toBeInTheDocument();
   });
 });
