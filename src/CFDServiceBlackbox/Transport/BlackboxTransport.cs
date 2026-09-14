@@ -155,7 +155,12 @@ public sealed class AuthenticatedBrowserTransport : IBlackboxTransport
             var stdoutTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
             var stderrTask = process.StandardError.ReadToEndAsync(cancellationToken);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeout.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(request.TimeoutSeconds + 5, 5, 305)));
+            // Launching a persistent Edge context is part of the authenticated
+            // transport and can take several seconds on a cold profile. Keep
+            // that startup grace separate from the request timeout enforced by
+            // the bridge's page fetch, otherwise a healthy target response is
+            // misclassified as TARGET_TIMEOUT before fetch starts.
+            timeout.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(request.TimeoutSeconds + 15, 15, 315)));
             await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
             var stdout = await stdoutTask.ConfigureAwait(false);
             _ = await stderrTask.ConfigureAwait(false); // Never expose bridge diagnostics.
