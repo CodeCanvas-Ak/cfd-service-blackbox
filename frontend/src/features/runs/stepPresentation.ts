@@ -31,7 +31,7 @@ const knownStepTitles: Readonly<Record<string, string>> = {
   "R1-P009-CURRENT": "当前版本无需更新",
   "R1-P009-NO-DOWNGRADE": "阻止版本降级",
   "R1-P009-UNKNOWN-CHANNEL": "未知更新通道处理",
-  "R1-P009-UNSUPPORTED-SOFTWARE": "非 Revit 更新请求处理",
+  "R1-P009-UNSUPPORTED-SOFTWARE": "AutoCAD 更新信息隔离",
   "E3-P010-STATUS": "Revit 客户端状态",
   "E3-P011-REGISTRY": "Revit 可用功能列表",
   "C3-P012-EXECUTE": "当前文档信息读取",

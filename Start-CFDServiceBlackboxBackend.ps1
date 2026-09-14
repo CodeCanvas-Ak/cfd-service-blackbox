@@ -64,8 +64,9 @@ if ($listeners) {
         } catch {
             throw "The existing 43120 listener belongs to this project but is not ready: $($_.Exception.Message)"
         }
+    } else {
+        throw '127.0.0.1:43120 is occupied by an unknown process. No process was changed.'
     }
-    throw '127.0.0.1:43120 is occupied by an unknown process. No process was changed.'
 }
 
 & dotnet build $projectPath -c Debug --nologo --verbosity quiet

@@ -607,7 +607,7 @@ public sealed class BlackboxExecutionTests
             if (request.Path.Contains("channel=unknown", StringComparison.Ordinal))
                 return TestResponses.Json(400, """{"error":"unsupported_update_channel"}""");
             if (request.Path.Contains("software=autocad", StringComparison.Ordinal))
-                return TestResponses.Json(400, """{"error":"unsupported_production_software"}""");
+                return TestResponses.Json(200, """{"software":"autocad","channel":"production","latest_version":"1.0.1","package_url":"http://XZA000766616.lhwork.net/downloads/autocad/updates/production/1.0.1/CopilotForDesign.AutoCAD-Update.zip","package_size":748571,"sha256":"4425021f3a7474223f4fa97b57b4be5585fbfa12d15927a56f9c8052f53d0527"}""");
             var available = request.Path.Contains("current_version=2.0.5", StringComparison.Ordinal);
             return TestResponses.Json(200, System.Text.Json.JsonSerializer.Serialize(new
             {
@@ -898,6 +898,42 @@ public sealed class BlackboxExecutionTests
                 Assert.Contains("execution_timing_available=true", step.Evidence);
                 Assert.DoesNotContain(step.Evidence, item => item.Contains("request-one", StringComparison.Ordinal) || item.Contains("request-two", StringComparison.Ordinal));
             });
+        }
+        finally { TryDelete(testRoot); }
+    }
+
+    [Fact]
+    public async Task Command_concurrency_uses_one_authenticated_context_batch_when_transport_supports_it()
+    {
+        var testRoot = NewTempRoot();
+        try
+        {
+            var options = EnabledOptions();
+            options.AllowExecutorObservation = true;
+            options.AllowCommandTests = true;
+            options.AiOrchestrationSecondCommandId = "revit.command.1";
+            options.Normalize();
+            var transport = new ConcurrentFakeBlackboxTransport(
+                request => request.Path switch
+                {
+                    var path when path.StartsWith("/api/status/", StringComparison.Ordinal) => ExecutorResponseFor(request),
+                    "/api/capabilities/list" => RegistryResponse(),
+                    _ => throw new InvalidOperationException("Concurrent commands must use the shared browser-context batch.")
+                },
+                requests =>
+                [
+                    TestResponses.Json(200, "{\"ok\":true,\"request_id\":\"request-one\",\"result\":{\"status\":\"completed\",\"content\":[{\"value\":\"one\"}]}}"),
+                    TestResponses.Json(200, "{\"ok\":true,\"request_id\":\"request-two\",\"result\":{\"status\":\"completed\",\"content\":[{\"value\":\"two\"}]}}")
+                ]);
+            var store = new BlackboxEvidenceStore(testRoot);
+            await store.InitializeAsync();
+            var executor = BlackboxScenarioExecutor.CreateAuthenticatedFixtureForTests(options, store, transport);
+
+            var outcome = await executor.ExecuteAsync(NewRun(BlackboxScenarioIds.CommandConcurrency));
+
+            Assert.Equal(BlackboxRunState.PASSED, outcome.State);
+            Assert.Equal(1, transport.ConcurrentCalls);
+            Assert.Equal(4, transport.Requests.Count);
         }
         finally { TryDelete(testRoot); }
     }
