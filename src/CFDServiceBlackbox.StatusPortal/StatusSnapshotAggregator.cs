@@ -986,7 +986,7 @@ internal static class PublicCopy
 {
     public static (string Headline, string Summary) For(PublicStatusState state) => state switch
     {
-        PublicStatusState.HEALTHY => ("最近检查未发现异常", "七项固定检查均已完成，记录完整且仍在有效期内。"),
+        PublicStatusState.HEALTHY => ("最近检查未发现异常", "八项固定检查均已完成，记录完整且仍在有效期内。"),
         PublicStatusState.CHECKING => ("正在检查", "新一轮固定检查正在执行，当前未发现明确异常。"),
         PublicStatusState.ATTENTION => ("需要关注", "运行条件、检查结果或证据记录中存在需要维护人员复核的项目。"),
         _ => ("状态未知", "当前没有足够、可信且仍在有效期内的数据用于判断系统状态。")

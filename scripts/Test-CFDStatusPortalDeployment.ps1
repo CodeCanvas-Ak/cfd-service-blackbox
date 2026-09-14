@@ -19,6 +19,7 @@ $fixedCheckKeys = @(
     'executor',
     'command-isolation',
     'ai-session',
+    'ai-service-connectivity',
     'skill-package'
 )
 $validStates = @('HEALTHY', 'CHECKING', 'ATTENTION', 'UNKNOWN')
@@ -126,13 +127,13 @@ try {
         'recent_rounds', 'checks', 'history_days'
     ) 'status overview'
     Assert-Condition ($validStates -ccontains [string]$overview.state) 'status overview returned an invalid state'
-    Assert-Condition ([int]$overview.total_checks -eq 7) 'status overview total_checks is not 7'
+    Assert-Condition ([int]$overview.total_checks -eq 8) 'status overview total_checks is not 8'
     Assert-Condition (@($overview.history_days).Count -eq 14) 'status overview must contain fourteen history days'
     foreach ($day in @($overview.history_days)) {
         Assert-ExactProperties $day @('date', 'state', 'total_runs', 'healthy_runs', 'attention_runs', 'checking_runs', 'unknown_runs') 'status overview history day'
         Assert-Condition ($validStates -ccontains [string]$day.state) 'status overview history day returned an invalid state'
     }
-    Assert-Condition (@($overview.checks).Count -eq 7) 'status overview does not contain exactly seven checks'
+    Assert-Condition (@($overview.checks).Count -eq 8) 'status overview does not contain exactly eight checks'
     $overviewKeys = @($overview.checks | ForEach-Object { [string]$_.key })
     foreach ($key in $fixedCheckKeys) {
         Assert-Condition ($overviewKeys -ccontains $key) "status overview is missing fixed check $key"
@@ -148,7 +149,7 @@ try {
         Assert-Condition ($overview.source_available -eq $true) 'HEALTHY requires source_available=true'
         Assert-Condition ($overview.environment_ready -eq $true) 'HEALTHY requires environment_ready=true'
         Assert-Condition ($overview.evidence_healthy -eq $true) 'HEALTHY requires evidence_healthy=true'
-        Assert-Condition ([int]$overview.covered_checks -eq 7) 'HEALTHY requires seven covered checks'
+        Assert-Condition ([int]$overview.covered_checks -eq 8) 'HEALTHY requires eight covered checks'
         Assert-Condition (-not [string]::IsNullOrWhiteSpace([string]$overview.last_complete_check_at_utc)) 'HEALTHY requires a complete check timestamp'
         $generatedAt = [DateTimeOffset]::Parse([string]$overview.generated_at_utc)
         $validUntil = [DateTimeOffset]::Parse([string]$overview.valid_until_utc)
@@ -242,7 +243,7 @@ try {
         Assert-Condition $observedUnknown "portal did not report UNKNOWN with source_available=false within $SourceUnavailableTimeoutSeconds seconds"
     }
 
-    Write-Output "Status portal deployment contract passed: origin=$($PortalBaseUri.GetLeftPart([UriPartial]::Authority)); checks=7; field_acceptance=NOT_EXECUTED"
+    Write-Output "Status portal deployment contract passed: origin=$($PortalBaseUri.GetLeftPart([UriPartial]::Authority)); checks=8; field_acceptance=NOT_EXECUTED"
 }
 finally {
     $client.Dispose()

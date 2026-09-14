@@ -55,7 +55,7 @@ $reservation.Stop()
 $serverJob = Start-Job -ArgumentList $port -ScriptBlock {
     param([int] $Port)
     $ErrorActionPreference = 'Stop'
-    $keys = @('service-entry', 'install-update', 'agent-command', 'executor', 'command-isolation', 'ai-session', 'skill-package')
+    $keys = @('service-entry', 'install-update', 'agent-command', 'executor', 'command-isolation', 'ai-session', 'ai-service-connectivity', 'skill-package')
     $historyDays = @(0..13 | ForEach-Object {
         [ordered]@{
             date = ([DateTimeOffset]::Parse('2026-09-07T00:00:00Z').Date.AddDays($_ - 13).ToString('yyyy-MM-dd'))
@@ -199,7 +199,7 @@ try {
         -ExpectSourceUnavailable `
         -SourceUnavailableTimeoutSeconds 10 `
         -RequestTimeoutSeconds 15
-    if ($result -notmatch 'checks=7; field_acceptance=NOT_EXECUTED') {
+    if ($result -notmatch 'checks=8; field_acceptance=NOT_EXECUTED') {
         throw 'Deployment tool did not return its fixed success marker.'
     }
 
