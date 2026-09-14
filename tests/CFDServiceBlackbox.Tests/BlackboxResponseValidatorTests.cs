@@ -19,7 +19,7 @@ public sealed class BlackboxResponseValidatorTests
     [Fact]
     public void Ai_connectivity_validator_is_redacted_and_requires_responses_shape()
     {
-        const string body = "{\"id\":\"resp_123\",\"model\":\"gpt-5.2\",\"output\":[{\"type\":\"message\"}]}";
+        const string body = "{\"id\":\"resp_123\",\"model\":\"gpt-5.5\",\"output\":[{\"type\":\"message\"}]}";
         var result = BlackboxResponseValidator.Validate("AI-P021-CONNECTIVITY",
             new BlackboxResponse(true, 200, "application/json", body.Length, body));
         Assert.Equal(BlackboxRunState.PASSED, result.State);

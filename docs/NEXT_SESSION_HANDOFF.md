@@ -25,7 +25,7 @@
 - ProofBoard 已显示认证结果、Profile、Session、未登录门禁、认证后 Floating、`/api/me` 脱敏判断、固定文字 AI、SSE 终态、工具调用、无需 Provider/Model/API key、会话恢复、失败阶段和下一步。
 - 受保护场景卡明确区分无状态 HTTP Runner 与持久浏览器认证轨道；未具备认证 Session 时不能创建目标请求。
 - AI 人工证据已用 `provider_or_key_input_not_required` 替代旧 Key 语义。新 `PASSED` 材料必须为 `true`；历史材料的 `null` 只读兼容并显示“历史材料未记录”，不会回写历史证据。
-- 状态门户独立显示同一认证摘要，并明确说明认证浏览器轨道不计入七项固定检查总状态。
+- 状态门户独立显示同一认证摘要，并明确说明认证浏览器轨道不计入八项固定检查总状态。
 - 页面当前真实展示已通过 Chromium 复核，截图位于 `output/playwright/final-proofboard.png`、`output/playwright/final-proofboard-evidence.png` 和 `output/playwright/final-status-portal.png`。
 
 ## 3. 当前本机运行态
@@ -47,7 +47,7 @@
 ## 5. 已完成验证
 
 - .NET 主项目：273/273。
-- .NET 状态门户：56/56（含认证摘要单独失败不拖累七项主状态的回归测试）。
+- .NET 状态门户：56/56（含认证摘要单独失败不拖累八项主状态的回归测试）。
 - ProofBoard Vitest：132/132；Playwright E2E：10/10。
 - 状态门户 Vitest：38/38。
 - 认证 Playwright fixture：10/10。
@@ -59,7 +59,7 @@
 
 - 当前认证 Session 仍需本人重新认证，因此固定 AI 回复、SSE 终态、无工具调用和会话恢复还没有新的正式现场证据。
 - Revit 2019 安装/启动、Executor enrollment、专用测试身份 WebSocket Authority、断线恢复、唯一 conversation 绑定、只读 Command、独立 Revit Oracle 和 P0/P1 最终闭环仍需继续执行或取证。
-- 状态门户七项细分覆盖与认证摘要是两条独立投影；任何一项页面显示、HTTP 200、`READY` 或单轨 `PASSED` 都不能单独写成正式切流 PASS。
+- 状态门户八项细分覆盖与认证摘要是两条独立投影；任何一项页面显示、HTTP 200、`READY` 或单轨 `PASSED` 都不能单独写成正式切流 PASS。
 
 ## 7. 下一步
 
@@ -70,7 +70,7 @@
 
 ## 8. 2026-09-11 本轮执行更新
 
-- 状态门户前台已将 SSO 区域收敛为单一“SSO 登录认证”结果；七项检查默认折叠到状态历史下，展开后各历史竖条可直接打开对应检查详情。
+- 状态门户前台已将 SSO 区域收敛为单一“SSO 登录认证”结果；八项检查默认折叠到状态历史下，展开后各历史竖条可直接打开对应检查详情。
 - 修复 `AuthenticatedBrowserTransport` 对同一 Edge Profile 的并发竞争：按规范化 Profile 路径使用进程内 `SemaphoreSlim`，避免两个 bridge 同时占用 persistent context 导致 `AUTHENTICATED_BROWSER_TRANSPORT_FAILED`。
 - Agent `command/schema` 验证器兼容正式响应的 `availability=online`、`registration_status=registered`、`is_destructive=false` 组合，同时保留旧 `available=true` 合同并继续拒绝离线或破坏性响应。
 - Node bridge 与 .NET 之间的响应正文改用受控 Base64 字段传输，避免 SSE/Unicode 内容在进程边界造成 JSON 解析错误；Cookie、Token 和完整响应仍不写入证据。
