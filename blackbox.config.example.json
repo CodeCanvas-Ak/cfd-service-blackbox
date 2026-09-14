@@ -3,7 +3,7 @@
   "blackbox_enabled": false,
   "target_service_base_url": "http://XZA000766616.lhwork.net",
   "ai_service_base_url": "https://sub.youngala.com",
-  "ai_connectivity_enabled": false,
+  "ai_connectivity_enabled": true,
   "test_device_id": null,
   "allow_executor_observation": false,
   "allow_command_tests": false,

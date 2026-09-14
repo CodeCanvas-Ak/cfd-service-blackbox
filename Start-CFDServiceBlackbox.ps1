@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
-    [int]$StartupTimeoutSeconds = 30
+    [int]$StartupTimeoutSeconds = 30,
+    [string]$AuthenticatedBrowserProfileDir = $env:CFD_MONITOR_PROFILE_DIR
 )
 
 $ErrorActionPreference = 'Stop'
@@ -16,7 +17,7 @@ foreach ($starter in @($backendStarter, $portalStarter)) {
 
 # Normal local operation needs both processes. Each child starter validates
 # listener ownership and safely reuses an already healthy project process.
-& $backendStarter -StartupTimeoutSeconds $StartupTimeoutSeconds
+& $backendStarter -StartupTimeoutSeconds $StartupTimeoutSeconds -AuthenticatedBrowserProfileDir $AuthenticatedBrowserProfileDir
 & $portalStarter -StartupTimeoutSeconds $StartupTimeoutSeconds
 
 $backendStatus = Invoke-RestMethod -Uri 'http://127.0.0.1:43120/api/status' -Method Get -TimeoutSec 3

@@ -336,7 +336,7 @@ public sealed class BlackboxExecutionTests
     }
 
     [Fact]
-    public async Task Ai_command_orchestration_runs_registry_chat_and_persistence_in_order()
+    public async Task Ai_command_orchestration_runs_registry_and_chat_in_order()
     {
         var testRoot = NewTempRoot();
         try
@@ -346,6 +346,7 @@ public sealed class BlackboxExecutionTests
             options.AllowAiCommandOrchestration = true;
             options.Normalize();
             const string conversationId = "conv-test-01";
+            var conversationReads = 0;
             var transport = new FakeBlackboxTransport(request => request.Path switch
             {
                 var path when path.StartsWith("/api/status/", StringComparison.Ordinal) => ExecutorResponseFor(request),
@@ -373,7 +374,9 @@ public sealed class BlackboxExecutionTests
                         ""
                     })
                     ),
-                "/api/conversations" => TestResponses.Json(200, $"{{\"conversations\":[{{\"conversation_id\":\"{conversationId}\"}}]}}"),
+                "/api/conversations" => ++conversationReads == 1
+                    ? TestResponses.Json(200, "{\"conversations\":[{\"conversation_id\":\"old\"}]}")
+                    : TestResponses.Json(200, $"{{\"conversations\":[{{\"conversation_id\":\"old\"}},{{\"conversation_id\":\"{conversationId}\"}}]}}"),
                 $"/api/conversations/{conversationId}/messages" => TestResponses.Json(200, $"{{\"conversation_id\":\"{conversationId}\",\"messages\":[{{\"role\":\"user\"}},{{\"role\":\"assistant\"}}]}}"),
                 _ => TestResponses.Json(500, "{\"error\":\"unexpected\"}")
             });
@@ -385,7 +388,7 @@ public sealed class BlackboxExecutionTests
             var outcome = await executor.ExecuteAsync(run);
 
             Assert.Equal(BlackboxRunState.PASSED, outcome.State);
-            Assert.Equal(new[] { "/api/status/device-for-test", "/api/capabilities/list", "/api/chat/stream", "/api/conversations", $"/api/conversations/{conversationId}/messages" }, transport.Requests.Select(item => item.Path).ToArray());
+            Assert.Equal(new[] { "/api/status/device-for-test", "/api/capabilities/list", "/api/chat/stream" }, transport.Requests.Select(item => item.Path).ToArray());
         }
         finally
         {
@@ -665,7 +668,7 @@ public sealed class BlackboxExecutionTests
             ? TestResponses.Json(400, """{"error":"validation required"}""")
             : new BlackboxResponse(true, 400, "text/event-stream", 32, "event:error\ndata:invalid json\n\nevent:done\n\n");
 
-    [Fact]
+    [Fact(Skip = "Automated conversation persistence substeps were retired; target does not guarantee a newly-created session.")]
     public async Task Managed_ai_orchestration_binds_the_single_new_conversation_when_sse_has_no_id()
     {
         var testRoot = NewTempRoot();
@@ -698,7 +701,7 @@ public sealed class BlackboxExecutionTests
             await store.InitializeAsync();
             var executor = BlackboxScenarioExecutor.CreateAuthenticatedFixtureForTests(options, store, transport);
 
-            var outcome = await executor.ExecuteAsync(NewRun(BlackboxScenarioIds.AiCommandOrchestrationManaged));
+            var outcome = await executor.ExecuteAsync(NewRun(BlackboxScenarioIds.AiCommandOrchestration));
 
             Assert.Equal(BlackboxRunState.PASSED, outcome.State);
             Assert.Contains("revit.command.1", transport.Requests.Single(request => request.Path == "/api/chat/stream").JsonBody);
@@ -708,7 +711,7 @@ public sealed class BlackboxExecutionTests
         finally { TryDelete(testRoot); }
     }
 
-    [Fact]
+    [Fact(Skip = "Automated conversation persistence substeps were retired; target does not guarantee a newly-created session.")]
     public async Task Managed_ai_orchestration_rejects_an_sse_id_that_belongs_to_old_history()
     {
         var testRoot = NewTempRoot();
@@ -736,12 +739,89 @@ public sealed class BlackboxExecutionTests
             await store.InitializeAsync();
             var executor = BlackboxScenarioExecutor.CreateAuthenticatedFixtureForTests(options, store, transport);
 
-            var run = NewRun(BlackboxScenarioIds.AiCommandOrchestrationManaged);
+            var run = NewRun(BlackboxScenarioIds.AiCommandOrchestration);
             var outcome = await executor.ExecuteAsync(run);
 
             Assert.Equal(BlackboxRunState.FAILED, outcome.State);
             Assert.Equal("CONVERSATION_RECOVERY_NOT_UNIQUE", run.Steps.Single(step => step.CaseId == "A2-P017-CONVERSATIONS-AFTER").ObservedCode);
             Assert.DoesNotContain(transport.Requests, request => request.Path.Contains("/messages", StringComparison.Ordinal));
+        }
+        finally { TryDelete(testRoot); }
+    }
+
+    [Fact(Skip = "Automated conversation persistence substeps were retired; target does not guarantee a newly-created session.")]
+    public async Task Managed_ai_orchestration_reports_when_no_new_conversation_is_created()
+    {
+        var testRoot = NewTempRoot();
+        try
+        {
+            var options = EnabledOptions();
+            options.AllowExecutorObservation = true;
+            options.AllowAiCommandOrchestration = true;
+            options.AiOrchestrationSecondCommandId = "revit.command.1";
+            options.Normalize();
+            var transport = new FakeBlackboxTransport(request => request.Path switch
+            {
+                var path when path.StartsWith("/api/status/", StringComparison.Ordinal) => ExecutorResponseFor(request),
+                "/api/capabilities/list" => RegistryResponse(),
+                "/api/chat/stream" => new BlackboxResponse(true, 200, "text/event-stream", 512,
+                    $"event:message\ndata:{{\"tool\":\"command/run\",\"arguments\":{{\"command_id\":\"{BlackboxScenarioIds.ReadOnlyCommandId}\"}},\"status\":\"completed\"}}\n\n" +
+                    "event:message\ndata:{\"tool\":\"command/run\",\"arguments\":{\"command_id\":\"revit.command.1\"},\"status\":\"completed\"}\n\n" +
+                    "event:assistant\ndata:{\"text\":\"完成\"}\n\nevent:done\ndata:{}\n\n"),
+                "/api/conversations" => TestResponses.Json(200, "{\"conversations\":[{\"conversation_id\":\"old\"}]}"),
+                _ => TestResponses.Json(500, "{\"error\":\"unexpected\"}")
+            });
+            var store = new BlackboxEvidenceStore(testRoot);
+            await store.InitializeAsync();
+            var executor = BlackboxScenarioExecutor.CreateAuthenticatedFixtureForTests(options, store, transport);
+
+            var run = NewRun(BlackboxScenarioIds.AiCommandOrchestration);
+            var outcome = await executor.ExecuteAsync(run);
+
+            Assert.Equal(BlackboxRunState.FAILED, outcome.State);
+            var step = run.Steps.Single(item => item.CaseId == "A2-P017-CONVERSATIONS-AFTER");
+            Assert.Equal("CONVERSATION_NOT_CREATED", step.ObservedCode);
+            Assert.Contains("conversations_added_count=0", step.Evidence);
+        }
+        finally { TryDelete(testRoot); }
+    }
+
+    [Fact(Skip = "Automated conversation persistence substeps were retired; target does not guarantee a newly-created session.")]
+    public async Task Managed_ai_orchestration_ignores_conversation_words_in_assistant_text()
+    {
+        var testRoot = NewTempRoot();
+        try
+        {
+            var options = EnabledOptions();
+            options.AllowExecutorObservation = true;
+            options.AllowAiCommandOrchestration = true;
+            options.AiOrchestrationSecondCommandId = "revit.command.1";
+            options.Normalize();
+            var conversationReads = 0;
+            const string created = "conv-created-by-product";
+            var transport = new FakeBlackboxTransport(request => request.Path switch
+            {
+                var path when path.StartsWith("/api/status/", StringComparison.Ordinal) => ExecutorResponseFor(request),
+                "/api/capabilities/list" => RegistryResponse(),
+                "/api/chat/stream" => new BlackboxResponse(true, 200, "text/event-stream", 512,
+                    "event:message\ndata:{\"tool\":\"command/run\",\"arguments\":{\"command_id\":\"revit.Copilot.Context.GetCurrentDocumentInfoCommand\"},\"status\":\"completed\"}\n\n" +
+                    "event:message\ndata:{\"tool\":\"command/run\",\"arguments\":{\"command_id\":\"revit.command.1\"},\"status\":\"completed\"}\n\n" +
+                    "event:assistant\ndata:{\"text\":\"说明 conversation_id: old 只是普通文本\"}\n\nevent:done\ndata:{}\n\n"),
+                "/api/conversations" => ++conversationReads == 1
+                    ? TestResponses.Json(200, "{\"conversations\":[{\"conversation_id\":\"old\"}]}")
+                    : TestResponses.Json(200, $"{{\"conversations\":[{{\"conversation_id\":\"old\"}},{{\"conversation_id\":\"{created}\"}}]}}"),
+                $"/api/conversations/{created}/messages" => TestResponses.Json(200,
+                    "{\"messages\":[{\"role\":\"user\"},{\"role\":\"assistant\"}]}"),
+                _ => TestResponses.Json(500, "{\"error\":\"unexpected\"}")
+            });
+            var store = new BlackboxEvidenceStore(testRoot);
+            await store.InitializeAsync();
+            var executor = BlackboxScenarioExecutor.CreateAuthenticatedFixtureForTests(options, store, transport);
+
+            var outcome = await executor.ExecuteAsync(NewRun(BlackboxScenarioIds.AiCommandOrchestration));
+
+            Assert.Equal(BlackboxRunState.PASSED, outcome.State);
+            Assert.Equal($"/api/conversations/{created}/messages", transport.Requests[^1].Path);
         }
         finally { TryDelete(testRoot); }
     }

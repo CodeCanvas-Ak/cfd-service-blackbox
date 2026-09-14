@@ -157,7 +157,7 @@ ProofBoard 的回归趋势和基线对比是 `/api/runs` 已提交历史的派�
 
 ## 固定外部监测契约
 
-`BlackboxMonitorProfileCatalog` 只登记 `monitor-suite-v1`，本机只读 `/api/monitor-profiles` 公开其固定顺序：Foundation、Release 下载合同、Agent/Command surface、Executor/Registry、Command concurrency、AI v2 会话恢复、技能包。profile 固定 `retry_count=0`、`stop_on_non_passed=true`，并明确禁止任意场景、任意 Cron 和立即执行。它是外部 CLI 的 allowlist，不是第二套内建持久化定时计划，也不改变 `automated-suite-v1`。
+`BlackboxMonitorProfileCatalog` 只登记 `monitor-suite-v1`，本机只读 `/api/monitor-profiles` 公开其固定顺序：Foundation、Release 下载合同、Agent/Command surface、Executor/Registry、Command concurrency、AI 编排、技能包。profile 固定 `retry_count=0`、`stop_on_non_passed=true`，并明确禁止任意场景、任意 Cron 和立即执行。它是外部 CLI 的 allowlist，不是第二套内建持久化定时计划，也不改变 `automated-suite-v1`。
 
 `scripts/Invoke-CFDBlackboxMonitor.ps1` 只调用本机 Runner；脚本先逐字段核对服务端 profile，每个场景创建自己的 `run_id` 并只轮询该 run，首个非 `PASSED`、终态超时或最终证据未验证时立即停止，不重试提交。固定 monitor profile/request Header 成对传入，后端只接受合法随机编号和属于该 profile 的场景，并在子 run provenance 中保存 `MONITOR`、profile 与请求编号；非法组合在创建 run 前拒绝。对外文本/JSON和 `runtime/monitor-summaries/<request-id>.json` 都只有六个字段：监测名称、结果、UTC 时间、请求编号、失败阶段、脱敏摘要；Prompt、回复正文、Token、Provider/API key、设备 ID、代理地址、完整 hash 和内部 `run_id` 不进入摘要。无状态 Runner 与受保护浏览器监测分轨；后者把严格字段摘要原子写入 `runtime/auth-monitor/status.json`，本机 API、ProofBoard 和 43121 状态门户只读投影未登录门禁、认证后 Floating、Profile/Session、脱敏身份与固定文字 AI/SSE 布尔状态，页面刷新不会启动浏览器或目标请求。该轨道支持 `Pass`、`Fail`、`Not configured`、`Re-authentication required`、`Not authorized` 或 `Deferred by design`，其中 `Pass` 只说明固定流程及其证据满足合同，不是业务或切流 PASS。Agent、Executor、Command 或 AI 受保护场景在创建无状态 run 前停止，必须转认证浏览器轨道。
 
@@ -217,11 +217,7 @@ P0-13 未知 Command 等安全失败只由隔离 fixture 和外部受控证据�
 
 ### `service.blackbox.ai-command-orchestration.v1`
 
-本场景为既有验收批次的兼容合同。在 Executor/Registry 前置通过且已登记第二个只读 Command 后，向固定 `/api/chat/stream` 请求发送固定测试消息。真实 Agent 允许先产生 `ai_plan`；随后必须恰好两次 `command/run`，按固定顺序携带两个 Command ID，并均返回 `status=completed`，最后形成 assistant 文本、conversation ID 和 terminal。第三个 `command/run`、retry 或缺少 terminal 均失败。随后固定查询 `/api/conversations` 与 `/api/conversations/<conversation_id>/messages`，验证本次 user/assistant 消息持久化。第二个 Command 可由受控配置预先冻结；未配置时，执行器只从本次 Registry 响应中按完整条件筛选一个候选并冻结到当前 run，找不到候选时返回 `BLOCKED / SECOND_READONLY_COMMAND_NOT_APPROVED`，不得猜测或放宽条件。证据只保存顺序、计数、耗时、命令身份指纹和布尔结论，不保存 Prompt 或完整正文。
-
-### `service.blackbox.ai-command-orchestration.v2`
-
-v2 在 AI 请求前先读取并冻结 `/api/conversations` 的会话 ID 集合，再执行与 v1 相同的固定两 Command SSE 约束。多行 SSE 和转义 envelope 中若包含可验证的 `conversation_id` / `conversationId`（或固定 conversation object ID），该 ID 仍必须是执行后列表相对冻结集合的新增项；若 SSE 没有 ID，则只接受恰好一个新增 ID。零个、多个新增或 SSE 指向旧 ID 均不能猜测，消息查询被阻断，不得选择旧会话替代。绑定成功后仅查询该 ID 的 messages，并要求结构化 `user` / `assistant` role。v1 继续供既有验收批次使用，v2 供 `monitor-suite-v1` 使用，两者不会迁移或改写历史 run。
+本场景覆盖固定 AI → Command 编排：先通过 Executor/Registry 前置，再向固定 `/api/chat/stream` 发送测试消息。真实 Agent 允许先产生 `ai_plan` 或 assistant 流式分片；随后必须恰好两次 `command/run`，按固定顺序携带两个 Command ID，均返回 `status=completed`；流中必须形成 assistant 文本和 terminal，且 terminal 位于第二个 Command 之后。第三个 Command、retry、静默断流或错误后无 terminal 均失败。会话持久化与恢复不在本自动化场景内，改由认证浏览器人工轨道复核。第二个 Command 可由受控配置预先冻结；未配置时，执行器只从本次 Registry 响应中按完整条件筛选一个候选并冻结到当前 run，找不到候选时返回 `BLOCKED / SECOND_READONLY_COMMAND_NOT_APPROVED`，不得猜测或放宽条件。证据只保存顺序、计数、耗时、命令身份指纹和布尔结论，不保存 Prompt 或完整正文。
 
 ### `service.blackbox.revit-command-skill-package.v1`
 

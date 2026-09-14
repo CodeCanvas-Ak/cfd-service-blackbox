@@ -33,7 +33,7 @@ const knownScenarios: Readonly<Record<string, ScenarioPresentation>> = {
   },
   "service.blackbox.ai-command-orchestration.v1": {
     title: "AI 命令编排检查",
-    description: "检查 AI 会话能否按登记顺序编排两个只读 Revit 命令并完成会话持久化。",
+    description: "检查 AI 会话能否按登记顺序编排两个只读 Revit 命令，并准确绑定本轮新会话及其消息。",
     badge: "AI · Command",
   },
   "service.blackbox.ai-service-connectivity.v1": {
@@ -42,13 +42,8 @@ const knownScenarios: Readonly<Record<string, ScenarioPresentation>> = {
     badge: "AI 服务",
   },
   "service.blackbox.command-concurrency.v1": {
-    title: "同一设备命令隔离检查",
-    description: "检查同一台设备上的只读命令是否保持独立、互不干扰。",
-  },
-  "service.blackbox.ai-command-orchestration.v2": {
-    title: "AI 会话连续性检查",
-    description: "检查 AI 命令执行后能否准确关联新会话，并读取对应消息。",
-    badge: "AI 会话",
+    title: "操作结果彼此独立检查",
+    description: "检查同一台设备上连续提交的只读操作是否各自关联、结果不串用。",
   },
   "service.blackbox.agent-command-surface.v1": {
     title: "命令接口安全检查",

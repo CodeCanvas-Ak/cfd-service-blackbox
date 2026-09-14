@@ -23,6 +23,75 @@ public sealed class StatusSnapshotAggregatorTests
     }
 
     [Fact]
+    public void Latest_scheduled_plan_is_projected_into_the_shared_overview()
+    {
+        var scheduled = new RunnerRunSource
+        {
+            ScenarioId = "service.blackbox.acceptance-suite.v2",
+            State = "PASSED",
+            StartedAtUtc = Now,
+            EndedAtUtc = Now.AddMinutes(1),
+            EvidenceIntegrity = "VERIFIED",
+            Steps =
+            [
+                new RunnerStepSource { CaseId = "F3-P001-LANDING", State = "PASSED" },
+                new RunnerStepSource { CaseId = "F3-P003-AGENT-STATE", State = "PASSED" },
+                new RunnerStepSource { CaseId = "R1-P006-COMPAT-PAGE", State = "PASSED" },
+                new RunnerStepSource { CaseId = "E3-P010-STATUS", State = "PASSED" },
+                new RunnerStepSource { CaseId = "C3-P012-EXECUTE", State = "PASSED" }
+            ],
+            Provenance = new RunnerProvenanceSource
+            {
+                RunOrigin = "SCHEDULED",
+                ScheduleId = "automated-suite-v1"
+            }
+        };
+        var ai = new RunnerRunSource
+        {
+            ScenarioId = "service.blackbox.ai-command-orchestration.v1",
+            State = "PASSED",
+            StartedAtUtc = Now.AddMinutes(-2),
+            EndedAtUtc = Now.AddMinutes(-1),
+            EvidenceIntegrity = "VERIFIED",
+            Steps = [new RunnerStepSource { CaseId = "A2-P016-ORCHESTRATION", State = "PASSED" }],
+            Provenance = new RunnerProvenanceSource { RunOrigin = "MANUAL" }
+        };
+        var skill = new RunnerRunSource
+        {
+            ScenarioId = "service.blackbox.revit-command-skill-package.v1",
+            State = "PASSED",
+            StartedAtUtc = Now.AddMinutes(-4),
+            EndedAtUtc = Now.AddMinutes(-3),
+            EvidenceIntegrity = "VERIFIED",
+            Steps = [new RunnerStepSource { CaseId = "R2-P020-SKILL-PACKAGE", State = "PASSED" }],
+            Provenance = new RunnerProvenanceSource { RunOrigin = "MANUAL" }
+        };
+        var source = Source([]) with { Runs = [scheduled, ai, skill] };
+        var partialOverview = Aggregate(Source([scheduled]));
+        var partialDay = partialOverview.HistoryDays.Single(day => day.TotalRuns > 0);
+        Assert.Equal(PublicStatusState.ATTENTION, partialDay.State);
+        Assert.Equal(5, partialDay.HealthyRuns);
+        Assert.Equal(3, partialDay.UnknownRuns);
+
+        var projected = Aggregate(source).ScheduledPlan!;
+
+        Assert.Equal(PublicStatusState.HEALTHY, projected.State);
+        Assert.True(projected.EvidenceVerified);
+        Assert.Equal("运行终态 PASSED，证据 VERIFIED。", projected.Summary);
+        Assert.Equal(Now.AddMinutes(1), projected.CheckedAtUtc);
+        var overview = Aggregate(source);
+        Assert.Equal(Now.AddMinutes(1), overview.LastCompleteCheckAtUtc);
+        Assert.Equal(7, overview.CoveredChecks);
+        Assert.Equal(PublicStatusState.HEALTHY, overview.Checks[0].State);
+        Assert.Equal(PublicStatusState.HEALTHY, overview.Checks[1].State);
+        Assert.Equal(PublicStatusState.HEALTHY, overview.Checks[3].State);
+        Assert.Equal(PublicStatusState.HEALTHY, overview.Checks[4].State);
+        Assert.Equal(PublicStatusState.HEALTHY, overview.Checks[5].State);
+        Assert.Equal(PublicStatusState.UNKNOWN, overview.Checks[6].State);
+        Assert.Equal(PublicStatusState.HEALTHY, overview.Checks[7].State);
+    }
+
+    [Fact]
     public void Authenticated_browser_summary_is_projected_with_fixed_public_copy_and_boolean_facts()
     {
         var source = Source(Round("mon_a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1", "PASSED", "VERIFIED")) with
@@ -126,8 +195,24 @@ public sealed class StatusSnapshotAggregatorTests
 
         Assert.Equal(PublicStatusState.CHECKING, overview.State);
         Assert.Equal(2, overview.CoveredChecks);
-        Assert.Equal(PublicStatusState.CHECKING, overview.Checks[6].State);
-        Assert.Equal("本轮尚未执行到此项。", overview.Checks[6].Reason);
+        Assert.Equal(PublicStatusState.UNKNOWN, overview.Checks[6].State);
+        Assert.Equal(PublicStatusState.CHECKING, overview.Checks[7].State);
+        Assert.Equal("本轮尚未执行到此项。", overview.Checks[7].Reason);
+    }
+
+    [Fact]
+    public void Component_history_keeps_a_known_result_visible_when_another_round_is_incomplete()
+    {
+        var runs = Round("mon_12121212121212121212121212121212", "PASSED", "VERIFIED")
+            .Take(8)
+            .Concat(Round("mon_34343434343434343434343434343434", "PASSED", "VERIFIED").Skip(1).Take(1));
+
+        var overview = Aggregate(Source(runs));
+        var latestDay = overview.Checks[0].HistoryDays.Single(day => day.TotalRuns == 2);
+
+        Assert.Equal(PublicStatusState.ATTENTION, latestDay.State);
+        Assert.Equal(1, latestDay.HealthyRuns);
+        Assert.Equal(1, latestDay.UnknownRuns);
     }
 
     [Fact]
@@ -163,8 +248,8 @@ public sealed class StatusSnapshotAggregatorTests
         var overview = Aggregate(Source(runs));
 
         Assert.Equal(PublicStatusState.ATTENTION, overview.State);
-        Assert.Equal(PublicStatusState.UNKNOWN, overview.Checks[6].State);
-        Assert.Equal("前序检查需要关注，本轮未继续执行。", overview.Checks[6].Reason);
+        Assert.Equal(PublicStatusState.UNKNOWN, overview.Checks[7].State);
+        Assert.Equal("前序检查需要关注，本轮未继续执行。", overview.Checks[7].Reason);
     }
 
     [Fact]

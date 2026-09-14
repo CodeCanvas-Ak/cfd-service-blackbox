@@ -20,7 +20,10 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             ["service.blackbox.agent-command-surface.v1"] = "ACS1-",
             ["service.blackbox.executor-readonly.v3"] = "E3-",
             ["service.blackbox.command-concurrency.v1"] = "CC1-",
-            ["service.blackbox.ai-command-orchestration.v2"] = "A2-",
+            ["service.blackbox.ai-command-orchestration.v1"] = "A2-",
+            // Historical monitor rounds used the retired v2 id; keep their
+            // detail readable while exposing only the merged v1 check.
+            ["service.blackbox.ai-command-orchestration.v1"] = "A2-",
             ["service.blackbox.ai-service-connectivity.v1"] = "AI-",
             ["service.blackbox.revit-command-skill-package.v1"] = "R2-"
         };
@@ -47,6 +50,18 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
 
         var latest = rounds.FirstOrDefault();
         var latestComplete = allRounds.FirstOrDefault(round => round.IsComplete);
+        var latestScheduledRun = source.Runs
+            .Where(IsCurrentScheduledRun)
+            .OrderByDescending(item => item.EndedAtUtc ?? item.StartedAtUtc)
+            .FirstOrDefault();
+        var independentRuns = source.Runs
+            .Where(IsIndependentPublicRun)
+            .ToArray();
+        var scheduledPlan = BuildScheduledPlan(source.Runs);
+        var sourceDataAtUtc = source.Runs
+            .Where(run => IsMonitorRun(run) || IsCurrentScheduledRun(run) || IsIndependentPublicRun(run))
+            .Select(run => run.EndedAtUtc ?? run.StartedAtUtc)
+            .MaxOrNull();
         var schedule = source.Schedules.FirstOrDefault(item =>
             string.Equals(item.ScheduleId, CurrentSchedule, StringComparison.Ordinal));
         var validUntil = latestComplete is null
@@ -66,9 +81,12 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             validUntil,
             now);
         var checkSummaries = PublicCheckCatalog.All
-            .Select(definition => BuildCheck(definition, latest, rounds, allRounds, now))
+            .Select(definition => BuildCheck(definition, latest, rounds, allRounds,
+                latestScheduledRun,
+                source.Runs,
+                state != PublicStatusState.UNKNOWN, now))
             .ToArray();
-        if (state == PublicStatusState.UNKNOWN)
+        if (state == PublicStatusState.UNKNOWN && latestScheduledRun is null && independentRuns.Length == 0)
         {
             var unknownHistory = BuildUnknownHistoryDays(now);
             checkSummaries = checkSummaries
@@ -82,9 +100,18 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             round.SelectedRuns.Count,
             PublicCheckCatalog.All.Count)).ToArray();
         var (headline, summary) = PublicCopy.For(state);
-        var historyDays = state == PublicStatusState.UNKNOWN
+        var historyEntries = allRounds.Select(round => (round.SortTime, round.State)).ToList();
+        if (latestScheduledRun is not null)
+        {
+            var scheduledDate = latestScheduledRun.EndedAtUtc ?? latestScheduledRun.StartedAtUtc;
+            historyEntries.AddRange(checkSummaries.Select(check => (scheduledDate, check.State)));
+        }
+        historyEntries.AddRange(independentRuns.Select(run =>
+            (run.EndedAtUtc ?? run.StartedAtUtc, StateFor(run, null))));
+        var hasHistoryEvidence = latestScheduledRun is not null || independentRuns.Length > 0;
+        var historyDays = state == PublicStatusState.UNKNOWN && !hasHistoryEvidence
             ? BuildUnknownHistoryDays(now)
-            : BuildHistoryDays(allRounds, round => round.State, now);
+            : BuildHistoryDays(historyEntries, now, preferKnownState: hasHistoryEvidence);
 
         return new StatusOverview(
             state,
@@ -92,10 +119,14 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             summary,
             true,
             now,
-            runs.Select(run => run.EndedAtUtc ?? run.StartedAtUtc).MaxOrNull(),
+            sourceDataAtUtc,
             validUntil,
-            latestComplete?.CompletedAt,
-            latest?.SelectedRuns.Count ?? 0,
+            scheduledPlan.State == PublicStatusState.HEALTHY && scheduledPlan.EvidenceVerified
+                ? scheduledPlan.CheckedAtUtc
+                : latestComplete?.CompletedAt,
+            latestScheduledRun is not null
+                ? checkSummaries.Count(check => check.State != PublicStatusState.UNKNOWN)
+                : latest?.SelectedRuns.Count ?? 0,
             PublicCheckCatalog.All.Count,
             rounds.Count(round => round.State == PublicStatusState.HEALTHY),
             rounds.Length,
@@ -105,7 +136,8 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             checkSummaries)
         {
             HistoryDays = historyDays,
-            AuthenticatedBrowser = BuildAuthenticatedBrowser(source.AuthenticatedBrowser)
+            AuthenticatedBrowser = BuildAuthenticatedBrowser(source.AuthenticatedBrowser),
+            ScheduledPlan = scheduledPlan
         };
     }
 
@@ -154,9 +186,36 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             checks)
         {
             HistoryDays = BuildUnknownHistoryDays(now),
-            AuthenticatedBrowser = previous?.AuthenticatedBrowser
+            AuthenticatedBrowser = previous?.AuthenticatedBrowser,
+            ScheduledPlan = previous?.ScheduledPlan
         };
     }
+
+    private static PublicScheduledPlanStatus BuildScheduledPlan(IReadOnlyList<RunnerRunSource> runs)
+    {
+        var run = runs
+            .Where(IsCurrentScheduledRun)
+            .OrderByDescending(item => item.EndedAtUtc ?? item.StartedAtUtc)
+            .FirstOrDefault();
+        if (run is null)
+            return new(PublicStatusState.UNKNOWN, null, false, "尚无可用的定时计划结果。");
+
+        var checkedAt = run.EndedAtUtc ?? run.StartedAtUtc;
+        if (run.State is "PENDING" or "RUNNING")
+            return new(PublicStatusState.CHECKING, checkedAt, false, "定时计划正在执行。");
+
+        var verified = string.Equals(run.EvidenceIntegrity, "VERIFIED", StringComparison.OrdinalIgnoreCase);
+        if (string.Equals(run.State, "PASSED", StringComparison.OrdinalIgnoreCase) && verified)
+            return new(PublicStatusState.HEALTHY, checkedAt, true, "运行终态 PASSED，证据 VERIFIED。");
+
+        return new(PublicStatusState.ATTENTION, checkedAt, verified, verified
+            ? $"定时计划终态为 {run.State}。"
+            : "定时计划已结束，但证据完整性未通过验证。");
+    }
+
+    private static bool IsCurrentScheduledRun(RunnerRunSource run) =>
+        string.Equals(run.Provenance?.RunOrigin, "SCHEDULED", StringComparison.Ordinal) &&
+        string.Equals(run.Provenance?.ScheduleId, CurrentSchedule, StringComparison.Ordinal);
 
     private static PublicAuthenticatedBrowserStatus BuildAuthenticatedBrowser(RunnerAuthenticatedBrowserSource? source)
     {
@@ -309,27 +368,62 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
         MonitorRound? latest,
         IReadOnlyList<MonitorRound> rounds,
         IReadOnlyList<MonitorRound> allRounds,
+        RunnerRunSource? scheduledRun,
+        IReadOnlyList<RunnerRunSource> sourceRuns,
+        bool preferKnownHistory,
         DateTimeOffset now)
     {
-        var latestRun = latest?.RunFor(definition.ScenarioId);
-        var state = StateFor(latestRun, latest);
-        var reason = ReasonFor(latestRun, latest);
-        var recentStates = rounds.Select(round => StateFor(round.RunFor(definition.ScenarioId), round)).ToArray();
-        var steps = BuildSafeSteps(latestRun, latest);
+        var monitorRun = latest?.RunFor(definition.ScenarioId);
+        var directRun = sourceRuns
+            .Where(run => IsIndependentPublicRun(run) && IsRunForDefinition(definition, run))
+            .OrderByDescending(run => run.EndedAtUtc ?? run.StartedAtUtc)
+            .FirstOrDefault();
+        var scheduledState = StateForScheduled(definition, scheduledRun);
+        var scheduledIsNewerThanMonitor = scheduledRun is not null &&
+            (monitorRun is null || RunTime(scheduledRun) >= RunTime(monitorRun));
+        var useScheduled = scheduledState != PublicStatusState.UNKNOWN && scheduledIsNewerThanMonitor;
+        var latestRun = useScheduled ? scheduledRun : monitorRun ?? directRun;
+        var state = useScheduled
+            ? scheduledState
+            : monitorRun is not null ? StateFor(monitorRun, latest)
+                : directRun is not null ? StateFor(directRun, null)
+                : StateFor(null, latest);
+        state = NormalizeCheckState(definition, state);
+        var reason = useScheduled
+            ? ReasonForScheduled(scheduledState)
+            : ReasonFor(latestRun, latest);
+        var recentStates = rounds.Select(round => NormalizeCheckState(definition, StateFor(round.RunFor(definition.ScenarioId), round))).ToList();
+        if (scheduledRun is not null)
+            recentStates.Insert(0, scheduledState);
+        var effectiveRun = latestRun;
+        var steps = BuildSafeSteps(definition, effectiveRun, latest);
+        var historyEntries = allRounds
+            .Select(round => (round.SortTime, State: NormalizeCheckState(definition, StateFor(round.RunFor(definition.ScenarioId), round))))
+            .ToList();
+        if (scheduledRun is not null)
+            historyEntries.Add((scheduledRun.EndedAtUtc ?? scheduledRun.StartedAtUtc, scheduledState));
+        historyEntries.AddRange(sourceRuns
+            .Where(run => IsIndependentPublicRun(run) && IsRunForDefinition(definition, run))
+            .Select(run => (run.EndedAtUtc ?? run.StartedAtUtc, State: NormalizeCheckState(definition, StateFor(run, null)))));
 
         return new StatusCheckSummary(
             definition.Key,
             definition.BusinessName,
             state,
-            latestRun?.EndedAtUtc ?? latestRun?.StartedAtUtc,
-            latestRun?.DurationMs,
+            effectiveRun?.EndedAtUtc ?? effectiveRun?.StartedAtUtc,
+            effectiveRun?.DurationMs,
             reason,
             recentStates,
             steps)
         {
-            HistoryDays = BuildHistoryDays(allRounds, round => StateFor(round.RunFor(definition.ScenarioId), round), now)
+            HistoryDays = BuildHistoryDays(historyEntries, now, preferKnownState: preferKnownHistory)
         };
     }
+
+    private static PublicStatusState NormalizeCheckState(PublicCheckDefinition definition, PublicStatusState state) =>
+        string.Equals(definition.Key, "ai-service-connectivity", StringComparison.Ordinal) && state == PublicStatusState.CHECKING
+            ? PublicStatusState.UNKNOWN
+            : state;
 
     private static StatusCheckSummary EmptyCheck(PublicCheckDefinition definition, string reason, DateTimeOffset now) => new(
         definition.Key,
@@ -344,10 +438,18 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
         HistoryDays = BuildUnknownHistoryDays(now)
     };
 
-    private static IReadOnlyList<StatusCheckStep> BuildSafeSteps(RunnerRunSource? run, MonitorRound? round)
+    private static IReadOnlyList<StatusCheckStep> BuildSafeSteps(
+        PublicCheckDefinition definition,
+        RunnerRunSource? run,
+        MonitorRound? round)
     {
         if (run is null)
-            return [new StatusCheckStep("检查结果", StateFor(run, round), ReasonFor(run, round))];
+        {
+            var missingState = NormalizeCheckState(definition, StateFor(run, round));
+            return [new StatusCheckStep("检查结果", missingState,
+                missingState == PublicStatusState.UNKNOWN && string.Equals(definition.Key, "ai-service-connectivity", StringComparison.Ordinal)
+                    ? "结果尚未形成明确终态。" : ReasonFor(run, round))];
+        }
 
         var resultState = StateFor(run, round);
         var aiConnectivity = string.Equals(run.ScenarioId, "service.blackbox.ai-service-connectivity.v1", StringComparison.Ordinal);
@@ -360,7 +462,7 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
         {
             var caseId = step.CaseId?.Trim().ToUpperInvariant();
             if (string.IsNullOrEmpty(caseId) || !seenCaseIds.Add(caseId) ||
-                !IsStepForScenario(run.ScenarioId, caseId) ||
+                !IsStepForDefinition(definition, run, caseId) ||
                 !SafeStepNames.TryGetValue(caseId, out var businessName))
                 continue;
             var stepState = StateForStep(step.State);
@@ -387,9 +489,55 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
         return safeSteps;
     }
 
-    private static bool IsStepForScenario(string scenarioId, string caseId) =>
-        ScenarioStepPrefixes.TryGetValue(scenarioId, out var prefix) &&
-        caseId.StartsWith(prefix, StringComparison.Ordinal);
+    private static bool IsStepForDefinition(PublicCheckDefinition definition, RunnerRunSource run, string caseId) =>
+        IsStepForScenario(run.ScenarioId, caseId) ||
+        (IsCurrentScheduledRun(run) && ScheduledCaseBelongsTo(definition, caseId));
+
+    private static bool ScheduledCaseBelongsTo(PublicCheckDefinition definition, string caseId) => definition.Key switch
+    {
+        "service-entry" => caseId.StartsWith("F3-", StringComparison.Ordinal),
+        "install-update" => caseId.StartsWith("R1-", StringComparison.Ordinal),
+        "agent-command" => caseId is "F3-P003-AGENT-STATE" or "F3-P004-PING" or "F3-P004-UNKNOWN-ACTION",
+        "executor" => caseId.StartsWith("E3-", StringComparison.Ordinal),
+        "command-isolation" => caseId.StartsWith("C3-", StringComparison.Ordinal),
+        _ => false
+    };
+
+    private static PublicStatusState StateForScheduled(PublicCheckDefinition definition, RunnerRunSource? run)
+    {
+        if (run is null) return PublicStatusState.UNKNOWN;
+        if (run.State is "PENDING" or "RUNNING") return PublicStatusState.CHECKING;
+        if (!string.Equals(run.State, "PASSED", StringComparison.OrdinalIgnoreCase))
+            return PublicStatusState.ATTENTION;
+        var states = run.Steps
+            .Where(step => !string.IsNullOrWhiteSpace(step.CaseId) && ScheduledCaseBelongsTo(definition, step.CaseId!))
+            .Select(step => StateForStep(step.State))
+            .ToArray();
+        if (states.Length == 0) return PublicStatusState.UNKNOWN;
+        if (states.Contains(PublicStatusState.ATTENTION)) return PublicStatusState.ATTENTION;
+        if (states.Contains(PublicStatusState.CHECKING)) return PublicStatusState.CHECKING;
+        return states.All(state => state == PublicStatusState.HEALTHY)
+            && string.Equals(run.EvidenceIntegrity, "VERIFIED", StringComparison.OrdinalIgnoreCase)
+            ? PublicStatusState.HEALTHY
+            : PublicStatusState.ATTENTION;
+    }
+
+    private static string ReasonForScheduled(PublicStatusState state) => state switch
+    {
+        PublicStatusState.HEALTHY => "定时验收批次中已有对应检查结果，且证据已验证。",
+        PublicStatusState.CHECKING => "定时验收批次正在执行。",
+        PublicStatusState.ATTENTION => "定时验收批次中的对应检查需要关注。",
+        _ => "最近定时验收批次未包含本项可公开映射的结果。"
+    };
+
+    private static bool IsStepForScenario(string scenarioId, string caseId)
+    {
+        if (ScenarioStepPrefixes.TryGetValue(scenarioId, out var prefix) &&
+            caseId.StartsWith(prefix, StringComparison.Ordinal))
+            return true;
+        return string.Equals(scenarioId, "service.blackbox.ai-command-orchestration.v1", StringComparison.Ordinal) &&
+               caseId.StartsWith("A1-", StringComparison.Ordinal);
+    }
 
     private static PublicStatusState StateForStep(string? state) => state?.Trim().ToUpperInvariant() switch
     {
@@ -436,18 +584,18 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
     }
 
     private static IReadOnlyList<StatusHistoryDay> BuildHistoryDays(
-        IEnumerable<MonitorRound> rounds,
-        Func<MonitorRound, PublicStatusState> stateSelector,
-        DateTimeOffset now)
+        IEnumerable<(DateTimeOffset SortTime, PublicStatusState State)> entries,
+        DateTimeOffset now,
+        bool preferKnownState = false)
     {
         var timeZone = ResolveChinaTimeZone();
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, timeZone).DateTime);
         var start = today.AddDays(-13);
-        var grouped = rounds
-            .Select(round => (Date: DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(round.SortTime, timeZone).DateTime), State: stateSelector(round)))
+        var grouped = entries
+            .Select(item => (Date: DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(item.SortTime, timeZone).DateTime), item.State))
             .Where(item => item.Date >= start && item.Date <= today)
             .GroupBy(item => item.Date)
-            .ToDictionary(group => group.Key, group => BuildHistoryDay(group.Key, group.Select(item => item.State)), EqualityComparer<DateOnly>.Default);
+            .ToDictionary(group => group.Key, group => BuildHistoryDay(group.Key, group.Select(item => item.State), preferKnownState), EqualityComparer<DateOnly>.Default);
         return Enumerable.Range(0, 14)
             .Select(offset => grouped.TryGetValue(start.AddDays(offset), out var day)
                 ? day
@@ -455,7 +603,7 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             .ToArray();
     }
 
-    private static StatusHistoryDay BuildHistoryDay(DateOnly date, IEnumerable<PublicStatusState> states)
+    private static StatusHistoryDay BuildHistoryDay(DateOnly date, IEnumerable<PublicStatusState> states, bool preferKnownState = false)
     {
         var values = states.ToArray();
         var healthy = values.Count(state => state == PublicStatusState.HEALTHY);
@@ -463,8 +611,8 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
         var checking = values.Count(state => state == PublicStatusState.CHECKING);
         var unknown = values.Count(state => state == PublicStatusState.UNKNOWN);
         var state = attention > 0 ? PublicStatusState.ATTENTION
-            : unknown > 0 ? PublicStatusState.UNKNOWN
             : checking > 0 ? PublicStatusState.CHECKING
+            : unknown > 0 && healthy > 0 && preferKnownState ? PublicStatusState.ATTENTION
             : healthy > 0 ? PublicStatusState.HEALTHY
             : PublicStatusState.UNKNOWN;
         return new StatusHistoryDay(date.ToString("yyyy-MM-dd"), state, values.Length, healthy, attention, checking, unknown);
@@ -521,6 +669,17 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
         string.Equals(run.Provenance?.RunOrigin, MonitorOrigin, StringComparison.Ordinal) &&
         string.Equals(run.Provenance?.MonitorProfileId, MonitorProfile, StringComparison.Ordinal) &&
         IsValidMonitorRequestId(run.Provenance?.MonitorRequestId);
+
+    private static bool IsIndependentPublicRun(RunnerRunSource run) =>
+        string.Equals(run.Provenance?.RunOrigin, "MANUAL", StringComparison.Ordinal) &&
+        PublicCheckCatalog.All.Any(definition => IsRunForDefinition(definition, run));
+
+    private static bool IsRunForDefinition(PublicCheckDefinition definition, RunnerRunSource run) =>
+        string.Equals(definition.ScenarioId, run.ScenarioId, StringComparison.Ordinal) ||
+        (string.Equals(definition.ScenarioId, "service.blackbox.ai-command-orchestration.v1", StringComparison.Ordinal) &&
+         string.Equals(run.ScenarioId, "service.blackbox.ai-command-orchestration.v2", StringComparison.Ordinal));
+
+    private static DateTimeOffset RunTime(RunnerRunSource run) => run.EndedAtUtc ?? run.StartedAtUtc;
 
     private static bool IsValidMonitorRequestId(string? value) =>
         value is { Length: 36 } &&
@@ -627,13 +786,16 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             ["E3-P011-REGISTRY"] = "Revit 可用功能列表",
             ["CC1-PRE-STATUS"] = "运行前客户端状态",
             ["CC1-PRE-REGISTRY"] = "运行前命令能力",
-            ["CC1-FIRST"] = "第一项只读命令",
-            ["CC1-SECOND"] = "第二项只读命令",
+            ["CC1-FIRST"] = "第一项只读操作",
+            ["CC1-SECOND"] = "第二项只读操作",
             ["A2-P017-CONVERSATIONS-BEFORE"] = "运行前会话记录",
             ["A2-P016-ORCHESTRATION"] = "AI 只读命令编排",
             ["A2-P017-CONVERSATIONS-AFTER"] = "新会话绑定",
             ["A2-P018-MESSAGES"] = "会话消息确认",
             ["AI-P021-CONNECTIVITY"] = "AI 服务连通性",
+            ["A1-P016-ORCHESTRATION"] = "AI 只读命令编排",
+            ["A1-P017-CONVERSATIONS"] = "会话列表读取",
+            ["A1-P018-MESSAGES"] = "会话消息确认",
             ["R2-P020-SKILL-PACKAGE"] = "技能包下载"
         };
 
@@ -692,7 +854,6 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             ["fixed_readonly_command_registered"] = "只读命令已登记",
             ["fixed_readonly_command_non_destructive"] = "只读命令无破坏性",
             ["fixed_readonly_command_listed"] = "只读命令已列出",
-            ["conversation_present"] = "会话已绑定",
             ["user_message_present"] = "用户消息已记录",
             ["assistant_message_present"] = "助手消息已记录",
             ["terminal_event"] = "终态事件已记录",
@@ -799,8 +960,15 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
         public bool HasKnownFailure { get; }
         public long? DurationMs { get; }
         public PublicStatusState State { get; }
-        public RunnerRunSource? RunFor(string scenarioId) =>
-            _runsByScenario.TryGetValue(scenarioId, out var run) ? run : null;
+        public RunnerRunSource? RunFor(string scenarioId)
+        {
+            if (_runsByScenario.TryGetValue(scenarioId, out var run))
+                return run;
+            if (string.Equals(scenarioId, "service.blackbox.ai-command-orchestration.v1", StringComparison.Ordinal) &&
+                _runsByScenario.TryGetValue("service.blackbox.ai-command-orchestration.v2", out var legacy))
+                return legacy;
+            return null;
+        }
 
         public static MonitorRound Create(IGrouping<string, RunnerRunSource> group)
         {

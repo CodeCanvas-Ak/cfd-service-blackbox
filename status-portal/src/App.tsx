@@ -127,6 +127,10 @@ export function App() {
   const stale = Boolean(error) || !data.source_available;
   const visibleState: PublicState = stale ? "UNKNOWN" : data.state;
   const presentation = STATE_PRESENTATION[visibleState];
+  const scheduledPlan = data.scheduled_plan;
+  const latestCompleteValue = scheduledPlan?.state === "HEALTHY" && scheduledPlan.evidence_verified
+    ? "PASSED · VERIFIED"
+    : formatDateTime(data.last_complete_check_at_utc);
   const runtimeEvidence = stale || data.state === "UNKNOWN"
     ? "状态未知"
     : data.environment_ready && data.evidence_healthy
@@ -182,15 +186,17 @@ export function App() {
           <div className="metrics-grid">
             <MetricCard
               icon={CheckCheck}
-              label="检查覆盖"
+              label="已知细分覆盖"
               value={`${data.covered_checks} / ${data.total_checks}`}
-              hint={stale ? "上次记录中已获得结论的检查项" : "本轮已获得结论的检查项"}
+              hint={stale ? "上次记录中已获得明确结论的细分项" : "当前后台记录中已获得明确结论的细分项"}
             />
             <MetricCard
               icon={CalendarClock}
               label="最近完整检查"
-              value={formatDateTime(data.last_complete_check_at_utc)}
-              hint={stale ? "上次记录的完整检查时间" : "最近一次完成全部检查的时间"}
+              value={latestCompleteValue}
+              hint={scheduledPlan
+                ? `${scheduledPlan.summary}${scheduledPlan.checked_at_utc ? ` · 完成于 ${formatDateTime(scheduledPlan.checked_at_utc)}` : ""}`
+                : stale ? "上次记录的完整检查时间" : "尚未读取到完整检查结果"}
             />
             <MetricCard
               icon={History}

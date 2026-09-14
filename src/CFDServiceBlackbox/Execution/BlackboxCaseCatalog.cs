@@ -122,46 +122,19 @@ public static class BlackboxCaseCatalog
             o => o.AllowSseNegativeTests, "SSE_NEGATIVE_TESTS_NOT_ENABLED", "未启用 SSE 负例测试权限。")
     ];
 
+    // The automated AI scenario is limited to the deterministic Command
+    // orchestration contract. Conversation persistence remains a separate
+    // manual/browser evidence track because the target does not guarantee a
+    // newly-created conversation in the list API.
     public static IReadOnlyList<BlackboxCase> AiCommandOrchestrationCases { get; } =
     [
         .. ExecutorReadOnlyCases,
-        new("A1-P016-ORCHESTRATION", HttpMethod.Post, "/api/chat/stream", "AI 对话串行编排两个只读 Command",
-            o => new BlackboxRequest(HttpMethod.Post, "/api/chat/stream",
-                $"{{\"message\":\"仅按以下顺序执行两个只读 Revit Command：第一步 {BlackboxScenarioIds.ReadOnlyCommandId}，第二步 {o.AiOrchestrationSecondCommandId ?? "__SECOND_COMMAND_ID__"}。两个命令均使用空对象参数。不得调用第三个 Revit Command，不得修改模型。完成后简要总结文档和活动视图信息。\",\"command_ids\":[\"{BlackboxScenarioIds.ReadOnlyCommandId}\",\"{o.AiOrchestrationSecondCommandId ?? "__SECOND_COMMAND_ID__"}\"]}}",
-                true, Math.Max(o.RequestTimeoutSeconds, 120), IncludeFloatingClientHeader: true),
-            o => o.AllowAiCommandOrchestration,
-            "SECOND_READONLY_COMMAND_NOT_APPROVED", "未登记第二个满足条件的只读 Command；本轮未发送 AI 请求。", true)
-        ,new("A1-P017-CONVERSATIONS", HttpMethod.Get, "/api/conversations", "AI 编排会话列表持久化",
-            o => new BlackboxRequest(HttpMethod.Get, "/api/conversations", null, true, o.RequestTimeoutSeconds, IncludeFloatingClientHeader: true),
-            o => o.AllowAiCommandOrchestration,
-            "SECOND_READONLY_COMMAND_NOT_APPROVED", "未登记第二个满足条件的只读 Command；未查询会话。", true)
-        ,new("A1-P018-MESSAGES", HttpMethod.Get, "/api/conversations/<conversation_id>/messages", "AI 编排消息持久化",
-            o => new BlackboxRequest(HttpMethod.Get, "/api/conversations/<conversation_id>/messages", null, true, o.RequestTimeoutSeconds, IncludeFloatingClientHeader: true),
-            o => o.AllowAiCommandOrchestration,
-            "SECOND_READONLY_COMMAND_NOT_APPROVED", "未登记第二个满足条件的只读 Command；未查询消息。", true)
-    ];
-
-    public static IReadOnlyList<BlackboxCase> AiCommandOrchestrationManagedCases { get; } =
-    [
-        .. ExecutorReadOnlyCases,
-        new("A2-P017-CONVERSATIONS-BEFORE", HttpMethod.Get, "/api/conversations", "记录 AI 编排前会话集合",
-            o => new BlackboxRequest(HttpMethod.Get, "/api/conversations", null, true, o.RequestTimeoutSeconds, IncludeFloatingClientHeader: true),
-            o => o.AllowAiCommandOrchestration,
-            "AI_COMMAND_ORCHESTRATION_NOT_ENABLED", "未启用 AI Command 编排；未查询会话。", true),
         new("A2-P016-ORCHESTRATION", HttpMethod.Post, "/api/chat/stream", "AI 对话串行编排两个只读 Command",
             o => new BlackboxRequest(HttpMethod.Post, "/api/chat/stream",
                 $"{{\"message\":\"仅按以下顺序执行两个只读 Revit Command：第一步 {BlackboxScenarioIds.ReadOnlyCommandId}，第二步 {o.AiOrchestrationSecondCommandId ?? "__SECOND_COMMAND_ID__"}。两个命令均使用空对象参数。不得调用第三个 Revit Command，不得修改模型。完成后简要总结文档和活动视图信息。\",\"command_ids\":[\"{BlackboxScenarioIds.ReadOnlyCommandId}\",\"{o.AiOrchestrationSecondCommandId ?? "__SECOND_COMMAND_ID__"}\"]}}",
                 true, Math.Max(o.RequestTimeoutSeconds, 120), IncludeFloatingClientHeader: true),
             o => o.AllowAiCommandOrchestration,
-            "SECOND_READONLY_COMMAND_NOT_APPROVED", "未登记第二个满足条件的只读 Command；本轮未发送 AI 请求。", true),
-        new("A2-P017-CONVERSATIONS-AFTER", HttpMethod.Get, "/api/conversations", "绑定 AI 编排产生的唯一会话",
-            o => new BlackboxRequest(HttpMethod.Get, "/api/conversations", null, true, o.RequestTimeoutSeconds, IncludeFloatingClientHeader: true),
-            o => o.AllowAiCommandOrchestration,
-            "AI_COMMAND_ORCHESTRATION_NOT_ENABLED", "未启用 AI Command 编排；未查询会话。", true),
-        new("A2-P018-MESSAGES", HttpMethod.Get, "/api/conversations/<conversation_id>/messages", "AI 编排消息持久化",
-            o => new BlackboxRequest(HttpMethod.Get, "/api/conversations/<conversation_id>/messages", null, true, o.RequestTimeoutSeconds, IncludeFloatingClientHeader: true),
-            o => o.AllowAiCommandOrchestration,
-            "AI_COMMAND_ORCHESTRATION_NOT_ENABLED", "未启用 AI Command 编排；未查询消息。", true)
+            "SECOND_READONLY_COMMAND_NOT_APPROVED", "未登记第二个满足条件的只读 Command；本轮未发送 AI 请求。", true)
     ];
 
     public static IReadOnlyList<BlackboxCase> RevitCommandSkillPackageCases { get; } = BuildSkillPackageCases();
@@ -216,12 +189,9 @@ public static class BlackboxCaseCatalog
         Scenario(BlackboxScenarioIds.SseNegative, "SSE 安全负例 v2", "OPTIONS、空请求与非法 JSON",
             "不发送真实 Prompt，不创建正常 AI 请求。", SseNegativeCases,
             ["PLAN2-6.6", "PLAN2-9.1"], "SSE_NEGATIVE_AUTHENTICATED_BROWSER", requiresAuthenticatedBrowserSession: true),
-        Scenario(BlackboxScenarioIds.AiCommandOrchestration, "AI → Command 编排 v1", "对话中串行调用两个只读 Revit Command",
-            "验证固定 AI 对话请求产生两次 tool_call、命令结果、assistant 文本和 terminal 事件；第二个命令未登记时安全阻断。", AiCommandOrchestrationCases,
+        Scenario(BlackboxScenarioIds.AiCommandOrchestration, "AI → Command 编排", "对话中串行调用两个只读 Revit Command",
+            "执行固定两 Command 编排并校验顺序、完成状态、assistant 与 terminal；会话持久化由认证浏览器人工轨道复核。", AiCommandOrchestrationCases,
             ["PLAN2-6.4", "PLAN2-9.1"], "AI_COMMAND_ORCHESTRATION_V1", requiresAuthenticatedBrowserSession: true),
-        Scenario(BlackboxScenarioIds.AiCommandOrchestrationManaged, "AI → Command 编排与会话绑定 v2", "对话前后差集绑定唯一会话",
-            "先冻结会话列表，再执行固定两 Command 编排；SSE 不含 conversation_id 时只接受唯一新增会话，不猜测旧记录。", AiCommandOrchestrationManagedCases,
-            ["PLAN2-6.4", "PLAN2-6.7", "PLAN2-9.1"], "AI_COMMAND_ORCHESTRATION_V2", requiresAuthenticatedBrowserSession: true),
         Scenario(BlackboxScenarioIds.RevitCommandSkillPackage, "Revit 命令开发技能包 v1", "固定接口下载非空 ZIP 技能包",
             "只验证已登记 canonical GET 接口的响应头、非空 ZIP 标记、大小和摘要，不执行安装。", RevitCommandSkillPackageCases,
             ["P0-20"], "SKILL_PACKAGE_V1_STREAMING_READ_ONLY"),

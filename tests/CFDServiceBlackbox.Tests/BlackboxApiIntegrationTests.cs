@@ -319,7 +319,7 @@ public sealed class BlackboxApiIntegrationTests
             profile.GetProperty("scenario_ids").EnumerateArray().Select(item => item.GetString()));
         Assert.Contains(BlackboxScenarioIds.CommandConcurrency,
             profile.GetProperty("scenario_ids").EnumerateArray().Select(item => item.GetString()));
-        Assert.Contains(BlackboxScenarioIds.AiCommandOrchestrationManaged,
+        Assert.Contains(BlackboxScenarioIds.AiCommandOrchestration,
             profile.GetProperty("scenario_ids").EnumerateArray().Select(item => item.GetString()));
     }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { STATE_PRESENTATION, formatDuration } from "./statusPresentation";
+import { CHECK_NAMES, STATE_PRESENTATION, formatDuration } from "./statusPresentation";
 
 describe("status presentation", () => {
   it.each([
@@ -16,5 +16,9 @@ describe("status presentation", () => {
     expect(formatDuration(2_400)).toBe("2.4 秒");
     expect(formatDuration(65_000)).toBe("1 分 5 秒");
     expect(formatDuration(null)).toBe("暂无");
+  });
+
+  it("uses plain language for concurrent-operation isolation", () => {
+    expect(CHECK_NAMES["command-isolation"]).toBe("操作结果彼此独立");
   });
 });

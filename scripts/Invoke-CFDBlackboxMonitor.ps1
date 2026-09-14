@@ -28,7 +28,7 @@ $profiles = @{
             [ordered]@{ Id = 'service.blackbox.agent-command-surface.v1'; Stage = 'Agent/Command 外部接口' }
             [ordered]@{ Id = 'service.blackbox.executor-readonly.v3'; Stage = 'Executor/Registry' }
             [ordered]@{ Id = 'service.blackbox.command-concurrency.v1'; Stage = '同设备 Command 串行与隔离' }
-            [ordered]@{ Id = 'service.blackbox.ai-command-orchestration.v2'; Stage = 'AI 编排与会话恢复' }
+            [ordered]@{ Id = 'service.blackbox.ai-command-orchestration.v1'; Stage = 'AI 编排' }
             [ordered]@{ Id = 'service.blackbox.ai-service-connectivity.v1'; Stage = 'AI 服务连通性' }
             [ordered]@{ Id = 'service.blackbox.revit-command-skill-package.v1'; Stage = '技能包' }
         )
@@ -44,7 +44,7 @@ $protectedScenarioIds = @(
     'service.blackbox.agent-command-surface.v1',
     'service.blackbox.executor-readonly.v3',
     'service.blackbox.command-concurrency.v1',
-    'service.blackbox.ai-command-orchestration.v2'
+    'service.blackbox.ai-command-orchestration.v1'
 )
 $monitorRequestId = 'mon_' + [Guid]::NewGuid().ToString('N')
 $monitorUtc = [DateTimeOffset]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ss.fffZ')
@@ -165,7 +165,7 @@ function Invoke-OfflineFixtureRequest {
         if ($OfflineFixture -eq 'WrongRun') {
             return New-FixtureResponse 200 ([ordered]@{ run_id = 'another-run'; scenario_id = $scenarioId; state = 'PASSED'; evidence_integrity = 'VERIFIED'; final_commit_id = 'fixture-commit' } | ConvertTo-Json -Compress)
         }
-        if ($OfflineFixture -eq 'RunFailed' -and $scenarioId -eq 'service.blackbox.ai-command-orchestration.v2') {
+        if ($OfflineFixture -eq 'RunFailed' -and $scenarioId -eq 'service.blackbox.ai-command-orchestration.v1') {
             return New-FixtureResponse 200 ([ordered]@{
                 run_id = $runId
                 scenario_id = $scenarioId

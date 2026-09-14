@@ -141,12 +141,11 @@ IIS/ARR 示例位于 [`deploy/iis/CFDServiceBlackbox.StatusPortal.web.config.exa
 | `service.blackbox.command-readonly.v3` | E3 前置、P0-12 | 固定只读执行与新响应 shape |
 | `service.blackbox.command-concurrency.v1` | PLAN2-6.5，4 项 | 冻结两个只读 Command、近同时发送、独立 request ID 和终态；可靠服务端时间缺失时不宣称产品侧不重入 |
 | `service.blackbox.sse-negative.v2` | P0-14～P0-15 | OPTIONS、空对象、非法 JSON；不发送 Prompt |
-| `service.blackbox.ai-command-orchestration.v1` | P0-18 | 既有验收轨道兼容：固定 AI SSE 工具编排、SSE 会话 ID 与消息持久化 |
-| `service.blackbox.ai-command-orchestration.v2` | PLAN2-6.4/6.7/9.1 | 请求前冻结会话集合；SSE 无 ID 时仅绑定唯一新增会话，歧义时不查询旧历史 |
+| `service.blackbox.ai-command-orchestration.v1` | PLAN2-6.4/9.1 | 固定 AI SSE 工具编排两个只读 Command；会话持久化/恢复转认证浏览器人工轨道 |
 | `service.blackbox.revit-command-skill-package.v1` | P0-20，14 项 | canonical 20160 字节 ZIP/安全头/内容，非 GET 405，旧 static 别名全方法 404 |
 | `service.blackbox.agent-command-surface.v1` | PLAN2-6.3/9.1，5 项 | 非法 JSON、command list/schema、兼容页 POST 与未知文件拒绝；受保护 Agent 调用只允许认证浏览器轨道 |
 
-Registry 共 11 个场景。`acceptance-suite.v2` 与 schema v2 验收批次保留旧形状用于历史读取，但 suite 与 Executor、Command、SSE、AI、Agent 场景均标记为 `AUTHENTICATED_BROWSER`；认证摘要可用时，RunManager/Executor 将受保护 `/api/*` 请求路由到 Playwright Session bridge，公开 landing/download 仍走无状态 HTTP；认证缺失时保持双层阻断并零目标请求。ProofBoard 仍显示历史结果和轨道归属。完整请求和断言见 [`BLACKBOX.md`](./BLACKBOX.md)。
+Registry 共 10 个场景。`acceptance-suite.v2` 与 schema v2 验收批次保留旧形状用于历史读取，但 suite 与 Executor、Command、SSE、AI、Agent 场景均标记为 `AUTHENTICATED_BROWSER`；认证摘要可用时，RunManager/Executor 将受保护 `/api/*` 请求路由到 Playwright Session bridge，公开 landing/download 仍走无状态 HTTP；认证缺失时保持双层阻断并零目标请求。ProofBoard 仍显示历史结果和轨道归属。完整请求和断言见 [`BLACKBOX.md`](./BLACKBOX.md)。
 
 ## 5. 关键模块
 

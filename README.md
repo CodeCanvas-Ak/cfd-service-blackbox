@@ -8,7 +8,7 @@
 
 ## 当前固定场景
 
-当前场景 Registry 共登记 11 个版本化场景。`service.blackbox.acceptance-suite.v2` 保留固定 46 项历史兼容形状，现整体标记为 `AUTHENTICATED_BROWSER`；生产无状态 Runner、手工 `/api/runs` 和调度器均不能为它创建新 run。公开 `service.blackbox.foundation.v3` 已独立收敛为 4 项，不再把短主机或受保护 API 混入公开轨道。schema v2 验收批次仍兼容 7 条自动化轨道和 11 条人工/外部轨道，其中受保护轨道拒绝关联历史无状态 run。
+当前场景 Registry 共登记 10 个版本化场景。`service.blackbox.acceptance-suite.v2` 保留固定 46 项历史兼容形状，现整体标记为 `AUTHENTICATED_BROWSER`；生产无状态 Runner、手工 `/api/runs` 和调度器均不能为它创建新 run。公开 `service.blackbox.foundation.v3` 已独立收敛为 4 项，不再把短主机或受保护 API 混入公开轨道。schema v2 验收批次仍兼容 7 条自动化轨道和 11 条人工/外部轨道，其中受保护轨道拒绝关联历史无状态 run。
 
 - `service.blackbox.acceptance-suite.v2`：固定 46 项历史兼容合同（Foundation 兼容 9 + Release 34 + Executor 2 + Command 1）；仅供轨道展示、历史证据读取和离线验证器 fixture，不由生产无状态 Runner 执行。
 
@@ -19,8 +19,7 @@
 - `service.blackbox.command-readonly.v3`：紧邻 Executor/Registry 前置和固定 `GetCurrentDocumentInfoCommand` 只读执行；需要独立 Oracle 才能判定业务正确。
 - `service.blackbox.command-concurrency.v1`：冻结两个已批准只读 Command 后近同时提交，分别校验独立 `request_id`、成功终态和结果隔离；没有可靠服务端执行时间字段时，不把它写成产品侧“不重入 Revit”的证明。
 - `service.blackbox.sse-negative.v2`：OPTIONS、空对象、非法 JSON；不发送真实 Prompt。
-- `service.blackbox.ai-command-orchestration.v1`：保留既有验收轨道兼容，验证固定对话按顺序调用两个登记的只读 Command，并从 SSE 绑定 `conversation_id` 后查询持久化结果。
-- `service.blackbox.ai-command-orchestration.v2`：先冻结会话列表；SSE 能给出 ID 时直接绑定，否则只接受执行后列表中唯一新增会话，无法唯一绑定时停止且不以旧历史替代。
+- `service.blackbox.ai-command-orchestration.v1`：验证固定对话按顺序调用两个登记的只读 Command；会话持久化/恢复不纳入自动化子步骤，改由认证浏览器人工轨道复核。
 - `service.blackbox.revit-command-skill-package.v1`：只允许 `/revit-command-template.zip`，固定 20160 字节、文件名、`application/zip`、受控 SHA-256、ZIP 模板/README、安全头和方法矩阵；旧 `/static/revit-command-template.zip` 所有方法必须为 404。
 - `service.blackbox.agent-command-surface.v1`：固定覆盖 Agent action 非法 JSON、`command/list`、`command/schema`、兼容下载页 POST 405 和兼容 Setup 未知文件名 404。
 
@@ -32,7 +31,7 @@
 
 ## 固定外部监测与 WebSocket 探测
 
-`GET /api/monitor-profiles` 只公开一个代码登记 profile：`monitor-suite-v1`。`scripts/Invoke-CFDBlackboxMonitor.ps1` 按 Foundation → Release 下载合同 → Agent/Command surface → Executor/Registry → Command concurrency → AI v2 会话恢复 → 技能包共七个场景严格串行运行；遇到第一个非 `PASSED` 或证据不完整即停止，提交重试为 0，也不接受任意场景数组、Cron、间隔或立即执行参数。脚本先逐字段校验服务端 profile，随后用固定 Header 将子 run 标为 `MONITOR` 并关联本次 profile/请求编号。文本和 JSON 都只含“监测名称、结果、UTC 时间、请求编号、失败阶段、脱敏摘要”六个字段；摘要原子写入已忽略的 `runtime/monitor-summaries/`，与 `runtime/blackbox-runs/` 分开。该请求编号不是可用于替代现场证据的 `run_id`；监测摘要也不是业务 PASS。
+`GET /api/monitor-profiles` 只公开一个代码登记 profile：`monitor-suite-v1`。`scripts/Invoke-CFDBlackboxMonitor.ps1` 按 Foundation → Release 下载合同 → Agent/Command surface → Executor/Registry → Command concurrency → AI 编排 → 技能包共七个场景严格串行运行；遇到第一个非 `PASSED` 或证据不完整即停止，提交重试为 0，也不接受任意场景数组、Cron、间隔或立即执行参数。脚本先逐字段校验服务端 profile，随后用固定 Header 将子 run 标为 `MONITOR` 并关联本次 profile/请求编号。文本和 JSON 都只含“监测名称、结果、UTC 时间、请求编号、失败阶段、脱敏摘要”六个字段；摘要原子写入已忽略的 `runtime/monitor-summaries/`，与 `runtime/blackbox-runs/` 分开。该请求编号不是可用于替代现场证据的 `run_id`；监测摘要也不是业务 PASS。
 
 `scripts/Invoke-CFDWebSocketProbe.ps1` 是独立的固定协议探测器，只能使用 canonical FQDN 与 `/ws/executor/`、`/ws/client/`。它可记录升级、受控认证、协议版本、关闭码/类别、服务端错误码、online/offline/reconnect 事件顺序、重复会话和状态串用结论；认证 JSON 只允许放在已忽略的 `runtime/websocket-auth/`，正文只在内存读取且发送受超时约束，不写入输出。认证通过但未观察到安全协议版本仍判定失败。当前实现和离线假传输自测不等于已经执行现场 WebSocket 认证或恢复验收。
 
@@ -71,11 +70,19 @@ dotnet test .\CFDServiceBlackbox.sln -c Release --no-build --no-restore
 
 这些命令只做离线质量验证，不启动服务、不创建 run、不访问正式入口，也不构成现场 PASS。
 
-`status-portal/` 是独立的只读 React 构建，`src/CFDServiceBlackbox.StatusPortal/` 是独立的 43121 状态投影进程。它展示 `monitor-suite-v1` 已经产生的七类检查结果，并以独立面板显示认证浏览器脱敏摘要；认证面板不计入七类总状态，也不执行或调度测试。`scripts/Publish-CFDStatusPortal.ps1` 生成不含控制面 apphost 的独立候选/正式包，`scripts/Test-CFDStatusPortalDeployment.ps1` 从本机或批准的内网机器验证公共 DTO、写方法拒绝、敏感字段和端口隔离；这些工具都不会创建 run 或访问正式目标。部署、反向代理白名单和状态口径见 [`docs/operations/STATUS_PORTAL.md`](./docs/operations/STATUS_PORTAL.md)。
+`status-portal/` 是独立的只读 React 构建，`src/CFDServiceBlackbox.StatusPortal/` 是独立的 43121 状态投影进程。它从同一份后台运行历史投影最近一次 `automated-suite-v1` 定时验收结果，并按登记映射回填七类细分状态；`monitor-suite-v1` 优先，未覆盖的细分再补充后台最近可验证场景结果，认证浏览器脱敏摘要仍以独立面板显示。认证面板不计入七类总状态，也不执行或调度测试。`scripts/Publish-CFDStatusPortal.ps1` 生成不含控制面 apphost 的独立候选/正式包，`scripts/Test-CFDStatusPortalDeployment.ps1` 从本机或批准的内网机器验证公共 DTO、写方法拒绝、敏感字段和端口隔离；这些工具都不会创建 run 或访问正式目标。部署、反向代理白名单和状态口径见 [`docs/operations/STATUS_PORTAL.md`](./docs/operations/STATUS_PORTAL.md)。
 
 ## 默认安全态启动
 
 日常从根目录运行统一启动器，它会依次启动或安全复用 `43120` 后台和 `43121` 只读状态门户。启动前先检查两个端口；已有监听时必须核对 PID、可执行路径和命令行，未知进程不得终止，本项目已有健康进程不得重复启动。需要仅调试后台时，才单独运行 `Start-CFDServiceBlackboxBackend.ps1`。
+
+如果要运行受保护的认证浏览器场景，请在启动后台时显式传入与认证监测相同的绝对 Profile 路径：
+
+```powershell
+& .\Start-CFDServiceBlackbox.ps1 -AuthenticatedBrowserProfileDir 'C:\Users\<user>\AppData\Local\CFDServiceBlackbox\AuthMonitorProfile'
+```
+
+统一启动器会把路径传给 43120 子进程；若后台已在运行且属于本项目，会安全重启一次以刷新进程环境。路径只用于本机进程继承，不写入 API、日志或证据。
 
 ```powershell
 Get-NetTCPConnection -LocalAddress '127.0.0.1' -LocalPort 43120,43121 -State Listen -ErrorAction SilentlyContinue

@@ -150,6 +150,9 @@ public sealed class BlackboxScenarioExecutor
         string? orchestrationConversationId = null;
         var conversationsBefore = new HashSet<string>(StringComparer.Ordinal);
         var conversationBindingInvalid = false;
+        string? conversationBindingFailureCode = null;
+        string? conversationBindingFailureMessage = null;
+        IReadOnlyList<string>? conversationBindingEvidence = null;
         var orchestrationSecondCommandId = _options.AiOrchestrationSecondCommandId;
         foreach (var item in cases)
         {
@@ -218,15 +221,33 @@ public sealed class BlackboxScenarioExecutor
             {
                 var conversationsAfter = ExtractConversationIds(response.Body);
                 var added = conversationsAfter.Except(conversationsBefore, StringComparer.Ordinal).ToArray();
+                conversationBindingFailureCode = "CONVERSATION_RECOVERY_NOT_UNIQUE";
+                conversationBindingFailureMessage = "AI 流中的会话标识不是本轮唯一新增会话；未查询旧会话消息。";
                 if (string.IsNullOrWhiteSpace(orchestrationConversationId))
                 {
                     if (added.Length == 1) orchestrationConversationId = added[0];
+                    else
+                    {
+                        conversationBindingInvalid = true;
+                        if (added.Length == 0)
+                        {
+                            conversationBindingFailureCode = "CONVERSATION_NOT_CREATED";
+                            conversationBindingFailureMessage = "AI 流已结束，但执行后会话列表没有新增会话；未查询旧会话消息。";
+                        }
+                    }
                 }
                 else if (conversationsBefore.Contains(orchestrationConversationId) ||
                          !added.Contains(orchestrationConversationId, StringComparer.Ordinal))
                 {
                     conversationBindingInvalid = true;
                 }
+                if (conversationBindingInvalid)
+                    conversationBindingEvidence =
+                    [
+                        $"conversations_before_count={conversationsBefore.Count}",
+                        $"conversations_after_count={conversationsAfter.Count}",
+                        $"conversations_added_count={added.Length}"
+                    ];
             }
             var validation = BlackboxResponseValidator.Validate(
                 item.CaseId,
@@ -248,16 +269,16 @@ public sealed class BlackboxScenarioExecutor
                 string.Equals(item.CaseId, "A2-P017-CONVERSATIONS-AFTER", StringComparison.Ordinal))
                 validation = new BlackboxValidationResult(
                     BlackboxRunState.FAILED,
-                    "CONVERSATION_RECOVERY_NOT_UNIQUE",
-                    "AI 流中的会话标识不是本轮唯一新增会话；未查询旧会话消息。",
-                    validation.Assertions);
+                    conversationBindingFailureCode ?? "CONVERSATION_RECOVERY_NOT_UNIQUE",
+                    conversationBindingFailureMessage ?? "AI 流中的会话标识不是本轮唯一新增会话；未查询旧会话消息。",
+                    validation.Assertions,
+                    conversationBindingEvidence);
             if (validation.State == BlackboxRunState.PASSED &&
                 string.Equals(item.CaseId, "E3-P011-REGISTRY", StringComparison.Ordinal) &&
                 BlackboxResponseValidator.TryGetReadOnlyCommandOutputFields(response, out var registeredOutputFields))
                 commandOutputFields = registeredOutputFields;
             if (validation.State == BlackboxRunState.PASSED &&
-                (string.Equals(run.ScenarioId, BlackboxScenarioIds.AiCommandOrchestration, StringComparison.OrdinalIgnoreCase) ||
-                 string.Equals(run.ScenarioId, BlackboxScenarioIds.AiCommandOrchestrationManaged, StringComparison.OrdinalIgnoreCase)) &&
+                string.Equals(run.ScenarioId, BlackboxScenarioIds.AiCommandOrchestration, StringComparison.OrdinalIgnoreCase) &&
                 string.Equals(item.CaseId, "E3-P011-REGISTRY", StringComparison.Ordinal) &&
                 string.IsNullOrWhiteSpace(orchestrationSecondCommandId))
             {
@@ -289,7 +310,6 @@ public sealed class BlackboxScenarioExecutor
             var id when id == BlackboxScenarioIds.CommandConcurrency => BlackboxCaseCatalog.CommandConcurrencyCases,
             var id when id == BlackboxScenarioIds.SseNegative => BlackboxCaseCatalog.SseNegativeCases,
             var id when id == BlackboxScenarioIds.AiCommandOrchestration => BlackboxCaseCatalog.AiCommandOrchestrationCases,
-            var id when id == BlackboxScenarioIds.AiCommandOrchestrationManaged => BlackboxCaseCatalog.AiCommandOrchestrationManagedCases,
             var id when id == BlackboxScenarioIds.RevitCommandSkillPackage => BlackboxCaseCatalog.RevitCommandSkillPackageCases,
             var id when id == BlackboxScenarioIds.AgentCommandSurface => BlackboxCaseCatalog.AgentCommandSurfaceCases,
             _ => null
@@ -552,13 +572,100 @@ public sealed class BlackboxScenarioExecutor
             if (string.Equals(normalized, body, StringComparison.Ordinal)) break;
             body = normalized;
         }
-        var match = Regex.Match(body ?? string.Empty, "(?i)[\\\"']?(?:conversation_id|conversationId)[\\\"']?\\s*[:=]\\s*[\\\"']?(?<id>[A-Za-z0-9._:-]{1,128})");
-        if (!match.Success)
-            match = Regex.Match(body ?? string.Empty, "(?i)[\\\"']?conversation[\\\"']?\\s*[:=]\\s*\\{[^{}]{0,400}?[\\\"']?id[\\\"']?\\s*[:=]\\s*[\\\"']?(?<id>[A-Za-z0-9._:-]{1,128})");
-        if (!match.Success)
-            match = Regex.Match(body ?? string.Empty, "(?i)conversation.{0,160}?(?<id>[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})");
-        conversationId = match.Success ? match.Groups["id"].Value : null;
-        return match.Success;
+        // Only inspect structured SSE metadata.  Scanning the whole stream
+        // can mistake assistant prose (for example, a sentence mentioning
+        // `conversation_id` or an unrelated UUID) for the product's binding.
+        foreach (var block in Regex.Split(body ?? string.Empty, @"\n\s*\n"))
+        {
+            var eventMatch = Regex.Match(block, @"(?im)^\s*event\s*:\s*(?<name>[A-Za-z0-9_./:-]+)");
+            var eventName = eventMatch.Success ? eventMatch.Groups["name"].Value : string.Empty;
+            if (eventName.Equals("assistant", StringComparison.OrdinalIgnoreCase) ||
+                eventName.Equals("text", StringComparison.OrdinalIgnoreCase))
+                continue;
+            var data = string.Join("\n", Regex.Matches(block, @"(?im)^\s*data\s*:\s?(?<line>.*)$")
+                .Select(match => match.Groups["line"].Value));
+            if (TryParseConversationIdJson(data, out conversationId))
+                return true;
+            if (eventName.Equals("conversation", StringComparison.OrdinalIgnoreCase) ||
+                eventName.Equals("conversation_id", StringComparison.OrdinalIgnoreCase) ||
+                eventName.Equals("conversationId", StringComparison.OrdinalIgnoreCase) ||
+                eventName.Equals("done", StringComparison.OrdinalIgnoreCase) ||
+                eventName.Equals("terminal", StringComparison.OrdinalIgnoreCase) ||
+                eventName.Equals("end", StringComparison.OrdinalIgnoreCase))
+            {
+                var match = Regex.Match(data,
+                    "(?i)[\\\"']?(?:conversation_id|conversationId)[\\\"']?\\s*[:=]\\s*[\\\"']?(?<id>[A-Za-z0-9._:-]{1,128})");
+                if (match.Success)
+                {
+                    conversationId = match.Groups["id"].Value;
+                    return true;
+                }
+            }
+        }
+
+        // Keep compatibility with a non-SSE JSON envelope, but still require
+        // a real conversation key instead of a broad UUID/text match.
+        if (TryParseConversationIdJson(body, out conversationId))
+            return true;
+        conversationId = null;
+        return false;
+    }
+
+    private static bool TryParseConversationIdJson(string? body, out string? conversationId)
+    {
+        conversationId = null;
+        if (string.IsNullOrWhiteSpace(body)) return false;
+        try
+        {
+            using var document = JsonDocument.Parse(body);
+            return TryFindConversationId(document.RootElement, conversationItem: false, out conversationId);
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    private static bool TryFindConversationId(JsonElement value, bool conversationItem, out string? conversationId)
+    {
+        conversationId = null;
+        if (value.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var property in value.EnumerateObject())
+            {
+                if ((property.NameEquals("conversation_id") || property.NameEquals("conversationId") ||
+                     conversationItem && property.NameEquals("id")) &&
+                    property.Value.ValueKind == JsonValueKind.String &&
+                    property.Value.GetString() is { Length: > 0 and <= 128 } id)
+                {
+                    conversationId = id;
+                    return true;
+                }
+
+                var nestedConversation = property.NameEquals("conversation") && property.Value.ValueKind == JsonValueKind.Object;
+                var nestedCollection = (property.NameEquals("conversations") || property.NameEquals("items")) &&
+                                       property.Value.ValueKind == JsonValueKind.Array;
+                if (nestedConversation)
+                {
+                    if (TryFindConversationId(property.Value, conversationItem: true, out conversationId)) return true;
+                }
+                else if (nestedCollection)
+                {
+                    foreach (var item in property.Value.EnumerateArray())
+                        if (TryFindConversationId(item, conversationItem: true, out conversationId)) return true;
+                }
+                else if (TryFindConversationId(property.Value, conversationItem: false, out conversationId))
+                {
+                    return true;
+                }
+            }
+        }
+        else if (value.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in value.EnumerateArray())
+                if (TryFindConversationId(item, conversationItem, out conversationId)) return true;
+        }
+        return false;
     }
 
     private static HashSet<string> ExtractConversationIds(string body)
@@ -706,8 +813,7 @@ public sealed class BlackboxScenarioExecutor
                 ? "COMMAND_CONCURRENCY"
             : string.Equals(scenarioId, BlackboxScenarioIds.SseNegative, StringComparison.OrdinalIgnoreCase)
                 ? "SSE"
-            : string.Equals(scenarioId, BlackboxScenarioIds.AiCommandOrchestration, StringComparison.OrdinalIgnoreCase) ||
-              string.Equals(scenarioId, BlackboxScenarioIds.AiCommandOrchestrationManaged, StringComparison.OrdinalIgnoreCase)
+            : string.Equals(scenarioId, BlackboxScenarioIds.AiCommandOrchestration, StringComparison.OrdinalIgnoreCase)
                 ? "AI_COMMAND"
             : string.Equals(scenarioId, BlackboxScenarioIds.RevitCommandSkillPackage, StringComparison.OrdinalIgnoreCase)
                 ? "SKILL_PACKAGE"
@@ -749,9 +855,8 @@ public sealed class BlackboxScenarioExecutor
                 ? (BlackboxRunState.PASSED, "COMMAND_CONCURRENCY_ALL_PASSED", "两个同设备只读 Command 请求形成独立成功终态；产品侧串行时序需结合协议时间字段复核。")
                 : string.Equals(scenarioId, BlackboxScenarioIds.SseNegative, StringComparison.OrdinalIgnoreCase)
                     ? (BlackboxRunState.PASSED, "SSE_NEGATIVE_ALL_PASSED", "SSE OPTIONS、空请求和非法 JSON 均安全终止。")
-                : string.Equals(scenarioId, BlackboxScenarioIds.AiCommandOrchestration, StringComparison.OrdinalIgnoreCase) ||
-                  string.Equals(scenarioId, BlackboxScenarioIds.AiCommandOrchestrationManaged, StringComparison.OrdinalIgnoreCase)
-                    ? (BlackboxRunState.PASSED, "AI_COMMAND_ORCHESTRATION_ALL_PASSED", "AI 对话成功串行编排两个只读 Command，并绑定本轮会话历史。")
+                : string.Equals(scenarioId, BlackboxScenarioIds.AiCommandOrchestration, StringComparison.OrdinalIgnoreCase)
+                    ? (BlackboxRunState.PASSED, "AI_COMMAND_ORCHESTRATION_ALL_PASSED", "AI 对话成功串行编排两个只读 Command，并形成 assistant 与 terminal 终态。")
                 : string.Equals(scenarioId, BlackboxScenarioIds.RevitCommandSkillPackage, StringComparison.OrdinalIgnoreCase)
                     ? (BlackboxRunState.PASSED, "SKILL_PACKAGE_ALL_PASSED", "Revit 命令开发技能包下载接口满足固定 ZIP 契约。")
                 : string.Equals(scenarioId, BlackboxScenarioIds.AgentCommandSurface, StringComparison.OrdinalIgnoreCase)

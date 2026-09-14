@@ -5,7 +5,7 @@ export const CHECK_NAMES: Record<CheckKey, string> = {
   "install-update": "安装与更新",
   "agent-command": "Agent 与命令",
   executor: "Executor 运行",
-  "command-isolation": "命令隔离",
+  "command-isolation": "操作结果彼此独立",
   "ai-session": "AI 会话链路",
   "ai-service-connectivity": "AI 服务连通性",
   "skill-package": "技能包可用性",

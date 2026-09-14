@@ -109,6 +109,42 @@ public sealed class BlackboxResponseValidatorTests
     }
 
     [Fact]
+    public void Ai_orchestration_allows_assistant_stream_before_command_calls()
+    {
+        const string body = "event:assistant\ndata:{\"text\":\"准备执行\"}\n\n" +
+            "event:command/run\ndata:{\"command_id\":\"revit.Copilot.Context.GetCurrentDocumentInfoCommand\",\"status\":\"completed\"}\n\n" +
+            "event:command/run\ndata:{\"command_id\":\"revit.Copilot.Context.GetCurrentViewInfoCommand\",\"status\":\"completed\"}\n\n" +
+            "event:assistant\ndata:{\"text\":\"完成\"}\n\n" +
+            "event:done\ndata:{}\n";
+
+        var result = BlackboxResponseValidator.Validate(
+            "A2-P016-ORCHESTRATION",
+            new BlackboxResponse(true, 200, "text/event-stream", body.Length, body),
+            expectedSecondCommandId: "revit.Copilot.Context.GetCurrentViewInfoCommand");
+
+        Assert.Equal(BlackboxRunState.PASSED, result.State);
+        Assert.Contains(result.Assertions, assertion => assertion.Name == "approved_command_order" && assertion.Passed);
+    }
+
+    [Fact]
+    public void Ai_orchestration_does_not_require_conversation_id_in_sse()
+    {
+        const string body = "event:command/run\ndata:{\"command_id\":\"revit.Copilot.Context.GetCurrentDocumentInfoCommand\",\"status\":\"completed\"}\n\n" +
+            "event:command/run\ndata:{\"command_id\":\"revit.Copilot.Context.GetCurrentViewInfoCommand\",\"status\":\"completed\"}\n\n" +
+            "event:assistant\ndata:{\"text\":\"完成\"}\n\n" +
+            "event:done\ndata:{}\n";
+
+        var result = BlackboxResponseValidator.Validate(
+            "A2-P016-ORCHESTRATION",
+            new BlackboxResponse(true, 200, "text/event-stream", body.Length, body),
+            expectedSecondCommandId: "revit.Copilot.Context.GetCurrentViewInfoCommand");
+
+        Assert.Equal(BlackboxRunState.PASSED, result.State);
+        Assert.DoesNotContain(result.Assertions, assertion =>
+            assertion.Name is "conversation_id_present" or "conversation_present");
+    }
+
+    [Fact]
     public void Ai_orchestration_rejects_third_command_run()
     {
         const string body = "event:message\ndata:{\"tool\":\"command/run\",\"arguments\":{\"command_id\":\"revit.Copilot.Context.GetCurrentDocumentInfoCommand\"},\"status\":\"completed\"}\n\n" +
@@ -333,6 +369,18 @@ public sealed class BlackboxResponseValidatorTests
             BlackboxResponseValidator.Validate("A2-P018-MESSAGES", misleading, expectedConversationId: "conv-new").State);
         Assert.Equal(BlackboxRunState.PASSED,
             BlackboxResponseValidator.Validate("A2-P018-MESSAGES", structured, expectedConversationId: "conv-new").State);
+    }
+
+    [Fact]
+    public void Conversation_list_and_messages_do_not_duplicate_binding_assertions()
+    {
+        var list = BlackboxResponseValidator.Validate("A2-P017-CONVERSATIONS-AFTER",
+            TestResponses.Json(200, "{\"conversations\":[]}"));
+        var messages = BlackboxResponseValidator.Validate("A2-P018-MESSAGES",
+            TestResponses.Json(200, "{\"messages\":[{\"role\":\"user\"},{\"role\":\"assistant\"}]}"));
+
+        Assert.DoesNotContain(list.Assertions, assertion => assertion.Name == "conversation_present");
+        Assert.DoesNotContain(messages.Assertions, assertion => assertion.Name == "conversation_present");
     }
 
     private static BlackboxResponse StatusResponse() =>
