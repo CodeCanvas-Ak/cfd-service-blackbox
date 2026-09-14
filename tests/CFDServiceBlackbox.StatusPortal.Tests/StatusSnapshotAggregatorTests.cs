@@ -69,9 +69,10 @@ public sealed class StatusSnapshotAggregatorTests
         var source = Source([]) with { Runs = [scheduled, ai, skill] };
         var partialOverview = Aggregate(Source([scheduled]));
         var partialDay = partialOverview.HistoryDays.Single(day => day.TotalRuns > 0);
-        Assert.Equal(PublicStatusState.ATTENTION, partialDay.State);
+        Assert.Equal(PublicStatusState.HEALTHY, partialDay.State);
+        Assert.Equal(5, partialDay.TotalRuns);
         Assert.Equal(5, partialDay.HealthyRuns);
-        Assert.Equal(3, partialDay.UnknownRuns);
+        Assert.Equal(0, partialDay.UnknownRuns);
 
         var projected = Aggregate(source).ScheduledPlan!;
 
@@ -89,6 +90,95 @@ public sealed class StatusSnapshotAggregatorTests
         Assert.Equal(PublicStatusState.HEALTHY, overview.Checks[5].State);
         Assert.Equal(PublicStatusState.UNKNOWN, overview.Checks[6].State);
         Assert.Equal(PublicStatusState.HEALTHY, overview.Checks[7].State);
+        var recent = overview.RecentRounds[0];
+        Assert.Equal(PublicStatusState.HEALTHY, recent.State);
+        Assert.Equal(Now.AddMinutes(1), recent.CheckedAtUtc);
+        Assert.Equal(5, recent.CoveredChecks);
+        Assert.Equal(3, overview.RecentPassedRounds);
+        Assert.Equal(3, overview.RecentRoundCount);
+    }
+
+    [Fact]
+    public void Completed_failed_scheduled_run_is_the_latest_check_and_a_recent_record()
+    {
+        var scheduled = new RunnerRunSource
+        {
+            ScenarioId = "service.blackbox.acceptance-suite.v2",
+            State = "ERROR",
+            StartedAtUtc = Now.AddMinutes(-6),
+            EndedAtUtc = Now.AddMinutes(-5),
+            DurationMs = 60_000,
+            EvidenceIntegrity = "VERIFIED",
+            Steps =
+            [
+                new RunnerStepSource { CaseId = "F3-P001-LANDING", State = "PASSED" }
+            ],
+            Provenance = new RunnerProvenanceSource
+            {
+                RunOrigin = "SCHEDULED",
+                ScheduleId = "automated-suite-v1"
+            }
+        };
+        var source = Source(Round("mon_99999999999999999999999999999999", "PASSED", "VERIFIED")) with
+        {
+            Runs = [.. Round("mon_99999999999999999999999999999999", "PASSED", "VERIFIED"), scheduled]
+        };
+
+        var overview = Aggregate(source);
+
+        Assert.Equal(Now.AddMinutes(-5), overview.LastCompleteCheckAtUtc);
+        Assert.Equal(2, overview.RecentRoundCount);
+        Assert.Equal(1, overview.RecentPassedRounds);
+        var recent = overview.RecentRounds[0];
+        Assert.Equal(PublicStatusState.ATTENTION, recent.State);
+        Assert.Equal(Now.AddMinutes(-5), recent.CheckedAtUtc);
+        Assert.Equal(1, recent.CoveredChecks);
+        Assert.Equal(PublicStatusState.HEALTHY, overview.Checks[1].RecentStates[0]);
+    }
+
+    [Fact]
+    public void Newer_independent_result_wins_over_monitor_and_scheduled_results()
+    {
+        var scheduled = new RunnerRunSource
+        {
+            ScenarioId = "service.blackbox.acceptance-suite.v2",
+            State = "ERROR",
+            StartedAtUtc = Now.AddMinutes(-20),
+            EndedAtUtc = Now.AddMinutes(-19),
+            EvidenceIntegrity = "VERIFIED",
+            Steps = [new RunnerStepSource { CaseId = "F3-P001-LANDING", State = "ERROR" }],
+            Provenance = new RunnerProvenanceSource
+            {
+                RunOrigin = "SCHEDULED",
+                ScheduleId = "automated-suite-v1"
+            }
+        };
+        var direct = new RunnerRunSource
+        {
+            ScenarioId = "service.blackbox.foundation.v3",
+            State = "PASSED",
+            StartedAtUtc = Now.AddMinutes(-3),
+            EndedAtUtc = Now.AddMinutes(-2),
+            DurationMs = 60_000,
+            EvidenceIntegrity = "VERIFIED",
+            Steps = [new RunnerStepSource { CaseId = "F3-P001-LANDING", State = "PASSED" }],
+            Provenance = new RunnerProvenanceSource { RunOrigin = "MANUAL" }
+        };
+        var runs = Round("mon_77777777777777777777777777777777", "FAILED", "VERIFIED")
+            .Concat([scheduled, direct])
+            .ToArray();
+
+        var overview = Aggregate(Source(runs));
+
+        var serviceEntry = overview.Checks.Single(check => check.Key == "service-entry");
+        Assert.Equal(PublicStatusState.HEALTHY, serviceEntry.State);
+        Assert.Equal(Now.AddMinutes(-2), serviceEntry.CheckedAtUtc);
+        Assert.Equal(PublicStatusState.HEALTHY, serviceEntry.RecentStates[0]);
+        Assert.Equal(Now.AddMinutes(-2), overview.LastCompleteCheckAtUtc);
+        var recent = overview.RecentRounds[0];
+        Assert.Equal(PublicStatusState.HEALTHY, recent.State);
+        Assert.Equal(1, recent.CoveredChecks);
+        Assert.Equal(1, recent.TotalChecks);
     }
 
     [Fact]

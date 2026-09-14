@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { RotateCcw, X } from "lucide-react";
 import { getCheckDetail, type CheckDetail, type CheckKey } from "../api";
 import { CHECK_NAMES, formatDateTime, formatDuration } from "../statusPresentation";
+import { HistoryBar } from "./HistoryBar";
 import { StateMark } from "./StateMark";
 
 interface CheckDetailDialogProps {
@@ -104,6 +105,11 @@ export function CheckDetailDialog({ checkKey, onClose }: CheckDetailDialogProps)
                     <dd>{formatDuration(detail.duration_ms)}</dd>
                   </div>
                 </dl>
+              </div>
+
+              <div className="detail-history">
+                <h3>近 14 天运行情况</h3>
+                <HistoryBar days={detail.history_days ?? []} compact label={`${CHECK_NAMES[checkKey]}历史`} />
               </div>
 
               <div className="detail-steps">

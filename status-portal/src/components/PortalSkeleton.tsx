@@ -19,6 +19,16 @@ export function PortalSkeleton() {
           </div>
         </div>
       </section>
+      <section className="latest-checks-section" aria-hidden="true">
+        <div className="skeleton skeleton--section-title" />
+        <div className="latest-check-list skeleton-panel">
+          {Array.from({ length: 8 }, (_, index) => (
+            <div className="skeleton-history-row" key={index}>
+              <div className="skeleton skeleton--copy" />
+            </div>
+          ))}
+        </div>
+      </section>
       <section className="metrics-grid" aria-hidden="true">
         {Array.from({ length: 4 }, (_, index) => (
           <div className="metric-card skeleton-panel" key={index}>
@@ -32,13 +42,7 @@ export function PortalSkeleton() {
         <div className="skeleton skeleton--section-title" />
         <div className="status-history-panel skeleton-history-panel">
           <div className="history-bar skeleton-history-bar"><div className="skeleton skeleton--label" /><div className="skeleton skeleton--history-track" /></div>
-          <div className="component-history-list">
-          {Array.from({ length: 7 }, (_, index) => (
-            <div className="component-history skeleton-history-row" key={index}>
-              <div className="skeleton skeleton--copy" />
-            </div>
-          ))}
-          </div>
+          <div className="skeleton-history-row"><div className="skeleton skeleton--copy" /></div>
         </div>
       </section>
     </main>

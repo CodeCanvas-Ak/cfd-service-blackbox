@@ -338,6 +338,97 @@ a:focus-visible {
   gap: 14px;
 }
 
+.latest-checks-section {
+  display: grid;
+}
+
+.latest-check-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  overflow: hidden;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  list-style: none;
+}
+
+.latest-check-list li:nth-child(n + 3) {
+  border-top: 1px solid #edf0ed;
+}
+
+.latest-check-list li:nth-child(odd) {
+  border-right: 1px solid #edf0ed;
+}
+
+.latest-check-list button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 18px;
+  width: 100%;
+  padding: 16px 18px;
+  border: 0;
+  color: var(--ink);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.latest-check-list button:hover {
+  background: #f6f9f6;
+}
+
+.latest-check-list button:active {
+  background: #edf3ee;
+}
+
+.latest-check-list button:focus-visible {
+  position: relative;
+  z-index: 1;
+  outline: 2px solid rgba(36, 95, 67, 0.45);
+  outline-offset: -2px;
+}
+
+.latest-check-copy {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+}
+
+.latest-check-copy strong {
+  font-size: 14px;
+}
+
+.latest-check-copy > span {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.latest-check-meta {
+  display: grid;
+  justify-items: end;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.latest-check-chevron {
+  color: #7d8b82;
+  transition: transform 120ms ease;
+}
+
+.latest-check-list button:hover .latest-check-chevron {
+  transform: translateX(2px);
+}
+
 .status-history-section {
   margin-top: 30px;
 }
@@ -426,34 +517,36 @@ a:focus-visible {
   font-size: 12px;
 }
 
-.component-history-list {
+.authentication-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 18px;
+  padding: 17px 22px;
   border-top: 1px solid #edf0ed;
 }
 
-.component-history {
-  border-bottom: 1px solid #edf0ed;
+.authentication-summary > div:first-child {
+  display: grid;
+  gap: 5px;
 }
 
-.component-history:last-child { border-bottom: 0; }
+.authentication-summary strong { font-size: 14px; }
 
-.component-history summary {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 12px;
-  padding: 15px 22px;
-  cursor: pointer;
-  list-style-position: inside;
+.authentication-summary p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
 }
 
-.component-history summary::marker { color: #809087; }
-.component-history-name { font-size: 14px; font-weight: 700; }
-.component-history-count { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-
-.component-history-body {
+.authentication-summary-meta {
   display: grid;
-  gap: 2px;
-  padding: 0 22px 18px 42px;
+  justify-items: end;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 
 .auth-browser-panel {
@@ -676,8 +769,12 @@ a:focus-visible {
   background: #f5f7f5;
 }
 
+.detail-history,
 .detail-steps { padding-top: 22px; }
+.detail-history { border-bottom: 1px solid #e8ece9; }
+.detail-history h3,
 .detail-steps h3 { margin: 0 0 13px; font-size: 15px; }
+.detail-history .history-bar { padding-inline: 0; }
 .detail-steps ol { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
 
 .detail-steps li {
@@ -847,6 +944,14 @@ a:focus-visible {
   .metric-card { padding: 19px; }
   .section-heading { align-items: flex-start; flex-direction: column; gap: 7px; }
   .section-heading > p { text-align: left; }
+  .latest-check-list { grid-template-columns: 1fr; }
+  .latest-check-list li:nth-child(n + 2) { border-top: 1px solid #edf0ed; }
+  .latest-check-list li:nth-child(odd) { border-right: 0; }
+  .latest-check-list button { grid-template-columns: minmax(0, 1fr) auto; gap: 12px; }
+  .latest-check-meta { grid-column: 1; grid-row: 2; justify-items: start; }
+  .latest-check-chevron { grid-column: 2; grid-row: 1 / span 2; }
+  .authentication-summary { grid-template-columns: 1fr; }
+  .authentication-summary-meta { justify-items: start; }
   .stale-notice { align-items: flex-start; flex-direction: column; }
   .round-list li { grid-template-columns: auto minmax(0, 1fr); }
   .round-list .state-mark { grid-column: 2; }

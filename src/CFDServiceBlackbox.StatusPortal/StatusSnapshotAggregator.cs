@@ -94,17 +94,54 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
                 .ToArray();
         }
         var recentRounds = rounds.Select(round => new StatusRecentRound(
-            round.State,
-            round.CompletedAt ?? round.SortTime,
-            round.DurationMs,
-            round.SelectedRuns.Count,
-            PublicCheckCatalog.All.Count)).ToArray();
+                round.State,
+                round.CompletedAt ?? round.SortTime,
+                round.DurationMs,
+                round.SelectedRuns.Count,
+                PublicCheckCatalog.All.Count))
+            .Concat(latestScheduledRun is null
+                ? []
+                : [new StatusRecentRound(
+                    StateFor(latestScheduledRun, null),
+                    latestScheduledRun.EndedAtUtc ?? latestScheduledRun.StartedAtUtc,
+                    latestScheduledRun.DurationMs,
+                    PublicCheckCatalog.All.Count(definition =>
+                        StateForScheduled(definition, latestScheduledRun) != PublicStatusState.UNKNOWN),
+                    PublicCheckCatalog.All.Count)])
+            .Concat(independentRuns
+                .Where(run => IsTerminal(run.State))
+                .Select(run => new StatusRecentRound(
+                    StateFor(run, null),
+                    RunTime(run),
+                    run.DurationMs,
+                    1,
+                    1)))
+            .OrderByDescending(round => round.CheckedAtUtc)
+            .Take(5)
+            .ToArray();
+        var latestCompleteCheckAtUtc = new DateTimeOffset?[]
+            {
+                latestComplete?.CompletedAt,
+                latestScheduledRun is not null && IsTerminal(latestScheduledRun.State)
+                    ? RunTime(latestScheduledRun)
+                    : null,
+                independentRuns
+                    .Where(run => IsTerminal(run.State))
+                    .Select(RunTime)
+                    .MaxOrNull()
+            }
+            .Where(value => value.HasValue)
+            .Select(value => value!.Value)
+            .MaxOrNull();
         var (headline, summary) = PublicCopy.For(state);
         var historyEntries = allRounds.Select(round => (round.SortTime, round.State)).ToList();
         if (latestScheduledRun is not null)
         {
             var scheduledDate = latestScheduledRun.EndedAtUtc ?? latestScheduledRun.StartedAtUtc;
-            historyEntries.AddRange(checkSummaries.Select(check => (scheduledDate, check.State)));
+            historyEntries.AddRange(PublicCheckCatalog.All
+                .Select(definition => StateForScheduled(definition, latestScheduledRun))
+                .Where(scheduledState => scheduledState != PublicStatusState.UNKNOWN)
+                .Select(scheduledState => (scheduledDate, scheduledState)));
         }
         historyEntries.AddRange(independentRuns.Select(run =>
             (run.EndedAtUtc ?? run.StartedAtUtc, StateFor(run, null))));
@@ -121,15 +158,13 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             now,
             sourceDataAtUtc,
             validUntil,
-            scheduledPlan.State == PublicStatusState.HEALTHY && scheduledPlan.EvidenceVerified
-                ? scheduledPlan.CheckedAtUtc
-                : latestComplete?.CompletedAt,
+            latestCompleteCheckAtUtc,
             latestScheduledRun is not null
                 ? checkSummaries.Count(check => check.State != PublicStatusState.UNKNOWN)
                 : latest?.SelectedRuns.Count ?? 0,
             PublicCheckCatalog.All.Count,
-            rounds.Count(round => round.State == PublicStatusState.HEALTHY),
-            rounds.Length,
+            recentRounds.Count(round => round.State == PublicStatusState.HEALTHY),
+            recentRounds.Length,
             environmentReady,
             evidenceHealthy,
             recentRounds,
@@ -379,28 +414,44 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             .OrderByDescending(run => run.EndedAtUtc ?? run.StartedAtUtc)
             .FirstOrDefault();
         var scheduledState = StateForScheduled(definition, scheduledRun);
-        var scheduledIsNewerThanMonitor = scheduledRun is not null &&
-            (monitorRun is null || RunTime(scheduledRun) >= RunTime(monitorRun));
-        var useScheduled = scheduledState != PublicStatusState.UNKNOWN && scheduledIsNewerThanMonitor;
-        var latestRun = useScheduled ? scheduledRun : monitorRun ?? directRun;
+        var latestRun = new[]
+            {
+                monitorRun,
+                directRun,
+                scheduledState == PublicStatusState.UNKNOWN ? null : scheduledRun
+            }
+            .Where(run => run is not null)
+            .OrderByDescending(run => RunTime(run!))
+            .FirstOrDefault();
+        var useScheduled = scheduledRun is not null && ReferenceEquals(latestRun, scheduledRun);
+        var useMonitor = monitorRun is not null && ReferenceEquals(latestRun, monitorRun);
         var state = useScheduled
             ? scheduledState
-            : monitorRun is not null ? StateFor(monitorRun, latest)
-                : directRun is not null ? StateFor(directRun, null)
+            : latestRun is not null ? StateFor(latestRun, useMonitor ? latest : null)
                 : StateFor(null, latest);
         state = NormalizeCheckState(definition, state);
+        var selectedRound = useMonitor || latestRun is null ? latest : null;
         var reason = useScheduled
             ? ReasonForScheduled(scheduledState)
-            : ReasonFor(latestRun, latest);
-        var recentStates = rounds.Select(round => NormalizeCheckState(definition, StateFor(round.RunFor(definition.ScenarioId), round))).ToList();
-        if (scheduledRun is not null)
-            recentStates.Insert(0, scheduledState);
+            : ReasonFor(latestRun, selectedRound);
+        var recentStates = rounds
+            .Select(round => (round.SortTime, State: NormalizeCheckState(definition, StateFor(round.RunFor(definition.ScenarioId), round))))
+            .Concat(scheduledRun is not null && scheduledState != PublicStatusState.UNKNOWN
+                ? [(RunTime(scheduledRun), scheduledState)]
+                : [])
+            .Concat(sourceRuns
+                .Where(run => IsIndependentPublicRun(run) && IsRunForDefinition(definition, run))
+                .Select(run => (RunTime(run), State: NormalizeCheckState(definition, StateFor(run, null)))))
+            .OrderByDescending(item => item.Item1)
+            .Take(5)
+            .Select(item => item.State)
+            .ToList();
         var effectiveRun = latestRun;
-        var steps = BuildSafeSteps(definition, effectiveRun, latest);
+        var steps = BuildSafeSteps(definition, effectiveRun, selectedRound);
         var historyEntries = allRounds
             .Select(round => (round.SortTime, State: NormalizeCheckState(definition, StateFor(round.RunFor(definition.ScenarioId), round))))
             .ToList();
-        if (scheduledRun is not null)
+        if (scheduledRun is not null && scheduledState != PublicStatusState.UNKNOWN)
             historyEntries.Add((scheduledRun.EndedAtUtc ?? scheduledRun.StartedAtUtc, scheduledState));
         historyEntries.AddRange(sourceRuns
             .Where(run => IsIndependentPublicRun(run) && IsRunForDefinition(definition, run))
@@ -507,13 +558,13 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
     {
         if (run is null) return PublicStatusState.UNKNOWN;
         if (run.State is "PENDING" or "RUNNING") return PublicStatusState.CHECKING;
-        if (!string.Equals(run.State, "PASSED", StringComparison.OrdinalIgnoreCase))
-            return PublicStatusState.ATTENTION;
         var states = run.Steps
             .Where(step => !string.IsNullOrWhiteSpace(step.CaseId) && ScheduledCaseBelongsTo(definition, step.CaseId!))
             .Select(step => StateForStep(step.State))
             .ToArray();
         if (states.Length == 0) return PublicStatusState.UNKNOWN;
+        if (!string.Equals(run.State, "PASSED", StringComparison.OrdinalIgnoreCase))
+            return PublicStatusState.ATTENTION;
         if (states.Contains(PublicStatusState.ATTENTION)) return PublicStatusState.ATTENTION;
         if (states.Contains(PublicStatusState.CHECKING)) return PublicStatusState.CHECKING;
         return states.All(state => state == PublicStatusState.HEALTHY)

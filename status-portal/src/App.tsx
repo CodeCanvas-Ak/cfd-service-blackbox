@@ -3,6 +3,7 @@ import {
   Activity,
   CalendarClock,
   CheckCheck,
+  ChevronRight,
   History,
   RotateCcw,
   ShieldCheck,
@@ -45,12 +46,45 @@ function MetricCard({ icon: Icon, label, value, hint }: {
   );
 }
 
-function StatusHistorySection({ checks, overviewDays, authenticatedBrowser, stale, onOpen }: {
+function LatestCheckResults({ checks, stale, onOpen }: {
   checks: CheckSummary[];
+  stale: boolean;
+  onOpen: (key: CheckKey) => void;
+}) {
+  return (
+    <section className="latest-checks-section" aria-labelledby="latest-checks-title">
+      <div className="section-heading">
+        <div>
+          <p className="eyebrow">最近一次运行结果</p>
+          <h2 id="latest-checks-title">八项检查结果</h2>
+        </div>
+        <p>点击检查项查看测试内容与断言</p>
+      </div>
+      <ol className="latest-check-list">
+        {checks.map((check) => (
+          <li key={check.key}>
+            <button type="button" onClick={() => onOpen(check.key)} aria-label={`查看${CHECK_NAMES[check.key]}详情`}>
+              <span className="latest-check-copy">
+                <strong>{CHECK_NAMES[check.key]}</strong>
+                <span>{check.reason || "尚未获得这项检查的有效结果。"}</span>
+              </span>
+              <span className="latest-check-meta">
+                <span>{formatDateTime(check.checked_at_utc)}</span>
+                <StateMark state={stale ? "UNKNOWN" : check.state} compact />
+              </span>
+              <ChevronRight className="latest-check-chevron" aria-hidden="true" size={18} />
+            </button>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+function StatusHistorySection({ overviewDays, authenticatedBrowser, stale }: {
   overviewDays: StatusHistoryDay[];
   authenticatedBrowser: StatusOverview["authenticated_browser"];
   stale: boolean;
-  onOpen: (key: CheckKey) => void;
 }) {
   return (
     <section className="status-history-section" aria-labelledby="history-title">
@@ -62,27 +96,7 @@ function StatusHistorySection({ checks, overviewDays, authenticatedBrowser, stal
       </div>
       <div className="status-history-panel">
         <HistoryBar days={overviewDays} stale={stale} />
-        <div className="component-history-list">
-          {checks.map((check) => (
-            <details className="component-history" key={check.key}>
-              <summary>
-                <span className="component-history-name">{CHECK_NAMES[check.key]}</span>
-                <StateMark state={stale ? "UNKNOWN" : check.state} compact />
-                <span className="component-history-count">{(check.history_days ?? []).reduce((count, day) => count + day.total_runs, 0)} 次</span>
-              </summary>
-              <div className="component-history-body">
-                <HistoryBar
-                  days={check.history_days ?? []}
-                  stale={stale}
-                  compact
-                  label={`${CHECK_NAMES[check.key]}历史`}
-                  onDayClick={() => onOpen(check.key)}
-                />
-              </div>
-            </details>
-          ))}
-          {authenticatedBrowser ? <AuthenticationHistory status={authenticatedBrowser} stale={stale} /> : null}
-        </div>
+        {authenticatedBrowser ? <AuthenticationHistory status={authenticatedBrowser} stale={stale} /> : null}
       </div>
     </section>
   );
@@ -129,9 +143,21 @@ export function App() {
   const visibleState: PublicState = stale ? "UNKNOWN" : data.state;
   const presentation = STATE_PRESENTATION[visibleState];
   const scheduledPlan = data.scheduled_plan;
-  const latestCompleteValue = scheduledPlan?.state === "HEALTHY" && scheduledPlan.evidence_verified
-    ? "正常"
-      : formatDateTime(data.last_complete_check_at_utc);
+  const terminalScheduledPlan = scheduledPlan?.state === "HEALTHY" || scheduledPlan?.state === "ATTENTION"
+    ? scheduledPlan
+    : null;
+  // A terminal run is useful even when it needs attention or stopped early.
+  const latestCheckAt = [terminalScheduledPlan?.checked_at_utc, data.last_complete_check_at_utc]
+    .filter((value): value is string => Boolean(value))
+    .sort((left, right) => new Date(right).getTime() - new Date(left).getTime())[0] ?? null;
+  const latestCheckValue = formatDateTime(latestCheckAt);
+  const latestCheckState = data.recent_rounds.find((round) => round.checked_at_utc === latestCheckAt)?.state ??
+    (terminalScheduledPlan?.checked_at_utc === latestCheckAt ? terminalScheduledPlan.state : null);
+  const latestCheckHint = latestCheckState
+    ? `结果：${STATE_PRESENTATION[latestCheckState].shortLabel}`
+    : latestCheckAt
+      ? "最近一次检查"
+      : undefined;
   const runtimeEvidence = stale || data.state === "UNKNOWN"
     ? "状态未知"
     : data.environment_ready && data.evidence_healthy
@@ -141,6 +167,30 @@ export function App() {
       : "需关注";
   const recentThreeDays = (data.history_days ?? []).slice(-3);
   const recentThreeDayRuns = recentThreeDays.reduce((sum, day) => sum + day.total_runs, 0);
+  const recentThreeDayHealthyRuns = recentThreeDays.reduce((sum, day) => sum + day.healthy_runs, 0);
+  const recentRounds = (() => {
+    const rounds = [...data.recent_rounds];
+    // Scheduled runs are the canonical full-suite result. Older snapshots may
+    // not include them in recent_rounds, so add the latest one for continuity.
+    if (terminalScheduledPlan?.checked_at_utc && !rounds.some((round) => round.checked_at_utc === terminalScheduledPlan.checked_at_utc)) {
+      rounds.push({
+        state: terminalScheduledPlan.state,
+        checked_at_utc: terminalScheduledPlan.checked_at_utc,
+        duration_ms: null,
+        covered_checks: data.covered_checks,
+        total_checks: data.total_checks,
+      });
+    }
+    return rounds
+      .sort((left, right) => (right.checked_at_utc ?? "").localeCompare(left.checked_at_utc ?? ""))
+      .slice(0, 5);
+  })();
+  const meaningfulRecentRounds = recentRounds.filter((round) => round.state !== "UNKNOWN");
+  const recentRoundNameByTimestamp = new Map(
+    checks
+      .filter((check) => check.checked_at_utc)
+      .map((check) => [check.checked_at_utc as string, CHECK_NAMES[check.key]]),
+  );
 
   return (
     <div className="portal-shell">
@@ -164,7 +214,7 @@ export function App() {
             </div>
             <div>
               <dt>本次状态有效至</dt>
-              <dd>{formatDateTime(data.valid_until_utc)}</dd>
+              <dd>{data.valid_until_utc ? formatDateTime(data.valid_until_utc) : "需复核后确认"}</dd>
             </div>
           </dl>
         </section>
@@ -178,6 +228,8 @@ export function App() {
             </button>
           </div>
         ) : null}
+
+        <LatestCheckResults checks={checks} stale={stale} onOpen={setSelectedCheck} />
 
         <section aria-labelledby="metrics-title">
           <div className="section-heading">
@@ -194,15 +246,15 @@ export function App() {
             />
             <MetricCard
               icon={CalendarClock}
-              label="最近完整检查"
-              value={latestCompleteValue}
-              hint={scheduledPlan?.checked_at_utc ? `完成：${formatDateTime(scheduledPlan.checked_at_utc)}` : undefined}
+              label="最近一次检查"
+              value={latestCheckValue}
+              hint={latestCheckHint}
             />
             <MetricCard
               icon={History}
-              label="近三天检查次数"
-              value={`${recentThreeDayRuns} 次`}
-              hint="最近三天所有检查轮次"
+              label="近三天正常结果"
+              value={`${recentThreeDayHealthyRuns} / ${recentThreeDayRuns}`}
+              hint="正常结果 / 全部结果"
             />
             <MetricCard
               icon={ShieldCheck}
@@ -210,26 +262,26 @@ export function App() {
               value={runtimeEvidence}
             />
           </div>
-          <StatusHistorySection checks={checks} overviewDays={data.history_days ?? []} authenticatedBrowser={data.authenticated_browser} stale={stale} onOpen={setSelectedCheck} />
+          <StatusHistorySection overviewDays={data.history_days ?? []} authenticatedBrowser={data.authenticated_browser} stale={stale} />
         </section>
 
         <section className="recent-section" aria-labelledby="recent-title">
           <div className="section-heading">
             <div>
               <p className="eyebrow">近期记录</p>
-              <h2 id="recent-title">最近检查轮次</h2>
+              <h2 id="recent-title">最近完成的检查</h2>
             </div>
           </div>
-          {data.recent_rounds.length === 0 ? (
-            <p className="empty-state">尚无可展示的近期检查记录。</p>
+          {meaningfulRecentRounds.length === 0 ? (
+            <p className="empty-state">暂无已完成且结果明确的检查记录。</p>
           ) : (
             <ol className="round-list">
-              {data.recent_rounds.slice(0, 5).map((round, index) => (
+              {meaningfulRecentRounds.map((round, index) => (
                 <li key={`${round.checked_at_utc ?? "unknown"}-${index}`}>
                   <span className="round-number">{index + 1}</span>
                   <div className="round-copy">
-                    <strong>{formatDateTime(round.checked_at_utc)}</strong>
-                    <span>{round.covered_checks} / {round.total_checks} 项 · {formatDuration(round.duration_ms)}</span>
+                    <strong>{recentRoundNameByTimestamp.get(round.checked_at_utc ?? "") ?? "综合检查"}</strong>
+                    <span>{formatDateTime(round.checked_at_utc)} · {round.covered_checks} / {round.total_checks} 项 · {formatDuration(round.duration_ms)}</span>
                   </div>
                   <StateMark state={stale ? "UNKNOWN" : round.state} compact />
                 </li>
