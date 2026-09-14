@@ -19,7 +19,7 @@ const EMPTY_DAY = (date: string): StatusHistoryDay => ({
   unknown_runs: 0,
 });
 
-function formatDay(date: string): string {
+export function formatHistoryDay(date: string): string {
   const parsed = new Date(`${date}T00:00:00+08:00`);
   return Number.isNaN(parsed.getTime()) ? date : new Intl.DateTimeFormat("zh-CN", {
     timeZone: "Asia/Shanghai", month: "short", day: "numeric", weekday: "short",
@@ -59,15 +59,15 @@ export function HistoryBar({ days, stale = false, compact = false, label = "状�
           const state = stateFor(day, stale);
           const presentation = STATE_PRESENTATION[state];
           const isPlaceholder = day.date.startsWith("unknown-");
-          const labelText = isPlaceholder ? "暂无记录" : `${formatDay(day.date)}：${presentation.shortLabel}，${day.total_runs} 次`;
+          const labelText = isPlaceholder ? "暂无记录" : `${formatHistoryDay(day.date)}：${presentation.shortLabel}，${day.total_runs} 次`;
           const className = `history-bar-day history-bar-day--${presentation.tone}${isPlaceholder ? " is-placeholder" : ""}${onDayClick && !isPlaceholder ? " is-clickable" : ""}`;
           return onDayClick && !isPlaceholder ? (
             <button
               className={className}
               key={`${day.date}-${index}`}
               type="button"
-              title={`${labelText}，点击查看当前测试项`}
-              aria-label={`${labelText}，点击查看当前测试项`}
+              title={`${labelText}，点击查看当天情况`}
+              aria-label={`${labelText}，点击查看当天情况`}
               onClick={() => onDayClick(day)}
             />
           ) : (
@@ -83,7 +83,7 @@ export function HistoryBar({ days, stale = false, compact = false, label = "状�
         })}
       </div>
       {normalized.length > 0 ? (
-        <div className="history-bar-range"><span>{formatDay(normalized[0].date)}</span><span>{formatDay(normalized[normalized.length - 1].date)}</span></div>
+        <div className="history-bar-range"><span>{formatHistoryDay(normalized[0].date)}</span><span>{formatHistoryDay(normalized[normalized.length - 1].date)}</span></div>
       ) : <p className="history-bar-empty">暂无可展示的历史记录</p>}
     </div>
   );
