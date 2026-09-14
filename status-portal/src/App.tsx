@@ -8,9 +8,14 @@ import {
   RotateCcw,
   ShieldCheck,
 } from "lucide-react";
-import { CHECK_KEYS, type CheckKey, type CheckSummary, type PublicState, type StatusHistoryDay, type StatusOverview } from "./api";
+import { CHECK_KEYS, type CheckKey, type CheckSummary, type StatusHistoryDay, type StatusOverview } from "./api";
 import { CheckDetailDialog } from "./components/CheckDetailDialog";
-import { AuthenticationHistory } from "./components/AuthenticatedBrowserStatus";
+import {
+  AuthenticationDetailDialog,
+  authenticationSummary,
+  loginState,
+} from "./components/AuthenticatedBrowserStatus";
+import { DayHistoryDialog } from "./components/DayHistoryDialog";
 import { HistoryBar } from "./components/HistoryBar";
 import { PortalSkeleton } from "./components/PortalSkeleton";
 import { StateMark } from "./components/StateMark";
@@ -46,19 +51,21 @@ function MetricCard({ icon: Icon, label, value, hint }: {
   );
 }
 
-function LatestCheckResults({ checks, stale, onOpen }: {
+function LatestCheckResults({ checks, authenticatedBrowser, stale, onOpen, onOpenAuthentication }: {
   checks: CheckSummary[];
+  authenticatedBrowser: StatusOverview["authenticated_browser"];
   stale: boolean;
   onOpen: (key: CheckKey) => void;
+  onOpenAuthentication: () => void;
 }) {
+  const authenticationState = stale || !authenticatedBrowser ? "UNKNOWN" : loginState(authenticatedBrowser);
   return (
     <section className="latest-checks-section" aria-labelledby="latest-checks-title">
       <div className="section-heading">
         <div>
           <p className="eyebrow">最近一次运行结果</p>
-          <h2 id="latest-checks-title">八项检查结果</h2>
+          <h1 id="latest-checks-title">九项检查结果</h1>
         </div>
-        <p>点击检查项查看测试内容与断言</p>
       </div>
       <ol className="latest-check-list">
         {checks.map((check) => (
@@ -76,15 +83,34 @@ function LatestCheckResults({ checks, stale, onOpen }: {
             </button>
           </li>
         ))}
+        <li>
+          <button type="button" onClick={onOpenAuthentication} aria-label="查看SSO 登录认证详情">
+            <span className="latest-check-copy">
+              <strong>SSO 登录认证</strong>
+              <span>
+                {stale
+                  ? "当前无法确认最新的登录认证状态。"
+                  : authenticatedBrowser
+                    ? authenticationSummary(authenticatedBrowser)
+                    : "尚未获得认证浏览器监测结果。"}
+              </span>
+            </span>
+            <span className="latest-check-meta">
+              <span>{formatDateTime(authenticatedBrowser?.observed_at_utc)}</span>
+              <StateMark state={authenticationState} compact />
+            </span>
+            <ChevronRight className="latest-check-chevron" aria-hidden="true" size={18} />
+          </button>
+        </li>
       </ol>
     </section>
   );
 }
 
-function StatusHistorySection({ overviewDays, authenticatedBrowser, stale }: {
+function StatusHistorySection({ overviewDays, stale, onDayClick }: {
   overviewDays: StatusHistoryDay[];
-  authenticatedBrowser: StatusOverview["authenticated_browser"];
   stale: boolean;
+  onDayClick: (day: StatusHistoryDay) => void;
 }) {
   return (
     <section className="status-history-section" aria-labelledby="history-title">
@@ -95,8 +121,7 @@ function StatusHistorySection({ overviewDays, authenticatedBrowser, stale }: {
         </div>
       </div>
       <div className="status-history-panel">
-        <HistoryBar days={overviewDays} stale={stale} />
-        {authenticatedBrowser ? <AuthenticationHistory status={authenticatedBrowser} stale={stale} /> : null}
+        <HistoryBar days={overviewDays} stale={stale} onDayClick={onDayClick} />
       </div>
     </section>
   );
@@ -105,7 +130,11 @@ function StatusHistorySection({ overviewDays, authenticatedBrowser, stale }: {
 export function App() {
   const { data, error, initialLoading, refreshing, refresh } = useStatusOverview();
   const [selectedCheck, setSelectedCheck] = useState<CheckKey | null>(null);
+  const [selectedHistoryDay, setSelectedHistoryDay] = useState<StatusHistoryDay | null>(null);
+  const [authenticationOpen, setAuthenticationOpen] = useState(false);
   const closeDialog = useCallback(() => setSelectedCheck(null), []);
+  const closeHistoryDay = useCallback(() => setSelectedHistoryDay(null), []);
+  const closeAuthenticationDialog = useCallback(() => setAuthenticationOpen(false), []);
 
   const checks = useMemo(() => {
     const byKey = new Map(data?.checks.map((check) => [check.key, check]));
@@ -140,8 +169,6 @@ export function App() {
   }
 
   const stale = Boolean(error) || !data.source_available;
-  const visibleState: PublicState = stale ? "UNKNOWN" : data.state;
-  const presentation = STATE_PRESENTATION[visibleState];
   const scheduledPlan = data.scheduled_plan;
   const terminalScheduledPlan = scheduledPlan?.state === "HEALTHY" || scheduledPlan?.state === "ATTENTION"
     ? scheduledPlan
@@ -168,6 +195,9 @@ export function App() {
   const recentThreeDays = (data.history_days ?? []).slice(-3);
   const recentThreeDayRuns = recentThreeDays.reduce((sum, day) => sum + day.total_runs, 0);
   const recentThreeDayHealthyRuns = recentThreeDays.reduce((sum, day) => sum + day.healthy_runs, 0);
+  const authenticatedResultCount = data.authenticated_browser && loginState(data.authenticated_browser) !== "UNKNOWN" ? 1 : 0;
+  const resultCoverage = data.covered_checks + authenticatedResultCount;
+  const totalResultCount = data.total_checks + 1;
   const recentRounds = (() => {
     const rounds = [...data.recent_rounds];
     // Scheduled runs are the canonical full-suite result. Older snapshots may
@@ -196,29 +226,6 @@ export function App() {
     <div className="portal-shell">
       <SiteHeader refreshing={refreshing} />
       <main className="portal-main">
-        <section className={`status-hero status-hero--${presentation.tone}`} aria-labelledby="overall-status-title">
-          <div className="hero-copy">
-            <p className="eyebrow">当前概览</p>
-            <StateMark state={visibleState} />
-            <h1 id="overall-status-title">{stale ? presentation.label : data.headline || presentation.label}</h1>
-            <p>
-              {stale
-                ? "状态数据刷新失败，以下内容来自上一次成功获取的记录。请勿将其视为当前结论。"
-                : data.summary}
-            </p>
-          </div>
-          <dl className="freshness-panel">
-            <div>
-              <dt>数据更新时间</dt>
-              <dd>{formatDateTime(data.source_data_at_utc ?? data.generated_at_utc)}</dd>
-            </div>
-            <div>
-              <dt>本次状态有效至</dt>
-              <dd>{data.valid_until_utc ? formatDateTime(data.valid_until_utc) : "需复核后确认"}</dd>
-            </div>
-          </dl>
-        </section>
-
         {stale ? (
           <div className="stale-notice" role="alert">
             <span>当前无法确认最新状态，页面正保留上一次记录。</span>
@@ -229,7 +236,13 @@ export function App() {
           </div>
         ) : null}
 
-        <LatestCheckResults checks={checks} stale={stale} onOpen={setSelectedCheck} />
+        <LatestCheckResults
+          checks={checks}
+          authenticatedBrowser={data.authenticated_browser}
+          stale={stale}
+          onOpen={setSelectedCheck}
+          onOpenAuthentication={() => setAuthenticationOpen(true)}
+        />
 
         <section aria-labelledby="metrics-title">
           <div className="section-heading">
@@ -241,8 +254,9 @@ export function App() {
           <div className="metrics-grid">
             <MetricCard
               icon={CheckCheck}
-              label="已确认的检查项"
-              value={`${data.covered_checks} 项 / 共 ${data.total_checks} 项`}
+              label="已获得结果"
+              value={`${resultCoverage} 项 / 共 ${totalResultCount} 项`}
+              hint="8 项固定检查 + 1 项独立 SSO 登录认证"
             />
             <MetricCard
               icon={CalendarClock}
@@ -262,7 +276,11 @@ export function App() {
               value={runtimeEvidence}
             />
           </div>
-          <StatusHistorySection overviewDays={data.history_days ?? []} authenticatedBrowser={data.authenticated_browser} stale={stale} />
+          <StatusHistorySection
+            overviewDays={data.history_days ?? []}
+            stale={stale}
+            onDayClick={setSelectedHistoryDay}
+          />
         </section>
 
         <section className="recent-section" aria-labelledby="recent-title">
@@ -293,6 +311,18 @@ export function App() {
       </main>
 
       {selectedCheck ? <CheckDetailDialog checkKey={selectedCheck} onClose={closeDialog} /> : null}
+      {authenticationOpen ? (
+        <AuthenticationDetailDialog status={data.authenticated_browser} stale={stale} onClose={closeAuthenticationDialog} />
+      ) : null}
+      {selectedHistoryDay ? (
+        <DayHistoryDialog
+          day={selectedHistoryDay}
+          checks={checks}
+          authenticatedBrowser={data.authenticated_browser}
+          stale={stale}
+          onClose={closeHistoryDay}
+        />
+      ) : null}
     </div>
   );
 }

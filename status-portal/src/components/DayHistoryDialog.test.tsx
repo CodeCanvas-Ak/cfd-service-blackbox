@@ -1,0 +1,113 @@
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { AuthenticatedBrowserStatus, CheckSummary, StatusHistoryDay } from "../api";
+import { DayHistoryDialog } from "./DayHistoryDialog";
+
+const selectedDay: StatusHistoryDay = {
+  date: "2026-09-07",
+  state: "ATTENTION",
+  total_runs: 3,
+  healthy_runs: 2,
+  attention_runs: 1,
+  checking_runs: 0,
+  unknown_runs: 0,
+};
+
+const checkHistory: StatusHistoryDay = {
+  ...selectedDay,
+  state: "HEALTHY",
+  total_runs: 2,
+  healthy_runs: 2,
+  attention_runs: 0,
+};
+
+const checks: CheckSummary[] = [{
+  key: "service-entry",
+  name: "服务入口",
+  state: "HEALTHY",
+  checked_at_utc: "2026-09-07T01:58:00Z",
+  duration_ms: 320,
+  reason: "入口响应符合固定检查要求。",
+  recent_states: ["HEALTHY"],
+  history_days: [checkHistory],
+}];
+
+const authenticatedBrowser: AuthenticatedBrowserStatus = {
+  result: "Pass",
+  observed_at_utc: "2026-09-07T01:59:00Z",
+  target_accessed: true,
+  profile_configured: true,
+  session_state: "AUTHENTICATED",
+  surface: {
+    unauthenticated_gate_checked: true,
+    unauthenticated_gate_passed: true,
+    authenticated_floating_checked: true,
+    authenticated_floating_visible: true,
+  },
+  identity: { authenticated: true, account_present: true, device_present: true },
+  ai: {
+    request_sent: true,
+    sse_started: true,
+    terminal_received: true,
+    tool_call_detected: false,
+    provider_or_key_input_required: false,
+    conversation_restored: true,
+  },
+  failure_stage: null,
+  summary: "登录认证检查正常。",
+};
+
+afterEach(cleanup);
+
+describe("DayHistoryDialog", () => {
+  it("shows the eight fixed checks and the SSO login result for the selected day", () => {
+    render(<DayHistoryDialog
+      day={selectedDay}
+      checks={checks}
+      authenticatedBrowser={authenticatedBrowser}
+      stale={false}
+      onClose={() => undefined}
+    />);
+
+    expect(screen.getByRole("heading", { name: /9月7日/ })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "九项检查结果" })).toBeInTheDocument();
+    expect(screen.getAllByRole("listitem")).toHaveLength(9);
+    const serviceRow = screen.getByText("服务入口").closest("li");
+    expect(within(serviceRow as HTMLElement).getByText("2 次记录：正常 2 次。")).toBeInTheDocument();
+    expect(within(serviceRow as HTMLElement).getByText("正常")).toBeInTheDocument();
+    const authRow = screen.getByText("SSO 登录认证").closest("li");
+    expect(within(authRow as HTMLElement).getByText("持久浏览器会话中的登录身份已通过认证。")).toBeInTheDocument();
+    expect(within(authRow as HTMLElement).getByText("正常")).toBeInTheDocument();
+  });
+
+  it("does not backfill the latest SSO result into a different day", () => {
+    render(<DayHistoryDialog
+      day={{ ...selectedDay, date: "2026-09-06" }}
+      checks={checks}
+      authenticatedBrowser={authenticatedBrowser}
+      stale={false}
+      onClose={() => undefined}
+    />);
+
+    const authRow = screen.getByText("SSO 登录认证").closest("li");
+    expect(within(authRow as HTMLElement).getByText("当天没有可用的 SSO 登录认证记录。")).toBeInTheDocument();
+    expect(within(authRow as HTMLElement).getByText("未知")).toBeInTheDocument();
+  });
+
+  it("fails closed when the retained snapshot is stale and closes with Escape", () => {
+    const onClose = vi.fn();
+    render(<DayHistoryDialog
+      day={selectedDay}
+      checks={checks}
+      authenticatedBrowser={authenticatedBrowser}
+      stale
+      onClose={onClose}
+    />);
+
+    const serviceRow = screen.getByText("服务入口").closest("li");
+    expect(within(serviceRow as HTMLElement).getByText("当前无法确认这一天的最新状态。")).toBeInTheDocument();
+    expect(within(serviceRow as HTMLElement).getByText("未知")).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});

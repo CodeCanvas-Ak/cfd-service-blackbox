@@ -42,7 +42,7 @@ describe("AuthenticatedBrowserStatus", () => {
     expect(screen.getByText(label)).toBeInTheDocument();
   });
 
-  it("shows the login authentication result in the independent summary", () => {
+  it("shows only the login authentication result in the summary", () => {
     render(<AuthenticatedBrowserStatus status={{
       ...BASE_STATUS,
       result: "Pass",
@@ -65,8 +65,8 @@ describe("AuthenticatedBrowserStatus", () => {
 
     expect(screen.getByText("登录认证正常")).toBeInTheDocument();
     expect(screen.getByText("SSO 登录认证")).toBeInTheDocument();
-    expect(screen.getByText("认证 Session 与固定文字 AI 流程满足脱敏监测合同。")).toBeInTheDocument();
-    expect(screen.queryByText("固定文字 AI 流程")).not.toBeInTheDocument();
+    expect(screen.getByText("持久浏览器会话中的登录身份已通过认证。")).toBeInTheDocument();
+    expect(screen.queryByText(/固定文字 AI 流程/)).not.toBeInTheDocument();
     expect(screen.queryByText("Provider / Model / API key 输入")).not.toBeInTheDocument();
   });
 
@@ -80,7 +80,8 @@ describe("AuthenticatedBrowserStatus", () => {
     }} stale={false} />);
 
     expect(screen.getByText("登录认证正常")).toBeInTheDocument();
-    expect(screen.getByText("登录状态正常，但“固定文字 AI”仍需要关注。")).toBeInTheDocument();
+    expect(screen.getByText("登录认证正常；后续浏览器检查的结果不计入本项。")).toBeInTheDocument();
+    expect(screen.queryByText(/固定文字 AI/)).not.toBeInTheDocument();
   });
 
   it("shows an unknown result when authentication is not configured", () => {
