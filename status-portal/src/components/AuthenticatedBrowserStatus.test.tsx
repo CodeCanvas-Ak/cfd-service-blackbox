@@ -42,7 +42,7 @@ describe("AuthenticatedBrowserStatus", () => {
     expect(screen.getByText(label)).toBeInTheDocument();
   });
 
-  it("shows the login authentication result in the history row", () => {
+  it("shows the login authentication result in the independent summary", () => {
     render(<AuthenticatedBrowserStatus status={{
       ...BASE_STATUS,
       result: "Pass",
@@ -60,18 +60,33 @@ describe("AuthenticatedBrowserStatus", () => {
         provider_or_key_input_required: false,
         conversation_restored: true,
       },
+      summary: "认证 Session 与固定文字 AI 流程满足脱敏监测合同。",
     }} stale={false} />);
 
     expect(screen.getByText("登录认证正常")).toBeInTheDocument();
-    expect(screen.getByText("SSO 登录认证历史")).toBeInTheDocument();
+    expect(screen.getByText("SSO 登录认证")).toBeInTheDocument();
+    expect(screen.getByText("认证 Session 与固定文字 AI 流程满足脱敏监测合同。")).toBeInTheDocument();
     expect(screen.queryByText("固定文字 AI 流程")).not.toBeInTheDocument();
     expect(screen.queryByText("Provider / Model / API key 输入")).not.toBeInTheDocument();
+  });
+
+  it("explains when login is healthy but a later browser check needs attention", () => {
+    render(<AuthenticatedBrowserStatus status={{
+      ...BASE_STATUS,
+      result: "Fail",
+      session_state: "AUTHENTICATED",
+      identity: { authenticated: true, account_present: true, device_present: true },
+      failure_stage: "固定文字 AI",
+    }} stale={false} />);
+
+    expect(screen.getByText("登录认证正常")).toBeInTheDocument();
+    expect(screen.getByText("登录状态正常，但“固定文字 AI”仍需要关注。")).toBeInTheDocument();
   });
 
   it("shows an unknown result when authentication is not configured", () => {
     render(<AuthenticatedBrowserStatus status={BASE_STATUS} stale={false} />);
     expect(screen.getByText("未配置")).toBeInTheDocument();
-    expect(screen.getByText("SSO 登录认证历史")).toBeInTheDocument();
+    expect(screen.getByText("SSO 登录认证")).toBeInTheDocument();
   });
 
   it("marks a retained snapshot as unknown after refresh failure", () => {
