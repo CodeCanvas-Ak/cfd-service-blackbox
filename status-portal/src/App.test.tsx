@@ -112,16 +112,20 @@ afterEach(() => {
 });
 
 describe("status portal", () => {
-  it("starts with a nine-result skeleton and no overview hero", () => {
+  it("starts with metrics before the nine-result skeleton and no overview hero", () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(() => new Promise<Response>(() => undefined));
 
     const { container } = render(<App />);
 
     expect(container.querySelector(".status-hero")).not.toBeInTheDocument();
     expect(container.querySelectorAll(".latest-check-list > li")).toHaveLength(9);
+    const metrics = container.querySelector(".metrics-grid");
+    const latest = container.querySelector(".latest-checks-section");
+    expect(Boolean(metrics?.compareDocumentPosition(latest as Node) &&
+      metrics.compareDocumentPosition(latest as Node) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
   });
 
-  it("puts nine directly accessible latest results first and distinguishes the independent SSO result", async () => {
+  it("puts key metrics before nine directly accessible latest results and distinguishes the independent SSO result", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(overview));
 
     render(<App />);
@@ -137,7 +141,7 @@ describe("status portal", () => {
     expect(screen.getByText("2 / 3", { selector: "strong" })).toBeInTheDocument();
     expect(screen.getByText("正常结果 / 全部结果")).toBeInTheDocument();
     expect(screen.getByText("均就绪", { selector: "strong" })).toBeInTheDocument();
-    expect(screen.getByText("SSO 登录认证")).toBeInTheDocument();
+    expect(screen.getAllByText("SSO 登录认证")).toHaveLength(2);
     expect(within(screen.getByRole("button", { name: "查看SSO 登录认证详情" })).getByText("正常")).toBeInTheDocument();
     expect(screen.queryByText("无需输入")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "查看服务入口详情" })).toBeInTheDocument();
@@ -146,7 +150,7 @@ describe("status portal", () => {
     expect(screen.getByRole("button", { name: "查看SSO 登录认证详情" })).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: /^查看.+详情$/ })).toHaveLength(9);
     const metricsHeading = screen.getByRole("heading", { name: "一眼判断运行情况" });
-    expect(Boolean(latestHeading.compareDocumentPosition(metricsHeading) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    expect(Boolean(metricsHeading.compareDocumentPosition(latestHeading) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
     expect(screen.queryByRole("link", { name: "进入验收中心" })).not.toBeInTheDocument();
     expect(screen.queryByText(/不代表完整业务验收或正式切流通过/)).not.toBeInTheDocument();
     expect(screen.queryByText(/内网只读页面/)).not.toBeInTheDocument();
@@ -194,13 +198,48 @@ describe("status portal", () => {
     const { container } = render(<App />);
 
     expect(await screen.findByRole("heading", { name: "九项检查结果" })).toBeInTheDocument();
-    expect(container.querySelectorAll(".history-bar-track")).toHaveLength(1);
-    expect(container.querySelectorAll(".history-bar-day")).toHaveLength(14);
+    expect(container.querySelectorAll(".status-history-panel > .history-bar .history-bar-track")).toHaveLength(1);
+    expect(container.querySelectorAll(".status-history-panel > .history-bar .history-bar-day")).toHaveLength(14);
+    expect(container.querySelectorAll(".component-history")).toHaveLength(9);
+    expect(container.querySelectorAll(".component-history[open]")).toHaveLength(0);
+
+    fireEvent.click(screen.getByText("服务入口", { selector: ".component-history-name" }));
+    expect(container.querySelectorAll(".component-history[open]")).toHaveLength(1);
+    const serviceHistory = screen.getByText("服务入口", { selector: ".component-history-name" }).closest("details");
+    expect(serviceHistory?.querySelectorAll(".history-bar-day")).toHaveLength(14);
+
     fireEvent.click(screen.getByRole("button", { name: "查看服务入口详情" }));
     const dialog = await screen.findByRole("dialog", { name: "服务入口" });
     expect(within(dialog).queryByText("近 14 天运行情况")).not.toBeInTheDocument();
     expect(within(dialog).queryByText("服务入口历史")).not.toBeInTheDocument();
     expect(within(dialog).getByText("测试项与断言")).toBeInTheDocument();
+  });
+
+  it("opens the selected calendar day from an individual check history bar", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(overview));
+
+    render(<App />);
+    await screen.findByRole("heading", { name: "近期每日运行情况" });
+    fireEvent.click(screen.getByText("服务入口", { selector: ".component-history-name" }));
+
+    const serviceHistory = screen.getByText("服务入口", { selector: ".component-history-name" }).closest("details");
+    const day = within(serviceHistory as HTMLElement).getByRole("button", { name: /9月13日.*点击查看当天情况/ });
+    fireEvent.click(day);
+
+    expect(screen.getByRole("dialog", { name: /9月13日/ })).toBeInTheDocument();
+  });
+
+  it("shows SSO as a ninth collapsible history without backfilling other days", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(overview));
+
+    render(<App />);
+    await screen.findByRole("heading", { name: "近期每日运行情况" });
+    fireEvent.click(screen.getByText("SSO 登录认证", { selector: ".component-history-name" }));
+
+    const authHistory = screen.getByText("SSO 登录认证", { selector: ".component-history-name" }).closest("details");
+    expect(within(authHistory as HTMLElement).getByText("正常 1 次 · 需关注 0 次 · 未知 0 次")).toBeInTheDocument();
+    expect(within(authHistory as HTMLElement).getByRole("button", { name: /9月7日.*正常，1 次/ })).toBeInTheDocument();
+    expect(within(authHistory as HTMLElement).getByRole("button", { name: /9月6日.*未知，0 次/ })).toBeInTheDocument();
   });
 
   it("distinguishes mixed history from a completely unknown day", async () => {
@@ -223,7 +262,8 @@ describe("status portal", () => {
     render(<App />);
 
     await screen.findByRole("heading", { name: "近期每日运行情况" });
-    fireEvent.click(screen.getByRole("button", { name: /9月13日.*点击查看当天情况/ }));
+    const overviewHistory = document.querySelector(".status-history-panel > .history-bar");
+    fireEvent.click(within(overviewHistory as HTMLElement).getByRole("button", { name: /9月13日.*点击查看当天情况/ }));
 
     const dialog = screen.getByRole("dialog", { name: /9月13日/ });
     expect(within(dialog).getByRole("heading", { name: "九项检查结果" })).toBeInTheDocument();

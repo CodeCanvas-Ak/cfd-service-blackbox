@@ -523,6 +523,63 @@ a:focus-visible {
   font-size: 12px;
 }
 
+.component-history-list {
+  border-top: 1px solid #edf0ed;
+}
+
+.component-history {
+  border-bottom: 1px solid #edf0ed;
+}
+
+.component-history:last-child { border-bottom: 0; }
+
+.component-history summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: 12px;
+  padding: 15px 22px;
+  cursor: pointer;
+  list-style: none;
+  transition: background-color 120ms ease;
+}
+
+.component-history summary::-webkit-details-marker { display: none; }
+
+.component-history summary:hover { background: #f6f9f6; }
+.component-history summary:active { background: #edf3ee; }
+.component-history summary:focus-visible {
+  outline: 2px solid rgba(36, 95, 67, 0.45);
+  outline-offset: -2px;
+}
+.component-history summary::marker { color: #809087; }
+.component-history-name { font-size: 14px; font-weight: 700; }
+.component-history-count {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.component-history-chevron {
+  color: #7d8b82;
+  transition: transform 120ms ease;
+}
+
+.component-history[open] .component-history-chevron { transform: rotate(180deg); }
+
+.component-history-body {
+  display: grid;
+  gap: 2px;
+  padding: 0 22px 18px 42px;
+}
+
+.component-history-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
 .authentication-summary {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -998,6 +1055,10 @@ a:focus-visible {
   .latest-check-list button { grid-template-columns: minmax(0, 1fr) auto; gap: 12px; }
   .latest-check-meta { grid-column: 1; grid-row: 2; justify-items: start; }
   .latest-check-chevron { grid-column: 2; grid-row: 1 / span 2; }
+  .component-history summary { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .component-history-count { grid-column: 1; }
+  .component-history-chevron { grid-column: 3; grid-row: 1 / span 2; }
+  .component-history-body { padding-inline: 20px; }
   .authentication-summary { grid-template-columns: 1fr; }
   .authentication-summary-meta { justify-items: start; }
   .stale-notice { align-items: flex-start; flex-direction: column; }
