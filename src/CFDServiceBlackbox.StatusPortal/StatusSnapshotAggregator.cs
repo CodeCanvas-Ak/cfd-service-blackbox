@@ -530,7 +530,7 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
         }
 
         if (safeSteps.Count == 0)
-            safeSteps.Add(new StatusCheckStep("检查结果", resultState, ResultExplanation(run)));
+            safeSteps.AddRange(BuildFallbackSteps(definition, run, resultState));
         safeSteps.Add(new StatusCheckStep(
             "证据校验",
             evidenceState,
@@ -633,6 +633,28 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
         "FAILED" or "ERROR" => "本项需要维护人员在后台查看详情。",
         _ => "结果状态暂未确认。"
     };
+
+    private static IReadOnlyList<StatusCheckStep> BuildFallbackSteps(
+        PublicCheckDefinition definition,
+        RunnerRunSource run,
+        PublicStatusState resultState)
+    {
+        if (resultState != PublicStatusState.ATTENTION)
+            return [new StatusCheckStep("检查结果", resultState, ResultExplanation(run))];
+
+        var code = (run.ErrorCode ?? run.ObservedCode ?? string.Empty).Trim().ToUpperInvariant();
+        var isRunnerException = code is "BLACKBOX_RUNNER_EXCEPTION" or "RUNNER_EXCEPTION";
+        var isAi = string.Equals(definition.Key, "ai-session", StringComparison.Ordinal);
+        var stage = isAi ? "AI 编排启动" : "检查执行";
+        var explanation = isRunnerException
+            ? isAi
+                ? "黑盒执行器在 AI 编排启动阶段发生异常，本次未访问目标服务，因此没有生成后续编排断言。"
+                : "黑盒执行器自身发生异常，本次未进入可公开检查步骤。"
+            : !run.TargetAccessed
+                ? "检查在访问目标服务前终止，未生成后续步骤。"
+                : "本项检查未通过，具体原因已在后台运行记录中受控记录。";
+        return [new StatusCheckStep(stage, PublicStatusState.ATTENTION, explanation)];
+    }
 
     private static IReadOnlyList<StatusCheckAssertion> BuildSafeAssertions(RunnerStepSource step, RunnerRunSource run)
     {

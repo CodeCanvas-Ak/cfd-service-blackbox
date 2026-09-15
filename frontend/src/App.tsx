@@ -107,7 +107,16 @@ function Dashboard() {
   const gateReason = status.data?.readonly_access_blocked_reason ? blockedReasonLabels[status.data.readonly_access_blocked_reason] || "Executor/Command 场景当前未获授权。" : status.data?.target_access_blocked_reason ? blockedReasonLabels[status.data.target_access_blocked_reason] || "当前目标访问未获授权。" : null;
   const statusMessage = status.error ? (status.data ? "本次读取失败，以下指标保留上次已读取状态。" : status.error instanceof Error ? status.error.message : "本机服务状态读取失败。") : gateReason || "状态、场景和历史均通过同源 API 读取。";
 
-  useEffect(() => { if (activeQuery.data && isTerminalState(activeQuery.data.state)) { void queryClient.invalidateQueries({ queryKey: ["blackbox", "runs"] }); void queryClient.invalidateQueries({ queryKey: ["blackbox", "status"] }); void queryClient.invalidateQueries({ queryKey: ["blackbox", "schedules"] }); } }, [activeQuery.data, queryClient]);
+  useEffect(() => {
+    if (activeQuery.data && isTerminalState(activeQuery.data.state)) {
+      void queryClient.invalidateQueries({ queryKey: ["blackbox", "runs"] });
+      void queryClient.invalidateQueries({ queryKey: ["blackbox", "status"] });
+      void queryClient.invalidateQueries({ queryKey: ["blackbox", "scenarios"] });
+      void queryClient.invalidateQueries({ queryKey: ["blackbox", "schedules"] });
+      void queryClient.invalidateQueries({ queryKey: ["blackbox", "acceptance-batches"] });
+      void queryClient.invalidateQueries({ queryKey: ["blackbox", "auth-monitor-status"] });
+    }
+  }, [activeQuery.data, queryClient]);
   useEffect(() => {
     const syncSection = () => {
       const legacyAcceptanceHash = window.location.hash === "#acceptance";
@@ -136,8 +145,10 @@ function Dashboard() {
     const scenarioIds = [suiteScenario.id, ...individualScenarioItems.filter((scenario) => isScenarioEnabledForSession(scenario, authenticatedBrowserSessionReady) && !includedIds.has(scenario.id)).map((scenario) => scenario.id)];
     setActionError(null);
     setRunAllActive(true);
+    let suiteStarted = false;
     try {
       for (const scenarioId of scenarioIds) {
+        if (scenarioId === suiteScenario.id) suiteStarted = true;
         setPendingScenarioId(scenarioId);
         const started = await createRun.mutateAsync({ scenario_id: scenarioId });
         setSelectedRunSnapshot(started);
@@ -167,7 +178,21 @@ function Dashboard() {
     } finally {
       setPendingScenarioId(null);
       setRunAllActive(false);
-      await Promise.all([runsQuery.refetch(), historyQuery.refetch(), status.refetch()]);
+      if (suiteStarted) {
+        try {
+          await blackboxApi.runAuthMonitor();
+        } catch (error: unknown) {
+          setActionError((current) => current || (error instanceof Error ? `完整检查已结束，但 SSO 登录认证检测未启动：${error.message}` : "完整检查已结束，但 SSO 登录认证检测未启动。"));
+        }
+      }
+      await Promise.all([
+        runsQuery.refetch(),
+        historyQuery.refetch(),
+        status.refetch(),
+        authMonitor.refetch(),
+        scenarios.refetch(),
+        acceptanceBatches.refetch(),
+      ]);
     }
   };
   const viewRun = (runId: string) => {

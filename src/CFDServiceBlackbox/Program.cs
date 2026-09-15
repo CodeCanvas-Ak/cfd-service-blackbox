@@ -103,6 +103,8 @@ builder.Services.AddSingleton<IBlackboxTransport>(sp =>
     new AuthenticatedBrowserTransport(options, sp.GetRequiredService<HttpBlackboxTransport>()));
 builder.Services.AddSingleton<IAuthenticatedMonitorStatusReader>(_ =>
     new AuthenticatedMonitorStatusReader(launchDirectory));
+builder.Services.AddSingleton<AuthenticatedMonitorRunner>(_ =>
+    new AuthenticatedMonitorRunner(launchDirectory));
 builder.Services.AddSingleton<BlackboxScenarioExecutor>();
 builder.Services.AddSingleton<IBlackboxRunManager, BlackboxRunManager>();
 builder.Services.AddSingleton(TimeProvider.System);
@@ -243,6 +245,16 @@ app.MapGet("/api/auth-monitor/status", async (
     IAuthenticatedMonitorStatusReader reader,
     CancellationToken cancellationToken) =>
     Results.Ok(await reader.ReadAsync(cancellationToken).ConfigureAwait(false)));
+
+app.MapPost("/api/auth-monitor/run", async (
+    AuthenticatedMonitorRunner runner,
+    CancellationToken cancellationToken) =>
+{
+    var started = await runner.TryStartAsync(cancellationToken).ConfigureAwait(false);
+    return started
+        ? Results.Accepted("/api/auth-monitor/status", new { started = true })
+        : Results.Conflict(new { code = "AUTH_MONITOR_ALREADY_RUNNING", error = "AUTH_MONITOR_ALREADY_RUNNING", message = "认证监测正在执行或当前入口不可用。" });
+});
 
 // The key is accepted only over the loopback control plane and retained in
 // memory. Responses never echo it and no evidence/logging path receives it.
