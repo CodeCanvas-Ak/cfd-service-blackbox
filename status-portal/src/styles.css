@@ -779,6 +779,16 @@ a:focus-visible {
 
 .dialog-header .eyebrow { margin-bottom: 6px; }
 
+.dialog-header > div { min-width: 0; }
+
+.check-description {
+  max-width: 510px;
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.65;
+}
+
 .icon-button {
   display: grid;
   width: 38px;
@@ -842,44 +852,30 @@ a:focus-visible {
   border-radius: 12px;
 }
 
-.step-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  font-size: 14px;
-  font-weight: 700;
-}
-
-.step-details > summary { cursor: pointer; list-style-position: inside; }
-.step-details > summary::marker { color: #849188; }
-.assertion-list {
+.check-chain li {
   display: grid;
-  gap: 8px;
-  margin: 14px 0 0;
-  padding: 0 0 0 22px;
-  list-style: none;
-}
-
-.assertion-list li {
-  padding: 11px 12px;
-  border: 1px solid #e7ece8;
-  border-radius: 9px;
-  background: #fafcf9;
-}
-
-.assertion-heading {
-  display: flex;
+  grid-template-columns: 26px minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
+}
+
+.check-chain-index {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  border-radius: 50%;
+  color: #47705b;
+  background: #edf5f0;
   font-size: 12px;
   font-weight: 700;
 }
 
-.assertion-list li p { margin: 7px 0 0; font-size: 12px; }
+.check-chain-name {
+  font-size: 14px;
+  font-weight: 700;
+}
 
-.detail-steps li p,
 .empty-copy {
   margin: 9px 0 0;
   color: var(--muted);

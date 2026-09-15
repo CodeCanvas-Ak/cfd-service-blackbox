@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { RotateCcw, X } from "lucide-react";
 import { getCheckDetail, type CheckDetail, type CheckKey } from "../api";
-import { CHECK_NAMES, formatDateTime, formatDuration } from "../statusPresentation";
+import {
+  buildCheckChain,
+  CHECK_DESCRIPTIONS,
+  CHECK_NAMES,
+  formatDateTime,
+  formatDuration,
+} from "../statusPresentation";
 import { StateMark } from "./StateMark";
 
 interface CheckDetailDialogProps {
@@ -63,6 +69,7 @@ export function CheckDetailDialog({ checkKey, onClose }: CheckDetailDialogProps)
           <div>
             <p className="eyebrow">检查详情</p>
             <h2 id="check-detail-title">{CHECK_NAMES[checkKey]}</h2>
+            <p className="check-description">{CHECK_DESCRIPTIONS[checkKey]}</p>
           </div>
           <button ref={closeButton} className="icon-button" type="button" onClick={onClose} aria-label="关闭详情">
             <X aria-hidden="true" size={20} />
@@ -107,33 +114,16 @@ export function CheckDetailDialog({ checkKey, onClose }: CheckDetailDialogProps)
               </div>
 
               <div className="detail-steps">
-                <h3>测试项与断言</h3>
+                <h3>本次检查链路</h3>
                 {detail.steps.length === 0 ? (
                   <p className="empty-copy">本次没有可公开的步骤说明。</p>
                 ) : (
-                  <ol>
-                    {detail.steps.map((step, index) => (
-                      <li key={`${step.name}-${index}`}>
-                        <details className="step-details">
-                          <summary className="step-heading">
-                            <span>{step.name}</span>
-                            <StateMark state={step.state} compact />
-                          </summary>
-                          <p>{step.explanation || "没有可公开的补充说明。"}</p>
-                          {(step.assertions ?? []).length > 0 ? (
-                            <ul className="assertion-list">
-                              {(step.assertions ?? []).map((assertion, assertionIndex) => (
-                                <li key={`${assertion.label}-${assertionIndex}`}>
-                                  <div className="assertion-heading">
-                                    <span>{assertion.label}</span>
-                                    <StateMark state={assertion.state} compact />
-                                  </div>
-                                  <p>{assertion.explanation || "没有可公开的补充说明。"}</p>
-                                </li>
-                              ))}
-                            </ul>
-                          ) : null}
-                        </details>
+                  <ol className="check-chain">
+                    {buildCheckChain(checkKey, detail.steps).map((item, index) => (
+                      <li key={item.label}>
+                        <span className="check-chain-index" aria-hidden="true">{index + 1}</span>
+                        <span className="check-chain-name">{item.label}</span>
+                        <StateMark state={item.state} compact />
                       </li>
                     ))}
                   </ol>

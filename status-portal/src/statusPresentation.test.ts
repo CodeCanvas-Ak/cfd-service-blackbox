@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CHECK_NAMES, STATE_PRESENTATION, formatDuration } from "./statusPresentation";
+import { buildCheckChain, CHECK_NAMES, STATE_PRESENTATION, formatDuration } from "./statusPresentation";
 
 describe("status presentation", () => {
   it.each([
@@ -20,5 +20,41 @@ describe("status presentation", () => {
 
   it("uses plain language for concurrent-operation isolation", () => {
     expect(CHECK_NAMES["command-isolation"]).toBe("操作结果彼此独立");
+  });
+
+  it("condenses installation checks into a short business chain", () => {
+    const steps = [
+      "兼容下载页面",
+      "正式安装包下载",
+      "兼容安装包下载",
+      "更新包下载",
+      "可用更新检查",
+      "当前版本检查",
+      "版本降级保护",
+      "旧版安装包拒绝",
+      "正式安装包不接受提交内容",
+      "更新包不接受删除内容",
+      "证据校验",
+    ].map((name) => ({ name, state: "HEALTHY" as const, explanation: "技术说明" }));
+
+    expect(buildCheckChain("install-update", steps)).toEqual([
+      { label: "下载页面可访问", state: "HEALTHY" },
+      { label: "安装包可下载", state: "HEALTHY" },
+      { label: "更新包可下载", state: "HEALTHY" },
+      { label: "版本检查与保护正常", state: "HEALTHY" },
+      { label: "异常下载请求已拦截", state: "HEALTHY" },
+    ]);
+  });
+
+  it("keeps an unmapped problem visible after condensing the chain", () => {
+    const steps = [
+      { name: "正式安装包下载", state: "HEALTHY" as const, explanation: "" },
+      { name: "新增安全环节", state: "ATTENTION" as const, explanation: "" },
+    ];
+
+    expect(buildCheckChain("install-update", steps)).toContainEqual({
+      label: "其他检查环节",
+      state: "ATTENTION",
+    });
   });
 });
