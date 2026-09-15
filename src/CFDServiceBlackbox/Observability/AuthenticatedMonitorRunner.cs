@@ -2,11 +2,16 @@ using System.Diagnostics;
 
 namespace CFDServiceBlackbox.Observability;
 
+public interface IAuthenticatedMonitorRunner
+{
+    Task<bool> TryStartAsync(CancellationToken cancellationToken = default);
+}
+
 /// <summary>
 /// Starts the repository-owned authenticated browser monitor with the inherited
 /// persistent profile. The monitor remains a separate, fixed SSO track.
 /// </summary>
-public sealed class AuthenticatedMonitorRunner
+public sealed class AuthenticatedMonitorRunner : IAuthenticatedMonitorRunner
 {
     private readonly string _launchDirectory;
     private readonly SemaphoreSlim _gate = new(1, 1);

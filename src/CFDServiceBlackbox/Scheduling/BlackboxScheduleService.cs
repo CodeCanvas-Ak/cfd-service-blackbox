@@ -33,18 +33,20 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
     private readonly TimeProvider _clock;
     private readonly BlackboxScheduleStore _store;
     private readonly IAuthenticatedMonitorStatusReader? _authenticatedMonitor;
+    private readonly IAuthenticatedMonitorRunner? _authenticatedMonitorRunner;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly TimeZoneInfo _timeZone;
     private volatile bool _authenticatedSessionUsable;
     private int _initialized;
 
-    public BlackboxScheduleService(BlackboxOptions options, IBlackboxRunManager runs, IBlackboxEvidenceStore evidence, TimeProvider? clock = null, IAuthenticatedMonitorStatusReader? authenticatedMonitor = null)
+    public BlackboxScheduleService(BlackboxOptions options, IBlackboxRunManager runs, IBlackboxEvidenceStore evidence, TimeProvider? clock = null, IAuthenticatedMonitorStatusReader? authenticatedMonitor = null, IAuthenticatedMonitorRunner? authenticatedMonitorRunner = null)
     {
         _options = options;
         _runs = runs;
         _clock = clock ?? TimeProvider.System;
         _store = new BlackboxScheduleStore(evidence.RootDirectory);
         _authenticatedMonitor = authenticatedMonitor;
+        _authenticatedMonitorRunner = authenticatedMonitorRunner;
         _timeZone = ResolveChinaTimeZone();
     }
 
@@ -330,6 +332,14 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
                 _store.State.TrackedRunId = null;
                 _store.State.TrackedOccurrenceKey = null;
                 await _store.SaveStateAsync(cancellationToken).ConfigureAwait(false);
+                // The SSO check is an independent observation, but it should
+                // not remain stuck on an old date after a successful scheduled
+                // suite. A monitor issue must not change the suite result.
+                if (_authenticatedMonitorRunner is not null)
+                {
+                    try { _ = await _authenticatedMonitorRunner.TryStartAsync(cancellationToken).ConfigureAwait(false); }
+                    catch (Exception) { /* The next explicit/manual monitor can recover. */ }
+                }
                 return false;
             }
             await SuspendAsync(reason!, cancellationToken).ConfigureAwait(false);

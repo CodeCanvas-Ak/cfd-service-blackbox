@@ -134,7 +134,7 @@ describe("status portal", () => {
     expect(screen.queryByText("当前概览")).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "近期运行状态稳定" })).not.toBeInTheDocument();
     expect(screen.getByText("9 项 / 共 9 项", { selector: "strong" })).toBeInTheDocument();
-    expect(screen.getByText("8 项固定检查 + 1 项独立 SSO 登录认证")).toBeInTheDocument();
+    expect(screen.queryByText("8 项固定检查 + 1 项独立 SSO 登录认证")).not.toBeInTheDocument();
     const latestCompleteCard = screen.getByText("最近一次检查").closest("article");
     expect(within(latestCompleteCard as HTMLElement).getByText("2026/09/07 09:58:00", { selector: "strong" })).toBeInTheDocument();
     expect(screen.getByText("结果：正常")).toBeInTheDocument();

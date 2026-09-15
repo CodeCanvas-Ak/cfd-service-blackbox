@@ -312,7 +312,6 @@ export function App() {
               icon={CheckCheck}
               label="已获得结果"
               value={`${resultCoverage} 项 / 共 ${totalResultCount} 项`}
-              hint="8 项固定检查 + 1 项独立 SSO 登录认证"
             />
             <MetricCard
               icon={CalendarClock}
