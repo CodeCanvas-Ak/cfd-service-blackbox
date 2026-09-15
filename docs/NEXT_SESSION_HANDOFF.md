@@ -172,3 +172,10 @@
 - 八项固定检查与独立 SSO 登录认证的详情标题下均新增一句测试目的说明。“安装与更新”从现场 35 个底层步骤汇总为下载页面、安装包、更新包、版本保护、异常拦截 5 个节点。
 - 已核对并重启本项目 `127.0.0.1:43121` 进程，HTTP 200。真实 Chromium 在 `711 × 887` 视口确认说明文字可见、5 个链路节点正常、技术详情为 0、控制台 0 error；截图为 `output/playwright/status-portal-install-update-detail.png`。
 - 完整质量门通过：ProofBoard Vitest `134/134`、状态门户 Vitest `56/56`；两个前端 `npm ci`、typecheck、lint、build 全部通过；解决方案 Release restore/build/test 通过，build 为 0 warning/0 error，测试 `342` 通过、`4` 项既有显式跳过。本轮未创建正式 run，上述结果不是现场业务 PASS。
+
+## 15. 2026-09-15 检查链路按需展开
+
+- “本次检查链路”的每个一级业务节点现为默认收起的整行点击区域，带展开箭头；点击后只显示该节点的“主要检查内容”，再次点击收起。子项只解释检查范围，不单独标记通过，节点状态仍是该组结果的唯一状态表达。
+- 八项检查均使用固定业务文案；补齐 Agent 独立检查、Command 隔离和历史 AI 会话步骤的来源映射。旧验收批次中的单项 Command 结果不会再被描述成“两项并行执行”，未知步骤也不会回显原始技术名称。
+- 已核对并重启本项目 `127.0.0.1:43121`。真实 Chromium 在 AI 会话详情中确认节点可展开与收起、4 条业务检查内容可见、原始技术断言为 0、控制台 0 error；截图为 `output/playwright/status-portal-ai-chain-expanded.png`。
+- 完整质量门通过：ProofBoard Vitest `134/134`、状态门户 Vitest `63/63`；两个前端 `npm ci`、typecheck、lint、test、build 全部通过；解决方案 Release restore/build/test 通过，build 为 0 warning/0 error，测试 `342` 通过、`4` 项既有显式跳过。本轮未创建正式 run，上述结果不是现场业务 PASS。

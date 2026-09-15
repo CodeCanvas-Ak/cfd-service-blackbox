@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { RotateCcw, X } from "lucide-react";
+import { ChevronDown, RotateCcw, X } from "lucide-react";
 import { getCheckDetail, type CheckDetail, type CheckKey } from "../api";
 import {
   buildCheckChain,
@@ -121,9 +121,20 @@ export function CheckDetailDialog({ checkKey, onClose }: CheckDetailDialogProps)
                   <ol className="check-chain">
                     {buildCheckChain(checkKey, detail.steps).map((item, index) => (
                       <li key={item.label}>
-                        <span className="check-chain-index" aria-hidden="true">{index + 1}</span>
-                        <span className="check-chain-name">{item.label}</span>
-                        <StateMark state={item.state} compact />
+                        <details className="check-chain-item">
+                          <summary>
+                            <span className="check-chain-index" aria-hidden="true">{index + 1}</span>
+                            <span className="check-chain-name">{item.label}</span>
+                            <StateMark state={item.state} compact />
+                            <ChevronDown className="check-chain-chevron" aria-hidden="true" size={18} />
+                          </summary>
+                          <div className="check-chain-content">
+                            <p>主要检查内容</p>
+                            <ul>
+                              {item.contents.map((content) => <li key={content}>{content}</li>)}
+                            </ul>
+                          </div>
+                        </details>
                       </li>
                     ))}
                   </ol>
