@@ -147,3 +147,9 @@
 - 新增受本机控制能力保护的固定 `POST /api/auth-monitor/run` 入口。前台完整检查结束后串行触发一次认证浏览器监测，SSO 仍作为独立轨道展示，不计入 46 项 suite 总数；认证结果写入原子脱敏摘要后由前台轮询更新。
 - 状态门户读取受控错误字段并为无 steps 的 AI 编排异常生成“AI 编排启动”失败步骤，明确是否访问目标及为何没有后续断言，不公开异常类型、响应正文或凭据。
 - 验证：状态门户 .NET 测试 `62/62`、前端 `134/134`、状态门户 Vitest `52/52`、前端生产构建、解决方案 Release build（0 warning/0 error）通过；43120 已按认证 Profile 重启，AI 会话详情 API 可显示具体失败阶段。
+
+## 11. 2026-09-15 AI 会话链路失败取证
+
+- 手动固定场景 `service.blackbox.ai-command-orchestration.v1` 的 run `abb14b2f-68d9-4583-b6ea-4408a0648b81` 在 `E3-P010-STATUS`、`E3-P011-REGISTRY` 通过后，于 `A2-P016-ORCHESTRATION` 失败；HTTP 200 和 SSE 终止帧存在，但两个 `command/run`、assistant 文本和固定命令顺序均未形成。
+- 使用原持久认证 Profile 对同一冻结请求做脱敏桥接复核，`/api/me` 为 `authenticated=true`；SSE 原始形状稳定为 2 帧：`type=error`（“AI 服务初始化失败，请稍后重试”）和 `type=done`。因此本次根因是正式目标 AI 服务初始化失败，尚未进入 Command 编排，不是本地 SSE 解析或登录态误判。
+- 本轮未修改代码；为确认根因仅通过原认证桥接重复发送一次同一冻结请求，结果相同。该失败仅记录为目标端事实，不能用此前 AI 编排通过 run 覆盖。
