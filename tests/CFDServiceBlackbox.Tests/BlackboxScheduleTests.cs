@@ -2,6 +2,7 @@ using System.Text.Json;
 using CFDServiceBlackbox.Configuration;
 using CFDServiceBlackbox.Execution;
 using CFDServiceBlackbox.Models;
+using CFDServiceBlackbox.Observability;
 using CFDServiceBlackbox.Scheduling;
 using CFDServiceBlackbox.Storage;
 
@@ -210,6 +211,30 @@ public sealed class BlackboxScheduleTests
             Assert.Equal(nameof(BlackboxRunState.PASSED), occurrence.RunTerminalState);
             Assert.Equal(BlackboxEvidenceIntegrityStates.Verified, occurrence.EvidenceIntegrity);
         });
+    }
+
+    [Fact]
+    public async Task Scheduled_terminal_starts_the_independent_authentication_monitor()
+    {
+        var root = NewTempRoot();
+        try
+        {
+            var options = EnabledOptions();
+            var clock = new ManualTimeProvider(Beijing("2026-09-02 09:00"));
+            var runs = new FakeScheduleRunManager();
+            var store = new BlackboxEvidenceStore(root);
+            var monitor = new FakeAuthenticatedMonitorRunner();
+            var scheduler = new BlackboxScheduleService(options, runs, store, clock, authenticatedMonitorRunner: monitor);
+            await scheduler.InitializeAsync();
+            await EnableAsync(scheduler, clock);
+            clock.SetUtcNow(Beijing("2026-09-02 10:00"));
+            await scheduler.TickAsync();
+            runs.Complete(BlackboxRunState.PASSED);
+            await scheduler.TickAsync();
+
+            Assert.Equal(1, monitor.StartCount);
+        }
+        finally { TryDelete(root); }
     }
 
     [Fact]
@@ -549,6 +574,16 @@ public sealed class BlackboxScheduleTests
         private DateTimeOffset _now = now.ToUniversalTime();
         public override DateTimeOffset GetUtcNow() => _now;
         public void SetUtcNow(DateTimeOffset value) => _now = value.ToUniversalTime();
+    }
+
+    private sealed class FakeAuthenticatedMonitorRunner : IAuthenticatedMonitorRunner
+    {
+        public int StartCount { get; private set; }
+        public Task<bool> TryStartAsync(CancellationToken cancellationToken = default)
+        {
+            StartCount++;
+            return Task.FromResult(true);
+        }
     }
 
     private sealed class FakeScheduleRunManager : IBlackboxRunManager

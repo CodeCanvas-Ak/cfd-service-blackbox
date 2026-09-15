@@ -105,6 +105,8 @@ builder.Services.AddSingleton<IAuthenticatedMonitorStatusReader>(_ =>
     new AuthenticatedMonitorStatusReader(launchDirectory));
 builder.Services.AddSingleton<AuthenticatedMonitorRunner>(_ =>
     new AuthenticatedMonitorRunner(launchDirectory));
+builder.Services.AddSingleton<IAuthenticatedMonitorRunner>(sp =>
+    sp.GetRequiredService<AuthenticatedMonitorRunner>());
 builder.Services.AddSingleton<BlackboxScenarioExecutor>();
 builder.Services.AddSingleton<IBlackboxRunManager, BlackboxRunManager>();
 builder.Services.AddSingleton(TimeProvider.System);
