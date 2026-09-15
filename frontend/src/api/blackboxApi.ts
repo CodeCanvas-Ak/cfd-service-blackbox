@@ -28,6 +28,9 @@ export const blackboxApi = {
     if (!isAuthMonitorStatus(payload)) throw new Error("服务返回的认证监测摘要不完整。");
     return payload;
   },
+  runAuthMonitor: async (): Promise<void> => {
+    await requestJson<unknown>("/api/auth-monitor/run", { method: "POST", body: "{}" });
+  },
   getScenarios: () => requestJson<BlackboxScenario[]>("/api/scenarios"),
   getSchedules: async (): Promise<BlackboxSchedulesResult> => {
     const payload = await requestJson<unknown>("/api/schedules");

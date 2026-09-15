@@ -631,6 +631,33 @@ public sealed class StatusSnapshotAggregatorTests
         Assert.Equal(expectedReason, step.Explanation);
     }
 
+    [Fact]
+    public void Ai_runner_exception_exposes_a_safe_failure_stage_when_no_steps_were_written()
+    {
+        var run = new RunnerRunSource
+        {
+            ScenarioId = "service.blackbox.ai-command-orchestration.v1",
+            State = "ERROR",
+            StartedAtUtc = Now,
+            EndedAtUtc = Now.AddSeconds(1),
+            TargetAccessed = false,
+            EvidenceIntegrity = "VERIFIED",
+            ErrorCode = "BLACKBOX_RUNNER_EXCEPTION",
+            ErrorMessage = "UnauthorizedAccessException",
+            Message = "黑盒执行器自身发生异常。",
+            Steps = [],
+            Provenance = new RunnerProvenanceSource { RunOrigin = "MANUAL" }
+        };
+
+        var detail = Aggregate(Source([run])).Checks.Single(check => check.Key == "ai-session");
+
+        Assert.Equal(PublicStatusState.ATTENTION, detail.State);
+        var failure = Assert.Single(detail.Steps, step => step.Name == "AI 编排启动");
+        Assert.Equal(PublicStatusState.ATTENTION, failure.State);
+        Assert.Contains("未访问目标服务", failure.Explanation, StringComparison.Ordinal);
+        Assert.DoesNotContain("UnauthorizedAccessException", failure.Explanation, StringComparison.Ordinal);
+    }
+
     private static StatusOverview Aggregate(RunnerSourceSnapshot source) =>
         new StatusSnapshotAggregator(new FixedTimeProvider(Now)).Aggregate(source);
 

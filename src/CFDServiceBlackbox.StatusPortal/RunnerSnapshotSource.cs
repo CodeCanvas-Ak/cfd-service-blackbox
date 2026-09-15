@@ -213,10 +213,15 @@ public sealed record RunnerRunSource
     [JsonPropertyName("run_id")] public string? RunId { get; init; }
     [JsonRequired, JsonPropertyName("scenario_id")] public string ScenarioId { get; init; } = string.Empty;
     [JsonRequired, JsonPropertyName("state")] public string State { get; init; } = string.Empty;
+    [JsonPropertyName("target_accessed")] public bool TargetAccessed { get; init; }
     [JsonRequired, JsonPropertyName("started_at_utc")] public DateTimeOffset StartedAtUtc { get; init; }
     [JsonPropertyName("ended_at_utc")] public DateTimeOffset? EndedAtUtc { get; init; }
     [JsonPropertyName("duration_ms")] public long? DurationMs { get; init; }
     [JsonPropertyName("evidence_integrity")] public string? EvidenceIntegrity { get; init; }
+    [JsonPropertyName("observed_code")] public string? ObservedCode { get; init; }
+    [JsonPropertyName("message")] public string? Message { get; init; }
+    [JsonPropertyName("error_code")] public string? ErrorCode { get; init; }
+    [JsonPropertyName("error_message")] public string? ErrorMessage { get; init; }
     [JsonRequired, JsonPropertyName("provenance")] public RunnerProvenanceSource? Provenance { get; init; }
     [JsonRequired, JsonPropertyName("steps")] public IReadOnlyList<RunnerStepSource> Steps { get; init; } = [];
 }
