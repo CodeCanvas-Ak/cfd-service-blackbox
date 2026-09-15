@@ -94,6 +94,22 @@ describe("DayHistoryDialog", () => {
     expect(within(authRow as HTMLElement).getByText("未知")).toBeInTheDocument();
   });
 
+  it("limits a component history dialog to the selected check", () => {
+    render(<DayHistoryDialog
+      day={selectedDay}
+      checks={checks}
+      authenticatedBrowser={authenticatedBrowser}
+      selectedCheckKey="service-entry"
+      stale={false}
+      onClose={() => undefined}
+    />);
+
+    expect(screen.getByRole("heading", { name: "服务入口检查结果" })).toBeInTheDocument();
+    expect(screen.getAllByRole("listitem")).toHaveLength(1);
+    expect(screen.getByText("服务入口")).toBeInTheDocument();
+    expect(screen.queryByText("SSO 登录认证")).not.toBeInTheDocument();
+  });
+
   it("fails closed when the retained snapshot is stale and closes with Escape", () => {
     const onClose = vi.fn();
     render(<DayHistoryDialog

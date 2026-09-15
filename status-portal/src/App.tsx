@@ -16,7 +16,7 @@ import {
   authenticationSummary,
   loginState,
 } from "./components/AuthenticatedBrowserStatus";
-import { DayHistoryDialog } from "./components/DayHistoryDialog";
+import { DayHistoryDialog, type DayHistoryCheckKey } from "./components/DayHistoryDialog";
 import { HistoryBar } from "./components/HistoryBar";
 import { PortalSkeleton } from "./components/PortalSkeleton";
 import { StateMark } from "./components/StateMark";
@@ -133,7 +133,7 @@ function StatusHistorySection({ overviewDays, checks, authenticatedBrowser, stal
   checks: CheckSummary[];
   authenticatedBrowser: StatusOverview["authenticated_browser"];
   stale: boolean;
-  onDayClick: (day: StatusHistoryDay) => void;
+  onDayClick: (day: StatusHistoryDay, selectedCheckKey: DayHistoryCheckKey | null) => void;
 }) {
   const authDays = authenticationHistoryDays(overviewDays, authenticatedBrowser);
   const histories = [
@@ -161,7 +161,7 @@ function StatusHistorySection({ overviewDays, checks, authenticatedBrowser, stal
         </div>
       </div>
       <div className="status-history-panel">
-        <HistoryBar days={overviewDays} stale={stale} onDayClick={onDayClick} />
+        <HistoryBar days={overviewDays} stale={stale} onDayClick={(day) => onDayClick(day, null)} />
         <div className="component-history-list" aria-label="各测试项状态历史">
           {histories.map((history) => (
             <details className="component-history" key={history.key}>
@@ -179,7 +179,7 @@ function StatusHistorySection({ overviewDays, checks, authenticatedBrowser, stal
                   stale={stale}
                   compact
                   label={`${history.name}历史`}
-                  onDayClick={onDayClick}
+                  onDayClick={(day) => onDayClick(day, history.key as DayHistoryCheckKey)}
                 />
                 {history.hint ? <p className="component-history-hint">{history.hint}</p> : null}
               </div>
@@ -194,10 +194,13 @@ function StatusHistorySection({ overviewDays, checks, authenticatedBrowser, stal
 export function App() {
   const { data, error, initialLoading, refreshing, refresh } = useStatusOverview();
   const [selectedCheck, setSelectedCheck] = useState<CheckKey | null>(null);
-  const [selectedHistoryDay, setSelectedHistoryDay] = useState<StatusHistoryDay | null>(null);
+  const [selectedHistory, setSelectedHistory] = useState<{
+    day: StatusHistoryDay;
+    selectedCheckKey: DayHistoryCheckKey | null;
+  } | null>(null);
   const [authenticationOpen, setAuthenticationOpen] = useState(false);
   const closeDialog = useCallback(() => setSelectedCheck(null), []);
-  const closeHistoryDay = useCallback(() => setSelectedHistoryDay(null), []);
+  const closeHistoryDay = useCallback(() => setSelectedHistory(null), []);
   const closeAuthenticationDialog = useCallback(() => setAuthenticationOpen(false), []);
 
   const checks = useMemo(() => {
@@ -346,7 +349,7 @@ export function App() {
           checks={checks}
           authenticatedBrowser={data.authenticated_browser}
           stale={stale}
-          onDayClick={setSelectedHistoryDay}
+          onDayClick={(day, selectedCheckKey) => setSelectedHistory({ day, selectedCheckKey })}
         />
 
         <section className="recent-section" aria-labelledby="recent-title">
@@ -380,11 +383,12 @@ export function App() {
       {authenticationOpen ? (
         <AuthenticationDetailDialog status={data.authenticated_browser} stale={stale} onClose={closeAuthenticationDialog} />
       ) : null}
-      {selectedHistoryDay ? (
+      {selectedHistory ? (
         <DayHistoryDialog
-          day={selectedHistoryDay}
+          day={selectedHistory.day}
           checks={checks}
           authenticatedBrowser={data.authenticated_browser}
+          selectedCheckKey={selectedHistory.selectedCheckKey}
           stale={stale}
           onClose={closeHistoryDay}
         />

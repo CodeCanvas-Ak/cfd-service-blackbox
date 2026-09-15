@@ -16,9 +16,12 @@ interface DayHistoryDialogProps {
   day: StatusHistoryDay;
   checks: CheckSummary[];
   authenticatedBrowser: AuthenticatedBrowserStatus | null;
+  selectedCheckKey?: DayHistoryCheckKey | null;
   stale: boolean;
   onClose: () => void;
 }
+
+export type DayHistoryCheckKey = CheckSummary["key"] | "sso-authentication";
 
 interface DayCheckRow {
   key: string;
@@ -43,6 +46,7 @@ function buildRows(
   checks: CheckSummary[],
   authenticatedBrowser: AuthenticatedBrowserStatus | null,
   stale: boolean,
+  selectedCheckKey: DayHistoryCheckKey | null,
 ): DayCheckRow[] {
   const byKey = new Map(checks.map((check) => [check.key, check]));
   const rows: DayCheckRow[] = CHECK_KEYS.map((key) => {
@@ -74,14 +78,14 @@ function buildRows(
         ? authenticationSummary(authenticatedBrowser)
         : "当天没有可用的 SSO 登录认证记录。",
   });
-  return rows;
+  return selectedCheckKey ? rows.filter((row) => row.key === selectedCheckKey) : rows;
 }
 
-export function DayHistoryDialog({ day, checks, authenticatedBrowser, stale, onClose }: DayHistoryDialogProps) {
+export function DayHistoryDialog({ day, checks, authenticatedBrowser, selectedCheckKey = null, stale, onClose }: DayHistoryDialogProps) {
   const closeButton = useRef<HTMLButtonElement>(null);
   const rows = useMemo(
-    () => buildRows(day, checks, authenticatedBrowser, stale),
-    [authenticatedBrowser, checks, day, stale],
+    () => buildRows(day, checks, authenticatedBrowser, stale, selectedCheckKey),
+    [authenticatedBrowser, checks, day, selectedCheckKey, stale],
   );
 
   useEffect(() => {
@@ -99,7 +103,12 @@ export function DayHistoryDialog({ day, checks, authenticatedBrowser, stale, onC
     };
   }, [onClose]);
 
-  const visibleDayState: PublicState = stale ? "UNKNOWN" : day.state;
+  const selectedRow = selectedCheckKey ? rows[0] : null;
+  const visibleDayState: PublicState = stale ? "UNKNOWN" : selectedRow?.state ?? day.state;
+  const resultHeading = selectedRow ? `${selectedRow.name}检查结果` : "九项检查结果";
+  const summary = stale
+    ? selectedRow ? "当前无法确认这项检查在当天的状态。" : "当前数据不可用，以下分项均按未知显示。"
+    : selectedRow?.summary ?? dayRunSummary(day);
   return (
     <div
       className="dialog-backdrop"
@@ -127,10 +136,10 @@ export function DayHistoryDialog({ day, checks, authenticatedBrowser, stale, onC
         <div className="dialog-body">
           <div className="day-history-summary">
             <StateMark state={visibleDayState} />
-            <p>{stale ? "当前数据不可用，以下分项均按未知显示。" : dayRunSummary(day)}</p>
+            <p>{summary}</p>
           </div>
           <div className="day-history-results">
-            <h3>九项检查结果</h3>
+            <h3>{resultHeading}</h3>
             <ol className="day-history-list">
               {rows.map((row) => (
                 <li key={row.key}>

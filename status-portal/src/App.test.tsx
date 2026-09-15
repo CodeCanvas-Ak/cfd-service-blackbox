@@ -226,7 +226,11 @@ describe("status portal", () => {
     const day = within(serviceHistory as HTMLElement).getByRole("button", { name: /9月13日.*点击查看当天情况/ });
     fireEvent.click(day);
 
-    expect(screen.getByRole("dialog", { name: /9月13日/ })).toBeInTheDocument();
+    const dialog = screen.getByRole("dialog", { name: /9月13日/ });
+    expect(within(dialog).getByRole("heading", { name: "服务入口检查结果" })).toBeInTheDocument();
+    expect(within(dialog).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(dialog).getByText("服务入口")).toBeInTheDocument();
+    expect(within(dialog).queryByText("安装与更新")).not.toBeInTheDocument();
   });
 
   it("shows SSO as a ninth collapsible history without backfilling other days", async () => {
@@ -238,8 +242,14 @@ describe("status portal", () => {
 
     const authHistory = screen.getByText("SSO 登录认证", { selector: ".component-history-name" }).closest("details");
     expect(within(authHistory as HTMLElement).getByText("正常 1 次 · 需关注 0 次 · 未知 0 次")).toBeInTheDocument();
-    expect(within(authHistory as HTMLElement).getByRole("button", { name: /9月7日.*正常，1 次/ })).toBeInTheDocument();
+    const observedDay = within(authHistory as HTMLElement).getByRole("button", { name: /9月7日.*正常，1 次/ });
+    expect(observedDay).toBeInTheDocument();
     expect(within(authHistory as HTMLElement).getByRole("button", { name: /9月6日.*未知，0 次/ })).toBeInTheDocument();
+    fireEvent.click(observedDay);
+    const dialog = screen.getByRole("dialog", { name: /9月7日/ });
+    expect(within(dialog).getByRole("heading", { name: "SSO 登录认证检查结果" })).toBeInTheDocument();
+    expect(within(dialog).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(dialog).queryByText("服务入口")).not.toBeInTheDocument();
   });
 
   it("distinguishes mixed history from a completely unknown day", async () => {
