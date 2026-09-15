@@ -195,7 +195,7 @@ describe("status portal", () => {
     expect(within(dialog).queryByRole("button", { name: /执行|保存|编辑/ })).not.toBeInTheDocument();
   });
 
-  it("shows only the necessary business chain without expandable technical assertions", async () => {
+  it("reveals business check contents from a compact chain without exposing technical assertions", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch");
     fetchMock.mockResolvedValueOnce(jsonResponse(overview));
     fetchMock.mockResolvedValueOnce(jsonResponse(detail));
@@ -208,7 +208,13 @@ describe("status portal", () => {
     const chainItem = within(dialog).getByText("正式入口可访问").closest("li");
     expect(chainItem).not.toBeNull();
     expect(within(chainItem as HTMLElement).getByText("正常")).toBeInTheDocument();
-    expect(dialog.querySelector("details")).not.toBeInTheDocument();
+    const checkContent = within(chainItem as HTMLElement).getByText("检查正式服务地址能否正常打开。");
+    expect(checkContent).not.toBeVisible();
+    fireEvent.click(within(chainItem as HTMLElement).getByText("正式入口可访问"));
+    expect(checkContent).toBeVisible();
+    expect(within(chainItem as HTMLElement).getByText("主要检查内容")).toBeVisible();
+    fireEvent.click(within(chainItem as HTMLElement).getByText("正式入口可访问"));
+    expect(checkContent).not.toBeVisible();
     expect(within(dialog).queryByText("最近一次检查获得了预期响应。")).not.toBeInTheDocument();
     expect(within(dialog).queryByText("HTTP 成功响应")).not.toBeInTheDocument();
     expect(within(dialog).queryByText("断言满足。")).not.toBeInTheDocument();
@@ -229,10 +235,11 @@ describe("status portal", () => {
     const description = within(dialog).getByText("确认安装包和更新包可以安全下载，版本检查与异常访问拦截符合预期。");
     expect(title.nextElementSibling).toBe(description);
     expect(within(dialog).getByText("本次检查链路")).toBeInTheDocument();
-    const chainItems = within(dialog).getAllByRole("listitem");
+    const chainItems = dialog.querySelectorAll(".check-chain > li");
     expect(chainItems).toHaveLength(1);
-    expect(chainItems.every((item) => within(item).queryByText("正常") !== null)).toBe(true);
-    expect(dialog.querySelector("details")).not.toBeInTheDocument();
+    expect(within(chainItems[0] as HTMLElement).getByText("正常")).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByText("下载页面可访问"));
+    expect(within(dialog).getByText("检查兼容下载页面能否正常打开。")).toBeVisible();
     expect(within(dialog).queryByText("GET /downloads/revit-executor 返回 HTTP 200。")).not.toBeInTheDocument();
     expect(within(dialog).queryByText("Content-Type 断言")).not.toBeInTheDocument();
     expect(within(dialog).queryByText("响应头与方案登记值一致。")).not.toBeInTheDocument();

@@ -25,50 +25,141 @@ export const CHECK_DESCRIPTIONS: Record<CheckKey, string> = {
 interface CheckChainDefinition {
   label: string;
   matches: (name: string) => boolean;
+  contents: string[];
 }
 
 export interface CheckChainItem {
   label: string;
   state: PublicState;
+  contents: string[];
 }
 
 const includesAny = (name: string, values: string[]) => values.some((value) => name.includes(value));
 
 const CHECK_CHAIN_DEFINITIONS: Record<CheckKey, CheckChainDefinition[]> = {
   "service-entry": [
-    { label: "正式入口可访问", matches: (name) => includesAny(name, ["正式入口", "产品入口一致性", "入口可访问"]) },
-    { label: "客户端页面可访问", matches: (name) => name.includes("客户端页面") },
-    { label: "服务状态与通信正常", matches: (name) => includesAny(name, ["服务在线", "服务就绪", "运行服务", "基础通信"]) },
-    { label: "异常请求已拦截", matches: (name) => includesAny(name, ["未知操作", "未知地址"]) },
+    {
+      label: "正式入口可访问",
+      matches: (name) => includesAny(name, ["正式入口", "产品入口一致性", "入口可访问"]),
+      contents: ["检查正式服务地址能否正常打开。", "检查其他产品入口是否仍指向当前正式地址。"],
+    },
+    { label: "客户端页面可访问", matches: (name) => name.includes("客户端页面"), contents: ["检查客户端页面能否正常打开。"] },
+    {
+      label: "服务状态与通信正常",
+      matches: (name) => includesAny(name, ["服务在线", "服务就绪", "运行服务", "基础通信"]),
+      contents: ["检查服务是否在线并已完成启动。", "检查 Agent 是否正常运行。", "检查客户端与服务之间能否正常通信。"],
+    },
+    {
+      label: "异常请求已拦截",
+      matches: (name) => includesAny(name, ["未知操作", "未知地址"]),
+      contents: ["检查未登记的操作是否不会被执行。", "检查不存在的地址是否不会返回有效内容。"],
+    },
   ],
   "install-update": [
-    { label: "下载页面可访问", matches: (name) => name.includes("下载页面") },
-    { label: "安装包可下载", matches: (name) => name.includes("安装包下载") && !name.includes("拒绝") },
-    { label: "更新包可下载", matches: (name) => name === "更新包下载" },
-    { label: "版本检查与保护正常", matches: (name) => includesAny(name, ["更新检查", "当前版本", "版本降级", "更新通道", "AutoCAD"]) },
-    { label: "异常下载请求已拦截", matches: (name) => includesAny(name, ["拒绝", "不接受", "错误安装包", "错误更新包"]) },
+    { label: "下载页面可访问", matches: (name) => name.includes("下载页面"), contents: ["检查兼容下载页面能否正常打开。"] },
+    {
+      label: "安装包可下载",
+      matches: (name) => name.includes("安装包下载") && !name.includes("拒绝"),
+      contents: ["检查正式入口和兼容入口能否下载登记的安装包。"],
+    },
+    { label: "更新包可下载", matches: (name) => name === "更新包下载", contents: ["检查更新包能否正常下载。"] },
+    {
+      label: "版本检查与保护正常",
+      matches: (name) => includesAny(name, ["更新检查", "当前版本", "版本降级", "更新通道", "AutoCAD"]),
+      contents: ["检查有更新时能否给出正确结果。", "检查当前版本不会重复提示、较新版本不会被降级。", "检查未知通道和其他软件的更新不会混入 Revit。"],
+    },
+    {
+      label: "异常下载请求已拦截",
+      matches: (name) => includesAny(name, ["拒绝", "不接受", "错误安装包", "错误更新包"]),
+      contents: ["检查旧版、未来版本、错误文件名和非公开路径是否不可用。", "检查下载地址是否不接受写入、修改或删除。"],
+    },
   ],
   "agent-command": [
-    { label: "Agent 服务在线", matches: (name) => name.includes("运行服务") },
-    { label: "基础通信正常", matches: (name) => name.includes("基础通信") },
-    { label: "未知操作已拦截", matches: (name) => name.includes("未知操作") },
+    {
+      label: "Agent 服务与通信正常",
+      matches: (name) => includesAny(name, ["运行服务", "基础通信"]),
+      contents: ["检查 Agent 是否在线可用。", "检查客户端与 Agent 之间能否正常通信。"],
+    },
+    {
+      label: "命令能力可读取",
+      matches: (name) => includesAny(name, ["可用命令读取", "命令参数说明读取"]),
+      contents: ["检查已登记的命令清单能否读取。", "检查命令所需的参数说明是否完整可用。"],
+    },
+    {
+      label: "异常访问已拦截",
+      matches: (name) => includesAny(name, ["未知操作", "异常请求处理", "写入拒绝", "文件名拒绝"]),
+      contents: ["检查错误或未登记的请求是否不被接受。", "检查兼容下载入口是否拒绝写入和未知文件。"],
+    },
   ],
   executor: [
-    { label: "Revit 客户端已连接", matches: (name) => name.includes("客户端状态") },
-    { label: "可用功能已登记", matches: (name) => name.includes("可用功能") },
+    {
+      label: "Revit 客户端已连接",
+      matches: (name) => name.includes("客户端状态"),
+      contents: ["检查已连接对象是否为 Revit。", "检查 Revit 与 Executor 版本是否符合当前要求。", "检查 Executor 是否在线可用。"],
+    },
+    {
+      label: "可用功能已登记",
+      matches: (name) => name.includes("可用功能"),
+      contents: ["检查登记的只读命令是否在线可用。", "检查命令是否不包含破坏性能力。", "检查返回信息是否完整且未泄露敏感内容。"],
+    },
   ],
   "command-isolation": [
-    { label: "并行命令结果互不干扰", matches: (name) => name.includes("检查结果") },
+    {
+      label: "执行前条件已确认",
+      matches: (name) => includesAny(name, ["运行前客户端状态", "运行前命令能力"]),
+      contents: ["检查 Revit 客户端是否在线。", "检查两项登记的只读操作是否均可用。"],
+    },
+    {
+      label: "两项操作结果彼此独立",
+      matches: (name) => includesAny(name, ["第一项只读操作", "第二项只读操作"]),
+      contents: ["检查两项操作能否在同一轮中发起并完成。", "检查每项操作是否返回自己的结果。", "检查结果是否不会串用或互相覆盖。"],
+    },
+    {
+      label: "只读操作已完成",
+      matches: (name) => name.includes("检查结果"),
+      contents: ["检查登记的只读操作能否完成并返回自身结果。"],
+    },
   ],
   "ai-session": [
-    { label: "AI 完成只读命令调用", matches: (name) => name.includes("AI 只读命令") },
+    {
+      label: "AI 完成只读命令调用",
+      matches: (name) => includesAny(name, ["AI 只读命令", "AI 编排启动"]),
+      contents: [
+        "检查 AI 请求能否进入处理流程。",
+        "检查 AI 是否只调用已登记的只读命令。",
+        "检查命令调用次数和先后顺序是否符合预期。",
+        "检查是否形成助手文字和结束结果，且没有自动重试或敏感信息泄露。",
+      ],
+    },
+    {
+      label: "会话关联正确",
+      matches: (name) => includesAny(name, ["运行前会话记录", "新会话绑定", "会话列表读取"]),
+      contents: ["检查本次新会话是否能与已有记录区分并正确关联。"],
+    },
+    {
+      label: "会话消息可确认",
+      matches: (name) => name.includes("会话消息确认"),
+      contents: ["检查会话中是否记录了用户请求和 AI 回复。"],
+    },
   ],
   "ai-service-connectivity": [
-    { label: "AI 服务连接并返回结果", matches: (name) => name.includes("AI 服务连通性") },
+    {
+      label: "AI 服务连接并返回结果",
+      matches: (name) => name.includes("AI 服务连通性"),
+      contents: ["检查固定文字请求是否能送达 AI 服务。", "检查服务是否返回可读取、可验证的结果。"],
+    },
   ],
   "skill-package": [
-    { label: "技能包可下载", matches: (name) => name === "技能包下载" },
-    { label: "异常和旧入口已拦截", matches: (name) => includesAny(name, ["额外访问方式拒绝", "旧技能包入口拒绝"]) },
+    {
+      label: "技能包可下载",
+      matches: (name) => name === "技能包下载",
+      contents: ["检查技能包能否从正式入口正常下载。", "检查下载文件的名称、格式和完整性是否符合登记。"],
+    },
+    {
+      label: "异常和旧入口已拦截",
+      matches: (name) => includesAny(name, ["额外访问方式拒绝", "旧技能包入口拒绝"]),
+      contents: ["检查下载入口是否只接受正常下载。", "检查旧版入口是否不可用。"],
+    },
   ],
 };
 
@@ -86,26 +177,44 @@ function aggregateState(steps: CheckStep[]): PublicState {
   );
 }
 
+function unassignedCheckContent(state: PublicState): string {
+  if (state === "ATTENTION") return "还有一项检查需要关注，请联系维护人员查看后台详情。";
+  if (state === "CHECKING") return "还有一项检查仍在进行。";
+  if (state === "UNKNOWN") return "还有一项检查暂时没有明确结果。";
+  return "还有一项检查已经完成。";
+}
+
 export function buildCheckChain(checkKey: CheckKey, steps: CheckStep[]): CheckChainItem[] {
   const assigned = new Set<CheckStep>();
   const items = CHECK_CHAIN_DEFINITIONS[checkKey].flatMap((definition) => {
     const matched = steps.filter((step) => !assigned.has(step) && definition.matches(step.name));
     matched.forEach((step) => assigned.add(step));
-    return matched.length > 0 ? [{ label: definition.label, state: aggregateState(matched) }] : [];
+    return matched.length > 0
+      ? [{ label: definition.label, state: aggregateState(matched), contents: definition.contents }]
+      : [];
   });
 
   const unassignedProblems = steps.filter((step) =>
     !assigned.has(step) && step.name !== "证据校验" && step.state !== "HEALTHY");
   if (unassignedProblems.length > 0) {
-    items.push({ label: "其他检查环节", state: aggregateState(unassignedProblems) });
+    const state = aggregateState(unassignedProblems);
+    items.push({
+      label: "其他检查内容",
+      state,
+      contents: [unassignedCheckContent(state)],
+    });
   }
 
   if (items.length > 0) return items;
 
-  return steps
-    .filter((step) => step.name !== "证据校验")
-    .slice(0, 3)
-    .map((step) => ({ label: step.name, state: step.state }));
+  const relevantSteps = steps.filter((step) => step.name !== "证据校验");
+  return relevantSteps.length > 0
+    ? [{
+        label: "主要检查结果",
+        state: aggregateState(relevantSteps),
+        contents: [CHECK_DESCRIPTIONS[checkKey]],
+      }]
+    : [];
 }
 
 export const STATE_PRESENTATION: Record<
