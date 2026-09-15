@@ -126,6 +126,7 @@ export function AuthenticationDetailDialog({ status, stale, onClose }: Authentic
           <div>
             <p className="eyebrow">检查详情</p>
             <h2 id="authentication-detail-title">SSO 登录认证</h2>
+            <p className="check-description">确认受保护入口可以访问，并能识别已登录的企业身份。</p>
           </div>
           <button ref={closeButton} className="icon-button" type="button" onClick={onClose} aria-label="关闭详情">
             <X aria-hidden="true" size={20} />

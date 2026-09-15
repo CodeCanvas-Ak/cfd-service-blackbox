@@ -101,6 +101,27 @@ const detail: CheckDetail = {
   ],
 };
 
+const installUpdateDetail: CheckDetail = {
+  key: "install-update",
+  name: "安装与更新",
+  state: "HEALTHY",
+  checked_at_utc: "2026-09-07T01:58:00Z",
+  duration_ms: 1_250,
+  reason: "安装包和更新包检查正常。",
+  recent_states: ["HEALTHY", "HEALTHY"],
+  history_days: historyDays,
+  steps: [
+    {
+      name: "兼容下载页面",
+      state: "HEALTHY",
+      explanation: "GET /downloads/revit-executor 返回 HTTP 200。",
+      assertions: [
+        { label: "Content-Type 断言", state: "HEALTHY", explanation: "响应头与方案登记值一致。" },
+      ],
+    },
+  ],
+};
+
 function jsonResponse(value: unknown): Response {
   return { ok: true, status: 200, json: async () => value } as Response;
 }
@@ -165,6 +186,7 @@ describe("status portal", () => {
     fireEvent.click(await screen.findByRole("button", { name: "查看SSO 登录认证详情" }));
 
     const dialog = screen.getByRole("dialog", { name: "SSO 登录认证" });
+    expect(within(dialog).getByText("确认受保护入口可以访问，并能识别已登录的企业身份。")).toBeInTheDocument();
     expect(within(dialog).getByText("登录认证正常")).toBeInTheDocument();
     expect(within(dialog).getByText("认证环境已配置")).toBeInTheDocument();
     expect(within(dialog).getByText("受保护入口可访问")).toBeInTheDocument();
@@ -173,7 +195,7 @@ describe("status portal", () => {
     expect(within(dialog).queryByRole("button", { name: /执行|保存|编辑/ })).not.toBeInTheDocument();
   });
 
-  it("opens a read-only detail dialog with redacted business explanation", async () => {
+  it("shows only the necessary business chain without expandable technical assertions", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch");
     fetchMock.mockResolvedValueOnce(jsonResponse(overview));
     fetchMock.mockResolvedValueOnce(jsonResponse(detail));
@@ -182,12 +204,38 @@ describe("status portal", () => {
     fireEvent.click(await screen.findByRole("button", { name: "查看服务入口详情" }));
 
     const dialog = await screen.findByRole("dialog", { name: "服务入口" });
-    expect(within(dialog).getByText("入口可访问")).toBeInTheDocument();
-    expect(within(dialog).getByText("最近一次检查获得了预期响应。")).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByText("入口可访问"));
-    expect(within(dialog).getByText("HTTP 成功响应")).toBeInTheDocument();
+    expect(within(dialog).getByText("本次检查链路")).toBeInTheDocument();
+    const chainItem = within(dialog).getByText("正式入口可访问").closest("li");
+    expect(chainItem).not.toBeNull();
+    expect(within(chainItem as HTMLElement).getByText("正常")).toBeInTheDocument();
+    expect(dialog.querySelector("details")).not.toBeInTheDocument();
+    expect(within(dialog).queryByText("最近一次检查获得了预期响应。")).not.toBeInTheDocument();
+    expect(within(dialog).queryByText("HTTP 成功响应")).not.toBeInTheDocument();
+    expect(within(dialog).queryByText("断言满足。")).not.toBeInTheDocument();
     expect(within(dialog).queryByText(/run|scenario|token/i)).not.toBeInTheDocument();
     expect(within(dialog).queryByRole("button", { name: /执行|保存|编辑/ })).not.toBeInTheDocument();
+  });
+
+  it("explains installation and update checks below the detail title", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch");
+    fetchMock.mockResolvedValueOnce(jsonResponse(overview));
+    fetchMock.mockResolvedValueOnce(jsonResponse(installUpdateDetail));
+
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "查看安装与更新详情" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "安装与更新" });
+    const title = within(dialog).getByRole("heading", { name: "安装与更新" });
+    const description = within(dialog).getByText("确认安装包和更新包可以安全下载，版本检查与异常访问拦截符合预期。");
+    expect(title.nextElementSibling).toBe(description);
+    expect(within(dialog).getByText("本次检查链路")).toBeInTheDocument();
+    const chainItems = within(dialog).getAllByRole("listitem");
+    expect(chainItems).toHaveLength(1);
+    expect(chainItems.every((item) => within(item).queryByText("正常") !== null)).toBe(true);
+    expect(dialog.querySelector("details")).not.toBeInTheDocument();
+    expect(within(dialog).queryByText("GET /downloads/revit-executor 返回 HTTP 200。")).not.toBeInTheDocument();
+    expect(within(dialog).queryByText("Content-Type 断言")).not.toBeInTheDocument();
+    expect(within(dialog).queryByText("响应头与方案登记值一致。")).not.toBeInTheDocument();
   });
 
   it("keeps history on the page and leaves the latest-result detail focused on this run", async () => {
@@ -212,7 +260,8 @@ describe("status portal", () => {
     const dialog = await screen.findByRole("dialog", { name: "服务入口" });
     expect(within(dialog).queryByText("近 14 天运行情况")).not.toBeInTheDocument();
     expect(within(dialog).queryByText("服务入口历史")).not.toBeInTheDocument();
-    expect(within(dialog).getByText("测试项与断言")).toBeInTheDocument();
+    expect(within(dialog).getByText("本次检查链路")).toBeInTheDocument();
+    expect(within(dialog).queryByText("测试项与断言")).not.toBeInTheDocument();
   });
 
   it("opens the selected calendar day from an individual check history bar", async () => {
