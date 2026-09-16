@@ -13,7 +13,7 @@
 | `Execution/` | 固定场景 Registry、串行执行、终态收敛 | 任意 URL/Header/正文/Command/插件代理 |
 | `Transport/` | 执行登记后的 HTTP 请求并产生脱敏观察 | 自动重试、Prompt、生产身份复用 |
 | `Storage/` | marker-last 最终证据、派生历史索引、隔离损坏输入 | 用索引替代原证据、静默修复未知格式 |
-| `Scheduling/` | 固定计划、授权窗、防重复台账 | 通用 Cron、补跑和多场景动态编排 |
+| `Scheduling/` | 四种固定 cadence、授权窗、防重复台账 | 通用 Cron、任意 interval、补跑和多场景动态编排 |
 | `Acceptance/` | 九条固定轨道、人工 Oracle 引用、受控归因与环境档案 | 把材料齐备写成 PASS、扩成 UI 自动化 |
 | `Observability/` | 本机健康、指标、脱敏结构化日志 | 输出秘密、把在线状态外推成现场通过 |
 | `Security/` | Host/Origin、写能力、单实例和脱敏 | URL 中能力值、共享生产 Credential |

@@ -92,8 +92,9 @@ cfd-service-blackbox/
 ```text
 BackgroundService
   -> 固定 automated-suite.v1 / service.blackbox.acceptance-suite.v2（冻结 46 项兼容形状，认证浏览器门禁）
-  -> DAILY / WEEKDAYS / HOURLY_WEEKDAYS 三种固定 cadence
-  -> 检查 09:00–18:00 窗口、最长 7 天独立 UTC 授权和 suite 全部门禁
+  -> DAILY / WEEKDAYS / HOURLY_WEEKDAYS / HOURLY 四种固定 cadence
+  -> HOURLY 按 time_local 分钟锚点每天全天执行；其余 cadence 继续检查 09:00–18:00 窗口
+  -> 检查最长 7 天独立 UTC 授权和 suite 全部门禁
   -> occurrence 台账声明，防止重启后重复触发
   -> 已有 active run 则跳过，不排队
   -> BlackboxRunManager 创建唯一 run_id
@@ -159,7 +160,7 @@ Registry 共 10 个场景。`acceptance-suite.v2` 与 schema v2 验收批次保�
 | `BlackboxTransport.cs` | 新目标 allowlist、Header、限时/限流、正文丢弃 | `TryBuildUri`、`SendAsync` |
 | `BlackboxRunManager.cs` | 单活动运行、取消、历史读取与最终提交 | `StartAsync`、`GetAsync` |
 | `BlackboxEvidenceStore.cs` | 追加事件、结果、SHA 绑定和提交后不可写 | `CommitAsync`、读取隔离 |
-| `Scheduling/` | 冻结 46 项兼容 suite、三种 cadence、授权与台账；认证 Session 门禁下零 run | `/api/schedules`、`runtime_root/schedules/` |
+| `Scheduling/` | 冻结 46 项兼容 suite、四种固定 cadence、授权与台账；认证 Session 门禁下零 run | `/api/schedules`、`runtime_root/schedules/` |
 | `Observability/BlackboxMonitorProfiles.cs` | 只登记 `monitor-suite-v1`、七场景顺序、失败阶段、零重试/首错停止 | `/api/monitor-profiles` |
 | `scripts/Invoke-CFDBlackboxMonitor.ps1` | 固定 profile 的本机公开/无状态 Runner 编排与六字段脱敏摘要；受保护场景在目标 run 前返回 `Not configured` | `runtime/monitor-summaries/` |
 | `scripts/Invoke-CFDAuthenticatedMonitor.mjs` | 固定正式 authority 的 Playwright persistent-context SSO/Session 与无工具文字 AI 监测；真实操作 Floating UI 的门禁、输入、回复和会话历史；未启用、未授权或明确延期时零目标请求 | `Test-CFDAuthenticatedMonitor.ps1` 离线 fail-closed UI fixture 自测 |
@@ -190,8 +191,8 @@ Registry 共 10 个场景。`acceptance-suite.v2` 与 schema v2 验收批次保�
 - `request_timeout_seconds`、`agent_state_timeout_seconds`；
 - `max_response_bytes`；
 - `runtime_root`：只能位于仓库内容根内。
-- `schedule_time_local`、`schedule_window_start_local`、`schedule_window_end_local`：默认 `10:00`、`09:00`、`18:00`，时区固定 `Asia/Shanghai`；前者只是首次初始化时间。
-- v3 计划、cadence、开关和独立授权由固定计划 API 保存到 `state-v3.json`；授权引用立即指纹化，原文不返回、不持久化；旧配置中的 plan、weekdays、开关和授权不流入 v3。
+- `schedule_time_local`、`schedule_window_start_local`、`schedule_window_end_local`：默认 `10:00`、`09:00`、`18:00`，时区固定 `Asia/Shanghai`；前者只是首次初始化时间，也是小时 cadence 的分钟锚点；工作窗口继续约束 `DAILY`、`WEEKDAYS` 和 `HOURLY_WEEKDAYS`，不约束 `HOURLY`。
+- v3 计划首次初始化为 `cadence=HOURLY`、`enabled=false`；cadence、开关和独立授权由固定计划 API 保存到 `state-v3.json`；授权引用立即指纹化，原文不返回、不持久化；旧配置中的 plan、weekdays、开关和授权不流入 v3。
 - `local_availability_monitor_enabled`：默认 false；启用后只记录本机健康摘要，不创建 run 或访问正式目标；
 - `local_availability_monitor_interval_seconds`：默认 900（15 分钟），限制在 60～86400 秒。
 

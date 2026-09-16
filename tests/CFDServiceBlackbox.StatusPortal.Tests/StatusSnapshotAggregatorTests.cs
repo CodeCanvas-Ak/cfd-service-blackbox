@@ -404,6 +404,27 @@ public sealed class StatusSnapshotAggregatorTests
     }
 
     [Fact]
+    public void All_day_hourly_schedule_uses_the_minute_anchor_across_the_whole_day()
+    {
+        var source = Source(Round("mon_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeef", "PASSED", "VERIFIED")) with
+        {
+            Schedules = [UsableSchedule() with
+            {
+                Cadence = "HOURLY",
+                TimeLocal = "00:15",
+                WindowStartLocal = "00:00",
+                WindowEndLocal = "23:59"
+            }]
+        };
+
+        var overview = new StatusSnapshotAggregator(new FixedTimeProvider(
+            DateTimeOffset.Parse("2026-09-07T00:44:00Z"))).Aggregate(source);
+
+        Assert.Equal(PublicStatusState.HEALTHY, overview.State);
+        Assert.Equal(DateTimeOffset.Parse("2026-09-07T00:45:00Z"), overview.ValidUntilUtc);
+    }
+
+    [Fact]
     public void Missing_or_unusable_schedule_is_unknown()
     {
         var source = Source(Round("mon_ffffffffffffffffffffffffffffffff", "PASSED", "VERIFIED")) with

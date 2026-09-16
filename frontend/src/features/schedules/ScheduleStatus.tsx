@@ -29,6 +29,7 @@ interface ScheduleStatusProps {
 type SurfaceState = "disabled" | "authorization" | "ready" | "running" | "suspended" | "expiring" | "expired";
 
 const cadenceOptions: ReadonlyArray<{ value: BlackboxScheduleCadence; label: string; detail: string }> = [
+  { value: "HOURLY", label: "每天每小时", detail: "全天运行，所选时间的分钟作为每小时触发锚点" },
   { value: "DAILY", label: "每天一次", detail: "每天在所选时间执行" },
   { value: "WEEKDAYS", label: "工作日一次", detail: "周一至周五在所选时间执行" },
   { value: "HOURLY_WEEKDAYS", label: "工作日每小时", detail: "工作日从所选时间起至 18:00，每小时执行" },
@@ -115,7 +116,12 @@ function createDraft(schedule: BlackboxSchedule): ScheduleDraft {
 }
 
 function validateDraft(draft: ScheduleDraft, schedule: BlackboxSchedule) {
-  if (!/^(?:09|1[0-8]):[0-5]\d$/.test(draft.timeLocal)) return "触发时间必须在北京时间 09:00–18:00 内。";
+  const validTime = draft.cadence === "HOURLY"
+    ? /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(draft.timeLocal)
+    : /^(?:09|1[0-8]):[0-5]\d$/.test(draft.timeLocal);
+  if (!validTime) return draft.cadence === "HOURLY"
+    ? "每小时计划的分钟锚点必须是有效的北京时间。"
+    : "触发时间必须在北京时间 09:00–18:00 内。";
   const state = schedule.state.toUpperCase();
   const needsAuthorizationInput = draft.replaceAuthorization || (draft.enabled && !schedule.authorization_configured);
   if (!needsAuthorizationInput) {
@@ -148,7 +154,7 @@ function ScheduleEditor({ schedule, saving, onCancel, onSave }: { schedule: Blac
   };
   return <form className="schedule-editor" onSubmit={(event) => { event.preventDefault(); void save(); }}>
     <fieldset className="schedule-cadence-fieldset" disabled={saving}><legend>运行频率</legend><div className="schedule-cadence-options">{cadenceOptions.map((option) => <label key={option.value}><input type="radio" name="schedule-cadence" value={option.value} checked={draft.cadence === option.value} onChange={() => setDraft((current) => ({ ...current, cadence: option.value }))} /><span><strong>{option.label}</strong><small>{option.detail}</small></span></label>)}</div></fieldset>
-    <label className="schedule-editor-field schedule-time-field"><span>起始时间 · 北京时间</span><input type="time" min="09:00" max="18:00" step="60" value={draft.timeLocal} disabled={saving} onChange={(event) => setDraft((current) => ({ ...current, timeLocal: event.target.value }))} /></label>
+    <label className="schedule-editor-field schedule-time-field"><span>{draft.cadence === "HOURLY" ? "每小时分钟锚点 · 北京时间" : "起始时间 · 北京时间"}</span><input type="time" min={draft.cadence === "HOURLY" ? "00:00" : "09:00"} max={draft.cadence === "HOURLY" ? "23:59" : "18:00"} step="60" value={draft.timeLocal} disabled={saving} onChange={(event) => setDraft((current) => ({ ...current, timeLocal: event.target.value }))} /></label>
     <label className="schedule-enabled-control"><input type="checkbox" checked={draft.enabled} disabled={saving} onChange={(event) => setDraft((current) => ({ ...current, enabled: event.target.checked }))} /><span><strong>启用完整自动检查定时运行</strong><small>保存不会立即运行，也不会补跑过去时点。</small></span></label>
     {schedule.authorization_configured ? <label className="schedule-replace-control"><input type="checkbox" checked={draft.replaceAuthorization} disabled={saving} onChange={(event) => setDraft((current) => ({ ...current, replaceAuthorization: event.target.checked, authorizationReference: "", authorizedFromLocal: "", authorizedUntilLocal: "" }))} /><span>更换授权</span></label> : null}
     {showAuthorizationFields ? <fieldset className="schedule-authorization-fields" disabled={saving}><legend>{schedule.authorization_configured ? "新授权" : "计划授权"}</legend><p>授权引用仅随本次请求提交，保存后页面立即清空；服务端只保留脱敏指纹。</p><label className="schedule-editor-field"><span>授权引用</span><input type="password" autoComplete="off" value={draft.authorizationReference} onChange={(event) => setDraft((current) => ({ ...current, authorizationReference: event.target.value }))} /></label><div className="schedule-editor-grid"><label className="schedule-editor-field"><span>授权开始 · 北京时间</span><input type="datetime-local" value={draft.authorizedFromLocal} onChange={(event) => setDraft((current) => ({ ...current, authorizedFromLocal: event.target.value }))} /></label><label className="schedule-editor-field"><span>授权到期 · 北京时间</span><input type="datetime-local" value={draft.authorizedUntilLocal} onChange={(event) => setDraft((current) => ({ ...current, authorizedUntilLocal: event.target.value }))} /></label></div></fieldset> : schedule.authorization_configured ? <p className="schedule-authorization-retained">保留当前有效授权；修改频率不需要再次输入引用。</p> : null}

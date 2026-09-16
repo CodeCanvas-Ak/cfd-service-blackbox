@@ -64,8 +64,8 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
                 _store.State.Configuration = new BlackboxScheduleConfiguration
                 {
                     Enabled = false,
-                    Cadence = BlackboxScheduleCadences.Weekdays,
-                    TimeLocal = NormalizeInitialTime(_options.ScheduleTimeLocal),
+                    Cadence = BlackboxScheduleCadences.Hourly,
+                    TimeLocal = NormalizeInitialTime(_options.ScheduleTimeLocal, BlackboxScheduleCadences.Hourly),
                     Valid = true
                 };
                 changed = true;
@@ -104,7 +104,7 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
             if (!string.IsNullOrWhiteSpace(_store.State.SuspendedReason)) return;
 
             var configuration = CurrentConfiguration();
-            if (!configuration.Enabled || !configuration.Valid || !_options.IsScheduleWindowConfigurationValid) return;
+            if (!configuration.Enabled || !IsConfigurationValid(configuration)) return;
             var now = _clock.GetUtcNow();
             var localNow = TimeZoneInfo.ConvertTime(now, _timeZone);
             if (!IsEligibleDay(localNow.DayOfWeek, configuration.Cadence)) return;
@@ -118,9 +118,10 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
             {
                 _store.State.TrackedOccurrenceKey = key;
                 await _store.SaveStateAsync(cancellationToken).ConfigureAwait(false);
-                var windowStart = AtLocalTime(localNow.Date, _options.ScheduleWindowStartLocal);
-                var windowEnd = AtLocalTime(localNow.Date, _options.ScheduleWindowEndLocal);
-                if (scheduledLocal < windowStart || scheduledLocal > windowEnd)
+                var allDayHourly = configuration.Cadence == BlackboxScheduleCadences.Hourly;
+                var windowStart = allDayHourly ? localNow.Date : AtLocalTime(localNow.Date, _options.ScheduleWindowStartLocal);
+                var windowEnd = allDayHourly ? localNow.Date.AddDays(1).AddTicks(-1) : AtLocalTime(localNow.Date, _options.ScheduleWindowEndLocal);
+                if (!allDayHourly && (scheduledLocal < windowStart || scheduledLocal > windowEnd))
                 {
                     await RecordAsync("SKIPPED_OUTSIDE_WINDOW", key, scheduledUtc, now, null, null, null, "SCHEDULE_TIME_OUTSIDE_WINDOW", cancellationToken).ConfigureAwait(false);
                     return;
@@ -201,13 +202,18 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
         try
         {
             if (!IsCurrentSchedule(scheduleId)) return UpdateError(IsHistoricalSchedule(scheduleId) ? "SCHEDULE_LEGACY_READ_ONLY" : "SCHEDULE_NOT_FOUND", IsHistoricalSchedule(scheduleId) ? "旧 Foundation 计划已冻结，只允许读取。" : "找不到指定固定计划。");
-            if (!string.IsNullOrWhiteSpace(_store.State.TrackedRunId)) return UpdateError("SCHEDULE_RUN_ACTIVE", "该计划已有运行正在执行；请等待运行形成终态后再修改配置。");
+            if (!string.IsNullOrWhiteSpace(_store.State.TrackedRunId) &&
+                string.Equals(_runs.ActiveRunId, _store.State.TrackedRunId, StringComparison.OrdinalIgnoreCase))
+                return UpdateError("SCHEDULE_RUN_ACTIVE", "该计划已有运行正在执行；请等待运行形成终态后再修改配置。");
             if (request.AdditionalFields is { Count: > 0 } || request.Authorization?.AdditionalFields is { Count: > 0 } || request.ScenarioId is not null || request.Weekdays is not null)
                 return UpdateError("SCHEDULE_UPDATE_FIELDS_NOT_ALLOWED", "计划只允许配置 enabled、cadence、time_local 和可选 authorization。");
             if (!request.Enabled.HasValue || request.Cadence is null || request.TimeLocal is null)
                 return UpdateError("SCHEDULE_UPDATE_INCOMPLETE", "计划更新必须提供 enabled、cadence 和 time_local。");
-            if (!BlackboxScheduleCadences.TryNormalize(request.Cadence, out var cadence)) return UpdateError("SCHEDULE_CADENCE_INVALID", "cadence 只能是 DAILY、WEEKDAYS 或 HOURLY_WEEKDAYS。");
-            if (!TryNormalizeScheduleTime(request.TimeLocal, out var timeLocal)) return UpdateError("SCHEDULE_TIME_INVALID", $"time_local 必须是 {_options.ScheduleWindowStartLocal}～{_options.ScheduleWindowEndLocal} 内的 HH:mm 时间。");
+            if (!BlackboxScheduleCadences.TryNormalize(request.Cadence, out var cadence)) return UpdateError("SCHEDULE_CADENCE_INVALID", "cadence 只能是 DAILY、WEEKDAYS、HOURLY 或 HOURLY_WEEKDAYS。");
+            if (!TryNormalizeScheduleTime(request.TimeLocal, cadence, out var timeLocal))
+                return UpdateError("SCHEDULE_TIME_INVALID", cadence == BlackboxScheduleCadences.Hourly
+                    ? "HOURLY 的 time_local 必须是 HH:mm，其中分钟作为每小时的触发锚点。"
+                    : $"time_local 必须是 {_options.ScheduleWindowStartLocal}～{_options.ScheduleWindowEndLocal} 内的 HH:mm 时间。");
             if (!TryBuildAuthorization(request.Authorization, out var newAuthorization, out var authorizationError)) return authorizationError!;
             var effectiveAuthorization = newAuthorization ?? _store.State.Authorization;
             if (request.Enabled.Value && !IsAuthorizationValid(effectiveAuthorization, _clock.GetUtcNow(), _clock.GetUtcNow()))
@@ -396,10 +402,10 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
             Enabled = configuration.Enabled,
             State = state,
             Cadence = configuration.Cadence,
-            Weekdays = configuration.Cadence == BlackboxScheduleCadences.Daily ? [1, 2, 3, 4, 5, 6, 7] : [1, 2, 3, 4, 5],
+            Weekdays = configuration.Cadence == BlackboxScheduleCadences.Daily || configuration.Cadence == BlackboxScheduleCadences.Hourly ? [1, 2, 3, 4, 5, 6, 7] : [1, 2, 3, 4, 5],
             TimeLocal = configuration.TimeLocal,
-            WindowStartLocal = _options.ScheduleWindowStartLocal,
-            WindowEndLocal = _options.ScheduleWindowEndLocal,
+            WindowStartLocal = configuration.Cadence == BlackboxScheduleCadences.Hourly ? "00:00" : _options.ScheduleWindowStartLocal,
+            WindowEndLocal = configuration.Cadence == BlackboxScheduleCadences.Hourly ? "23:59" : _options.ScheduleWindowEndLocal,
             RetryCount = 0,
             StopOnNonPassed = true,
             AuthorizationConfigured = authorization is not null,
@@ -445,7 +451,7 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
     {
         if (!string.IsNullOrWhiteSpace(_store.State.SuspendedReason)) return "SUSPENDED";
         if (!configuration.Enabled) return "DISABLED";
-        if (!configuration.Valid || !_options.IsScheduleWindowConfigurationValid) return "CONFIGURATION_INVALID";
+        if (!IsConfigurationValid(configuration)) return "CONFIGURATION_INVALID";
         if (_store.State.Authorization is null) return "AUTHORIZATION_REQUIRED";
         if (now > _store.State.Authorization.AuthorizedUntilUtc) return "AUTHORIZATION_EXPIRED";
         if (now < _store.State.Authorization.AuthorizedFromUtc) return "AUTHORIZATION_REQUIRED";
@@ -510,7 +516,7 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
 
     private bool NormalizePersistedConfiguration(BlackboxScheduleConfiguration configuration)
     {
-        if (!configuration.Valid || !BlackboxScheduleCadences.TryNormalize(configuration.Cadence, out var cadence) || !TryNormalizeScheduleTime(configuration.TimeLocal, out var time)) return false;
+        if (!configuration.Valid || !BlackboxScheduleCadences.TryNormalize(configuration.Cadence, out var cadence) || !TryNormalizeScheduleTime(configuration.TimeLocal, cadence, out var time)) return false;
         configuration.Cadence = cadence;
         configuration.TimeLocal = time;
         configuration.HistoricalScenarioId = null;
@@ -520,14 +526,17 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
 
     private static bool NormalizePersistedAuthorization(BlackboxScheduleAuthorization? authorization) => authorization is null || authorization.AuthorizedFromUtc < authorization.AuthorizedUntilUtc && authorization.AuthorizedUntilUtc - authorization.AuthorizedFromUtc <= MaximumAuthorization && authorization.ReferenceFingerprint.StartsWith("sha256:", StringComparison.Ordinal) && authorization.ReferenceFingerprint.Length == 23;
 
-    private string NormalizeInitialTime(string value) => TryNormalizeScheduleTime(value, out var normalized) ? normalized : "10:00";
-    private bool TryNormalizeScheduleTime(string? value, out string normalized)
+    private string NormalizeInitialTime(string value, string cadence) => TryNormalizeScheduleTime(value, cadence, out var normalized) ? normalized : "10:00";
+    private bool TryNormalizeScheduleTime(string? value, string cadence, out string normalized)
     {
         normalized = string.Empty;
         if (string.IsNullOrWhiteSpace(value) || !TimeOnly.TryParseExact(value.Trim(), "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var time)) return false;
-        var start = TimeOnly.ParseExact(_options.ScheduleWindowStartLocal, "HH:mm", CultureInfo.InvariantCulture);
-        var end = TimeOnly.ParseExact(_options.ScheduleWindowEndLocal, "HH:mm", CultureInfo.InvariantCulture);
-        if (!_options.IsScheduleWindowConfigurationValid || time < start || time > end) return false;
+        if (cadence != BlackboxScheduleCadences.Hourly)
+        {
+            var start = TimeOnly.ParseExact(_options.ScheduleWindowStartLocal, "HH:mm", CultureInfo.InvariantCulture);
+            var end = TimeOnly.ParseExact(_options.ScheduleWindowEndLocal, "HH:mm", CultureInfo.InvariantCulture);
+            if (!_options.IsScheduleWindowConfigurationValid || time < start || time > end) return false;
+        }
         normalized = time.ToString("HH:mm", CultureInfo.InvariantCulture);
         return true;
     }
@@ -539,9 +548,12 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
         {
             var date = localNow.Date.AddDays(offset);
             if (!IsEligibleDay(date.DayOfWeek, configuration.Cadence)) continue;
-            var first = AtLocalTime(date, configuration.TimeLocal);
-            var last = AtLocalTime(date, _options.ScheduleWindowEndLocal);
-            if (configuration.Cadence != BlackboxScheduleCadences.HourlyWeekdays)
+            var first = configuration.Cadence == BlackboxScheduleCadences.Hourly
+                ? HourlyFirstOccurrence(date, configuration.TimeLocal)
+                : AtLocalTime(date, configuration.TimeLocal);
+            var allDayHourly = configuration.Cadence == BlackboxScheduleCadences.Hourly;
+            var last = allDayHourly ? first.AddHours(23) : AtLocalTime(date, _options.ScheduleWindowEndLocal);
+            if (configuration.Cadence != BlackboxScheduleCadences.Hourly && configuration.Cadence != BlackboxScheduleCadences.HourlyWeekdays)
             {
                 var utc = TimeZoneInfo.ConvertTimeToUtc(first, _timeZone);
                 if (utc > now && (!configuration.ConfiguredAtUtc.HasValue || utc > configuration.ConfiguredAtUtc)) return utc;
@@ -558,20 +570,26 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
 
     private DateTime ScheduledOccurrence(DateTimeOffset localNow, BlackboxScheduleConfiguration configuration)
     {
-        var first = AtLocalTime(localNow.Date, configuration.TimeLocal);
-        if (configuration.Cadence != BlackboxScheduleCadences.HourlyWeekdays || localNow.DateTime < first) return first;
+        var first = configuration.Cadence == BlackboxScheduleCadences.Hourly
+            ? HourlyFirstOccurrence(localNow.Date, configuration.TimeLocal)
+            : AtLocalTime(localNow.Date, configuration.TimeLocal);
+        if ((configuration.Cadence != BlackboxScheduleCadences.Hourly && configuration.Cadence != BlackboxScheduleCadences.HourlyWeekdays) || localNow.DateTime < first) return first;
         var periods = (localNow.DateTime - first).Ticks / TimeSpan.FromHours(1).Ticks;
         return first.AddHours(periods);
     }
 
     private BlackboxScheduleConfiguration CurrentConfiguration() => _store.State.Configuration ?? throw new InvalidOperationException("Schedule configuration is not initialized.");
-    private static bool IsEligibleDay(DayOfWeek day, string cadence) => cadence == BlackboxScheduleCadences.Daily || day is not DayOfWeek.Saturday and not DayOfWeek.Sunday;
+    private bool IsConfigurationValid(BlackboxScheduleConfiguration configuration) =>
+        configuration.Valid && (configuration.Cadence == BlackboxScheduleCadences.Hourly || _options.IsScheduleWindowConfigurationValid);
+    private static bool IsEligibleDay(DayOfWeek day, string cadence) => cadence == BlackboxScheduleCadences.Daily || cadence == BlackboxScheduleCadences.Hourly || day is not DayOfWeek.Saturday and not DayOfWeek.Sunday;
     private static bool IsCurrentSchedule(string id) => string.Equals(id, BlackboxScheduleConstants.ScheduleId, StringComparison.OrdinalIgnoreCase);
     private static bool IsHistoricalSchedule(string id) => string.Equals(id, BlackboxScheduleConstants.HistoricalV2ScheduleId, StringComparison.OrdinalIgnoreCase) || string.Equals(id, BlackboxScheduleConstants.LegacyScheduleId, StringComparison.OrdinalIgnoreCase) || string.Equals(id, BlackboxScheduleConstants.HourlyScheduleId, StringComparison.OrdinalIgnoreCase);
     private static BlackboxScheduleUpdateResult UpdateError(string code, string message) => new(false, null, code, message);
     private static BlackboxScheduleActionResult ActionError(string code, string message) => new(false, null, code, message);
     private string FormatLocal(DateTimeOffset utc) => TimeZoneInfo.ConvertTime(utc, _timeZone).ToString("yyyy-MM-dd'T'HH:mm:sszzz", CultureInfo.InvariantCulture);
     private static DateTime AtLocalTime(DateTime date, string time) => DateTime.SpecifyKind(date.Add(TimeOnly.ParseExact(time, "HH:mm", CultureInfo.InvariantCulture).ToTimeSpan()), DateTimeKind.Unspecified);
+    private static DateTime HourlyFirstOccurrence(DateTime date, string time) =>
+        DateTime.SpecifyKind(date.AddMinutes(TimeOnly.ParseExact(time, "HH:mm", CultureInfo.InvariantCulture).Minute), DateTimeKind.Unspecified);
     private static string OccurrenceKey(DateTimeOffset scheduled) => $"{BlackboxScheduleConstants.ScheduleId}|{scheduled.UtcDateTime:yyyy-MM-dd'T'HH:mm:ss'Z'}";
     private static TimeZoneInfo ResolveChinaTimeZone()
     {

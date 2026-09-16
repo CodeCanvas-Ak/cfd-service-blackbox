@@ -226,7 +226,7 @@ function isBlackboxSchedule(value: unknown): value is BlackboxSchedule {
     && value.allowed_scenario_ids.every((item) => typeof item === "string")
     && typeof value.enabled === "boolean"
     && typeof value.state === "string"
-    && ["DAILY", "WEEKDAYS", "HOURLY_WEEKDAYS"].includes(String(value.cadence))
+    && ["DAILY", "WEEKDAYS", "HOURLY", "HOURLY_WEEKDAYS"].includes(String(value.cadence))
     && typeof value.timezone === "string"
     && typeof value.time_local === "string"
     && typeof value.window_start_local === "string"
