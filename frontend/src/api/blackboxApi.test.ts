@@ -133,7 +133,7 @@ describe("blackboxApi.getSchedules", () => {
       allowed_scenario_ids: ["service.blackbox.acceptance-suite.v2"],
       enabled: true,
       state: "READY",
-      cadence: "HOURLY_WEEKDAYS",
+      cadence: "HOURLY",
       timezone: "Asia/Shanghai",
       time_local: "10:30",
       window_start_local: "09:00",
@@ -147,7 +147,7 @@ describe("blackboxApi.getSchedules", () => {
 
     await expect(blackboxApi.updateSchedule("automated-suite-v1", {
       enabled: true,
-      cadence: "HOURLY_WEEKDAYS",
+      cadence: "HOURLY",
       time_local: "10:30",
       authorization: {
         authorization_reference: "secret-ticket",
@@ -159,7 +159,7 @@ describe("blackboxApi.getSchedules", () => {
       method: "PUT",
       body: JSON.stringify({
         enabled: true,
-        cadence: "HOURLY_WEEKDAYS",
+        cadence: "HOURLY",
         time_local: "10:30",
         authorization: {
           authorization_reference: "secret-ticket",

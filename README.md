@@ -123,21 +123,21 @@ Copy-Item .\blackbox.config.example.json .\blackbox.config.local.json
 - `allow_ai_command_orchestration`、`ai_orchestration_second_command_id`：固定 AI 两 Command 编排门禁与第二个已批准只读 Command；
 - `skill_package_path`、`expected_skill_package_*`：必须登记 canonical 路径、固定文件名/类型/20160 字节和受控 SHA-256；
 - `expected_revit_version`、`expected_executor_version`：当前版本断言；
-- `schedule_time_local`、`schedule_window_start_local`、`schedule_window_end_local`：v3 计划首次初始时间和固定工作窗口；计划开关、cadence 和独立授权由固定 API 写入独立 v3 状态；
+- `schedule_time_local`、`schedule_window_start_local`、`schedule_window_end_local`：v3 计划首次初始时间、小时 cadence 的分钟锚点和原有 cadence 的固定工作窗口；计划开关、cadence 和独立授权由固定 API 写入独立 v3 状态；
 - `local_availability_monitor_enabled`、`local_availability_monitor_interval_seconds`：默认关闭的本机可用性观察。
 
 ## 受控定时计划
 
 定时配置仍只引用固定 `automated-suite-v1` / `automated-suite.v1` 与冻结的 46 项兼容 suite，不是通用 Cron 或任意请求编排器。由于该 suite 要求真实浏览器 Session，生产调度状态固定为 `GATE_BLOCKED`，不会创建 run 或访问目标。历史运行证据与旧计划/ledger 继续只读保留。
 
-新 v3 计划首次初始化默认关闭；旧配置中的 plan、weekdays、开关和授权不会流入 v3。即使服务器在线，也只有在以下条件同时满足时才允许创建新的唯一 `run_id`：
+新 v3 计划首次以 `cadence=HOURLY`、`enabled=false` 初始化；旧配置中的 plan、weekdays、开关和授权不会流入 v3。即使服务器在线，也只有在以下条件同时满足时才允许创建新的唯一 `run_id`：
 
-- 计划 ID、cadence、北京时间和 `09:00–18:00` 窗口合法；
+- 计划 ID、cadence 和北京时间合法；`DAILY`、`WEEKDAYS`、`HOURLY_WEEKDAYS` 还要求 `09:00–18:00` 窗口合法；
 - 正式目标、专用设备身份、release metadata、Executor 只读观察和 Command 门禁已满足；
 - 独立授权引用非空，UTC 起始早于结束，区间最长不超过 7 天；这是上限，不是默认授权时长；
-- 当前 occurrence 位于 UTC 授权有效期和固定工作窗口内。
+- 当前 occurrence 位于 UTC 授权有效期内；原有三种 cadence 还必须位于固定工作窗口内。
 
-固定计划串行、自动重试为 0。已有活动 run 时本次 occurrence 直接跳过，不排队；服务停机期间错过的 occurrence 不补跑。任一被调度运行不是 `PASSED`，或其最终证据缺失、校验失败，计划都会暂停等待人工复核。调度触发状态（例如已启动、跳过或暂停）与 `PASSED / FAILED / BLOCKED / INCONCLUSIVE / ERROR` 运行状态分离，跳过不等于运行失败。
+计划只提供 `DAILY`、`WEEKDAYS`、`HOURLY_WEEKDAYS` 和 `HOURLY` 四种固定 cadence。新增 `HOURLY` 在周末和工作日均全天执行，以 `time_local` 的分钟位为锚点每 60 分钟形成一次 occurrence，不受 `09:00–18:00` 工作窗口限制；它不是任意 interval。固定计划串行、自动重试为 0。已有活动 run 时本次 occurrence 直接跳过，不排队；服务停机期间错过的 occurrence 不补跑。任一被调度运行不是 `PASSED`，或其最终证据缺失、校验失败，计划都会暂停等待人工复核。调度触发状态（例如已启动、跳过或暂停）与 `PASSED / FAILED / BLOCKED / INCONCLUSIVE / ERROR` 运行状态分离，跳过不等于运行失败。
 
 调度配置、游标、最后触发摘要和防重复台账保存在 `runtime_root/schedules/`，与每个 run 的证据目录分开且默认不提交。ProofBoard 可显式保存启停、cadence、北京时间和最长 7 天独立授权；保存不会立即执行、补跑已到时 occurrence 或写运行台账。`GET /api/schedules/{scheduleId}/occurrences?limit=20` 默认返回最近 20 条、最大 100 条 trigger/run 脱敏摘要；`DELETE /api/schedules/{scheduleId}/authorization` 会关闭计划并撤销未来调度授权，但不默认取消已启动 run；`POST /api/schedules/{scheduleId}/resume` 只在授权有效、无活动 run 且最近 run 已有提交终态证据时解除暂停，不立即运行或补跑；后续 occurrence 仍会重新检查全部执行门禁。接口不接受任意 Cron、自定义间隔、URL、Header、正文、Command ID、场景 ID/数组或授权材料正文，也不提供“立即运行”。
 

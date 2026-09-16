@@ -818,7 +818,23 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             return null;
         }
 
-        if (!string.Equals(schedule.Cadence, "HOURLY_WEEKDAYS", StringComparison.Ordinal)) return null;
+        var allDayHourly = string.Equals(schedule.Cadence, "HOURLY", StringComparison.Ordinal);
+        if (!allDayHourly && !string.Equals(schedule.Cadence, "HOURLY_WEEKDAYS", StringComparison.Ordinal)) return null;
+        if (allDayHourly)
+        {
+            var minuteAnchor = new TimeOnly(0, scheduledTime.Minute);
+            for (var dayOffset = 0; dayOffset <= 8; dayOffset++)
+            {
+                var date = DateOnly.FromDateTime(localAfter.Date).AddDays(dayOffset);
+                for (var candidateTime = minuteAnchor; candidateTime <= new TimeOnly(23, minuteAnchor.Minute); candidateTime = candidateTime.AddHours(1))
+                {
+                    var candidate = ToUtc(date, candidateTime, timeZone);
+                    if (candidate > after.Value) return candidate;
+                    if (candidateTime.Hour == 23) break;
+                }
+            }
+            return null;
+        }
         if (!TimeOnly.TryParse(schedule.WindowStartLocal, out var windowStart) ||
             !TimeOnly.TryParse(schedule.WindowEndLocal, out var windowEnd) || windowStart > windowEnd)
             return null;

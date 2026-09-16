@@ -7,7 +7,7 @@
 - 新用户完整黑盒实操和 Agent 外部接口行为两条主线必须同时通过。
 - 默认只执行离线回归。没有本次明确授权、批准目标和专用测试身份，不访问正式目标。
 - 测试编排串行且零自动重试。产品按设计断线重连是被测行为，不等于测试者可以重新创建 run。
-- 受控调度默认关闭；服务器在线、处于 `09:00–18:00` 窗口或存在旧授权都不能自动启用。调度触发状态与 run 终态分别验证。
+- 受控调度默认关闭；服务器在线、处于所选 cadence 的可执行时段或存在旧授权都不能自动启用。`09:00–18:00` 窗口继续约束原有三种 cadence，新增 `HOURLY` 不受该窗口限制。调度触发状态与 run 终态分别验证。
 - 每个自动化现场场景使用唯一 `run_id`；上一阶段出现 Sev-0/Sev-1、未知终态或证据不完整时停止后续阶段。
 - HTTP 200、202、服务 healthy/online、`completed`、页面可见或开发人员能够操作，都不能单独形成完整 PASS。
 - 不保存完整响应、完整设备身份、Credential、Token、Prompt、任何 Provider/API key、安装包完整 hash、完整 Registry 或内部堆栈；项目不配置或发送个人 API key。
@@ -88,7 +88,7 @@ git diff --check
 | 历史分页/索引 | 稳定 cursor 不重不漏、筛选绑定、坏索引回退且原证据字节不变、终态缓存/锁释放、1,000/10,000 容量基准 | BLACKBOX、HISTORY_CAPACITY、handoff |
 | 健康、日志或本机身份 | liveness/readiness/metrics、结构化脱敏日志与 correlation、能力过期/恶意 Origin、第二实例写盘前退出、通知禁用和目标重试 0 | ARCHITECTURE、RUNBOOK、THREAT_MODEL、handoff |
 | 验收批次 | schema v2 固定 7 自动+11 人工/外部轨道（共 18 条，含 AI→Command 编排和技能包下载）、legacy v1 冻结、新状态/风险例外、自动 run 完整性/授权窗/冻结环境校验、读取时重新校验；受控人工证据脚本的固定布尔键、拒绝秘密/自由文本、忽略目录与原子写；`READY_FOR_OWNER_REVIEW` 不映射为 PASS | README、BLACKBOX、REPO_MAP、handoff |
-| 调度配置、计划或台账 | 固定 `automated-suite-v1`/46 项冻结兼容 suite、认证浏览器门禁下零 run/零目标请求、三种 cadence、最长 7 天独立授权、授权撤销、occurrence、防重复、无排队/重试/补跑；旧计划只读冻结 | README、BLACKBOX、TESTING、REPO_MAP、handoff |
+| 调度配置、计划或台账 | 固定 `automated-suite-v1`/46 项冻结兼容 suite、认证浏览器门禁下零 run/零目标请求、四种 cadence、最长 7 天独立授权、授权撤销、occurrence、防重复、无排队/重试/补跑；旧计划只读冻结 | README、BLACKBOX、TESTING、REPO_MAP、handoff |
 | React 前端 | typecheck、lint、Vitest、build；认证摘要 Not configured/重新认证/通过/失败、秘密字段拒绝和刷新失败保留旧快照；桌面网页端 hash 模块导航、单模块显示、刷新和浏览器历史；Playwright 只用模拟 API 或默认阻断态 | 不把页面测试写成现场 PASS |
 | 内网只读状态门户 | 独立 bundle 只调用 public GET；四态、七类历史覆盖、独立认证浏览器脱敏投影、最近五轮、数据过期；控制面/capability/runtime/写方法不可达 | ARCHITECTURE、THREAT_MODEL、REPO_MAP、handoff |
 | 状态门户部署工具 | 离线 fake portal 验证公共字段白名单、七类键、认证摘要、写方法/控制面/runtime 拒绝及失联 UNKNOWN；Release 包与 43120 apphost 保持分离 | STATUS_PORTAL、THREAT_MODEL、发布 manifest；不构成现场 PASS |
@@ -150,17 +150,19 @@ ProofBoard 对认证浏览器轨道显示固定阻断原因和执行轨道，不
 
 ### 受控定时计划
 
-定时配置只引用代码登记的 `automated-suite-v1` / `automated-suite.v1` 与冻结 46 项兼容 suite。由于目标场景要求认证浏览器 Session，状态为 `GATE_BLOCKED`，调度不得创建 run 或访问目标；三种 cadence、时间窗和旧台账仍按原合同解析，不能改成任意场景或 Cron。
+定时配置只引用代码登记的 `automated-suite-v1` / `automated-suite.v1` 与冻结 46 项兼容 suite。由于目标场景要求认证浏览器 Session，状态为 `GATE_BLOCKED`，调度不得创建 run 或访问目标；四种固定 cadence、适用的时间窗和旧台账仍按合同解析，不能改成任意场景、Cron 或自定义间隔。
 
 该计划使用独立授权引用和 UTC 起止。起始必须早于结束，区间最长不超过 7 天；“7 天”是上限，不是默认授权时长。旧 `weekday.foundation.v2`、`hourly.foundation.v1` 及更早 `weekday.foundation.v1` 状态和 ledger 全部以 `HISTORICAL_READ_ONLY` 只读保留，开关和授权不得继承。
 
 离线测试必须用可控时钟和假执行入口覆盖：
 
-- 新 v3 计划首次初始化为 `enabled=false` 时不创建 run、不访问目标，旧 plan/weekdays/开关/授权配置不继承；
+- 新 v3 计划首次以 `cadence=HOURLY`、`enabled=false` 初始化时不创建 run、不访问目标，旧 plan/weekdays/开关/授权配置不继承；
 - 缺少授权引用、UTC 生效时间或 UTC 失效时间时不执行；
 - 授权起止倒置、相等或超过 7 天时拒绝保存；
 - 授权引用在写盘前转为 `sha256:` 脱敏指纹，原引用不得出现在状态、台账、API 响应或 run provenance；
-- `WEEKDAYS` / `HOURLY_WEEKDAYS` 在周末不执行，三种 cadence 在 `09:00–18:00` 窗口外或授权有效期外都不执行；
+- `WEEKDAYS` / `HOURLY_WEEKDAYS` 在周末不执行；`DAILY` / `WEEKDAYS` / `HOURLY_WEEKDAYS` 在 `09:00–18:00` 窗口外不执行；
+- `HOURLY` 在周末和工作日均全天执行，不受 `09:00–18:00` 窗口限制；它以 `time_local` 的分钟位为锚点，每 60 分钟形成一次 occurrence；
+- 四种 cadence 在独立授权有效期外都不执行；`HOURLY` 不得解释为任意间隔；
 - 定时计划只登记冻结 46 项兼容 suite，认证浏览器 Session 门禁下不能创建无状态 run；任意场景、场景数组、Cron 或自定义间隔都 fail-closed；
 - 同一个 `schedule_id + scheduled_for_utc` occurrence 最多启动一次；
 - 已有活动 run 时标记 `SKIPPED_ACTIVE_RUN`，不排队；

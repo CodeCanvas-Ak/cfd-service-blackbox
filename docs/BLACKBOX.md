@@ -134,14 +134,14 @@ ProofBoard 的回归趋势和基线对比是 `/api/runs` 已提交历史的派�
 | `plan_id` | `automated-suite.v1` |
 | 场景 | `service.blackbox.acceptance-suite.v2`，冻结 46 项兼容形状（Foundation 兼容 9 + Release 34 + Executor 2 + Command 1）；要求认证浏览器 Session |
 | 时区 | `Asia/Shanghai` |
-| cadence | `DAILY`（每日）、`WEEKDAYS`（工作日）或 `HOURLY_WEEKDAYS`（工作日每小时） |
-| 默认 cadence / 触发时间 | `WEEKDAYS` / `10:00`；小时 cadence 以 `time_local` 的分钟为锚点，在工作窗口内每 60 分钟一次 |
-| 固定工作窗口 | `09:00–18:00` |
+| cadence | `DAILY`（每日）、`WEEKDAYS`（工作日）、`HOURLY_WEEKDAYS`（工作日窗口内每小时）或 `HOURLY`（每天全天每小时） |
+| 默认 cadence / 触发时间 | `HOURLY` / `10:00`；两种小时 cadence 都以 `time_local` 的分钟为锚点，每 60 分钟一次；`10:00` 对 `HOURLY` 表示每个整点触发 |
+| 固定工作窗口 | `09:00–18:00`；继续约束 `DAILY`、`WEEKDAYS` 和 `HOURLY_WEEKDAYS`，不约束 `HOURLY` |
 | 授权 | 独立授权引用 + UTC 起止，起止必须有效且区间最长不超过 7 天 |
 | 自动重试 | `0` |
 | 非 PASS 策略 | 暂停并等待人工复核 |
 
-新 v3 计划持久状态默认 `enabled=false`；旧配置中的 plan、weekdays、开关和授权不流入 v3，因此配置示例只保留初始北京时间和固定工作窗口。计划 API 接收授权引用后立即转为 `sha256:` 脱敏指纹，原引用不返回、不持久化。原有 cadence、时间窗、授权与去重合同继续兼容，但固定 suite 现要求真实浏览器 Session；认证摘要不可用时生产 `StartAsync` 会在创建 `run_id` 前返回 `AUTHENTICATED_BROWSER_SESSION_REQUIRED`，可用时由执行器将受保护 API 请求交给 Session bridge。Bridge 不复制或导出 Session，不接受任意 interval/cron、URL、Header、正文、Command ID 或场景数组。
+新 v3 计划持久状态默认 `enabled=false`；旧配置中的 plan、weekdays、开关和授权不流入 v3，因此配置示例只保留初始北京时间和固定工作窗口。计划 API 接收授权引用后立即转为 `sha256:` 脱敏指纹，原引用不返回、不持久化。原有三种 cadence、时间窗、授权与去重合同继续兼容；新增 `HOURLY` 只解除星期和 `09:00–18:00` 窗口限制，仍按 `time_local` 的分钟位形成每小时 occurrence，并继续受授权有效期和全部 suite 门禁约束。固定 suite 现要求真实浏览器 Session；认证摘要不可用时生产 `StartAsync` 会在创建 `run_id` 前返回 `AUTHENTICATED_BROWSER_SESSION_REQUIRED`，可用时由执行器将受保护 API 请求交给 Session bridge。Bridge 不复制或导出 Session，不接受任意 interval/cron、URL、Header、正文、Command ID 或场景数组。
 
 调度器维持单活动 run：若手工或其他受控入口已有活动运行，本次 occurrence 标记为跳过，不进入队列；停机期间错过的时间点不在重启后补跑；一次 run 的状态轮询不算重试。`schedule_id + scheduled_for_utc` 形成 occurrence key，持久台账阻止进程重启后重复触发。
 

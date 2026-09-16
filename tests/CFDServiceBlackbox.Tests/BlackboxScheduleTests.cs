@@ -23,7 +23,8 @@ public sealed class BlackboxScheduleTests
     [InlineData(BlackboxScheduleCadences.Daily)]
     [InlineData(BlackboxScheduleCadences.Weekdays)]
     [InlineData(BlackboxScheduleCadences.HourlyWeekdays)]
-    public async Task Update_accepts_only_the_three_fixed_cadences(string cadence)
+    [InlineData(BlackboxScheduleCadences.Hourly)]
+    public async Task Update_accepts_all_registered_cadences(string cadence)
     {
         await WithSchedulerAsync(Beijing("2026-09-02 09:00"), async (scheduler, _, _, clock) =>
         {
@@ -193,6 +194,35 @@ public sealed class BlackboxScheduleTests
     }
 
     [Fact]
+    public async Task Hourly_runs_around_the_clock_on_weekends_and_uses_time_local_as_the_minute_anchor()
+    {
+        await WithSchedulerAsync(Beijing("2026-09-05 23:14"), async (scheduler, runs, _, clock) =>
+        {
+            var updated = await scheduler.UpdateAsync(BlackboxScheduleConstants.ScheduleId, new BlackboxScheduleUpdateRequest
+            {
+                Enabled = true,
+                Cadence = BlackboxScheduleCadences.Hourly,
+                TimeLocal = "00:15",
+                Authorization = Authorization(clock, TimeSpan.FromDays(2))
+            });
+
+            Assert.True(updated.Updated);
+            Assert.Equal(Beijing("2026-09-05 23:15").ToUniversalTime(), updated.Schedule!.NextScheduledForUtc);
+            Assert.Equal([1, 2, 3, 4, 5, 6, 7], updated.Schedule.Weekdays);
+
+            clock.SetUtcNow(Beijing("2026-09-05 23:15"));
+            await scheduler.TickAsync();
+            Assert.Equal(1, runs.StartCount);
+
+            runs.Complete(BlackboxRunState.PASSED);
+            await scheduler.TickAsync();
+            clock.SetUtcNow(Beijing("2026-09-06 00:15"));
+            await scheduler.TickAsync();
+            Assert.Equal(2, runs.StartCount);
+        });
+    }
+
+    [Fact]
     public async Task Successful_terminal_updates_last_trigger_and_occurrence_to_completed()
     {
         await WithSchedulerAsync(Beijing("2026-09-02 09:00"), async (scheduler, runs, _, clock) =>
@@ -278,6 +308,29 @@ public sealed class BlackboxScheduleTests
             Assert.True(resumed.Updated);
             Assert.Null(resumed.Schedule!.SuspendedReason);
             Assert.Equal("READY", resumed.Schedule.State);
+        });
+    }
+
+    [Fact]
+    public async Task Suspended_schedule_can_be_reconfigured_without_resuming_execution()
+    {
+        await WithSchedulerAsync(Beijing("2026-09-02 09:00"), async (scheduler, runs, _, clock) =>
+        {
+            await EnableAsync(scheduler, clock);
+            clock.SetUtcNow(Beijing("2026-09-02 10:00"));
+            await scheduler.TickAsync();
+            runs.Complete(BlackboxRunState.INCONCLUSIVE);
+            await scheduler.TickAsync();
+
+            var updated = await scheduler.UpdateAsync(
+                BlackboxScheduleConstants.ScheduleId,
+                Update(BlackboxScheduleCadences.Hourly));
+
+            Assert.True(updated.Updated);
+            Assert.Equal(BlackboxScheduleCadences.Hourly, updated.Schedule!.Cadence);
+            Assert.Equal("SUSPENDED", updated.Schedule.State);
+            Assert.Equal("SCHEDULE_RUN_INCONCLUSIVE", updated.Schedule.SuspendedReason);
+            Assert.Equal(1, runs.StartCount);
         });
     }
 

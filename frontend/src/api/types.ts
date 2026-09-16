@@ -257,7 +257,7 @@ export interface BlackboxScheduleTrigger {
 
 export const AutomatedSuiteScheduleId = "automated-suite-v1" as const;
 
-export type BlackboxScheduleCadence = "DAILY" | "WEEKDAYS" | "HOURLY_WEEKDAYS";
+export type BlackboxScheduleCadence = "DAILY" | "WEEKDAYS" | "HOURLY" | "HOURLY_WEEKDAYS";
 
 export interface BlackboxSchedule {
   contract_id: string;

@@ -66,21 +66,22 @@ describe("ScheduleStatus", () => {
     expect(screen.getByText("授权即将到期")).toBeVisible();
   });
 
-  it("offers only three cadence presets and reuses an existing valid authorization", async () => {
-    const onSave = vi.fn().mockResolvedValue({ ...baseSchedule, cadence: "HOURLY_WEEKDAYS", time_local: "09:30" });
+  it("offers four fixed cadence presets including all-day hourly and reuses an existing valid authorization", async () => {
+    const onSave = vi.fn().mockResolvedValue({ ...baseSchedule, cadence: "HOURLY", time_local: "00:30" });
     render(<ScheduleStatus loading={false} schedules={[baseSchedule]} onRetry={vi.fn()} onSave={onSave} />);
     fireEvent.click(screen.getByRole("button", { name: "配置计划" }));
-    expect(screen.getAllByRole("radio")).toHaveLength(3);
+    expect(screen.getAllByRole("radio")).toHaveLength(4);
+    expect(screen.getByLabelText(/每天每小时/)).toBeInTheDocument();
     expect(screen.getByLabelText(/每天一次/)).toBeInTheDocument();
     expect(screen.getByLabelText(/工作日一次/)).toBeInTheDocument();
     expect(screen.getByLabelText(/工作日每小时/)).toBeInTheDocument();
     expect(screen.queryByLabelText("周一")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("固定场景")).not.toBeInTheDocument();
     expect(screen.getByText(/保留当前有效授权/)).toBeVisible();
-    fireEvent.click(screen.getByLabelText(/工作日每小时/));
-    fireEvent.change(screen.getByLabelText("起始时间 · 北京时间"), { target: { value: "09:30" } });
+    fireEvent.click(screen.getByLabelText(/每天每小时/));
+    fireEvent.change(screen.getByLabelText("每小时分钟锚点 · 北京时间"), { target: { value: "00:30" } });
     fireEvent.click(screen.getByRole("button", { name: "保存计划" }));
-    expect(onSave).toHaveBeenCalledWith("automated-suite-v1", { enabled: true, cadence: "HOURLY_WEEKDAYS", time_local: "09:30" });
+    expect(onSave).toHaveBeenCalledWith("automated-suite-v1", { enabled: true, cadence: "HOURLY", time_local: "00:30" });
     expect(await screen.findByText("计划已保存，未立即运行。")).toBeVisible();
   });
 

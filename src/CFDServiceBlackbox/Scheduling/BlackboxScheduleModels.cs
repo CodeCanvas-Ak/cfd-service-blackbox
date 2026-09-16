@@ -23,12 +23,13 @@ public static class BlackboxScheduleCadences
 {
     public const string Daily = "DAILY";
     public const string Weekdays = "WEEKDAYS";
+    public const string Hourly = "HOURLY";
     public const string HourlyWeekdays = "HOURLY_WEEKDAYS";
 
     public static bool TryNormalize(string? value, out string normalized)
     {
         normalized = value?.Trim().ToUpperInvariant() ?? string.Empty;
-        return normalized is Daily or Weekdays or HourlyWeekdays;
+        return normalized is Daily or Weekdays or Hourly or HourlyWeekdays;
     }
 }
 

@@ -179,3 +179,10 @@
 - 八项检查均使用固定业务文案；补齐 Agent 独立检查、Command 隔离和历史 AI 会话步骤的来源映射。旧验收批次中的单项 Command 结果不会再被描述成“两项并行执行”，未知步骤也不会回显原始技术名称。
 - 已核对并重启本项目 `127.0.0.1:43121`。真实 Chromium 在 AI 会话详情中确认节点可展开与收起、4 条业务检查内容可见、原始技术断言为 0、控制台 0 error；截图为 `output/playwright/status-portal-ai-chain-expanded.png`。
 - 完整质量门通过：ProofBoard Vitest `134/134`、状态门户 Vitest `63/63`；两个前端 `npm ci`、typecheck、lint、test、build 全部通过；解决方案 Release restore/build/test 通过，build 为 0 warning/0 error，测试 `342` 通过、`4` 项既有显式跳过。本轮未创建正式 run，上述结果不是现场业务 PASS。
+
+## 16. 2026-09-16 全天每小时调度
+
+- 固定计划新增 `HOURLY`：每天全天、包括周末，以 `time_local` 的分钟位为锚点每 60 分钟一次，不受旧 `09:00–18:00` 工作窗口限制；`DAILY` / `WEEKDAYS` / `HOURLY_WEEKDAYS` 保持兼容，仍不接受任意 Cron 或自定义 interval。
+- 当前 `automated-suite-v1` 已保存为 `enabled=true / cadence=HOURLY / time_local=00:00 / weekdays=1–7 / window=00:00–23:59`。上一轮 run `2b053066-1f78-4da4-8b34-d41386d31510` 因 `F3-P003-AGENT-STATE / TARGET_TIMEOUT` 以 `INCONCLUSIVE + VERIFIED` 结束；复核该终态证据后已通过固定 resume 入口恢复未来触发，当前为 `READY`，下一次计划时间是 `2026-09-16 12:00 +08:00`。恢复未立即运行、未补跑，本轮未新建正式 run。
+- 43120/43121 已核对为本项目进程并重启加载新实现；实时复核为后端 `READY / HTTP 200`、门户 `ATTENTION / HTTP 200`，门户需关注与上述历史暂停一致，不是正式切流 PASS。
+- 验证：ProofBoard Vitest `134/134`、状态门户 Vitest `63/63`、.NET 主项目 `283` 通过及 `4` 项既有显式跳过、.NET 门户 `63/63`；两个前端 typecheck/lint/build、解决方案 Release build（0 warning/0 error）和 `git diff --check` 通过。
