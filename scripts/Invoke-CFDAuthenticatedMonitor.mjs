@@ -125,7 +125,7 @@ export async function verifyUnauthenticatedGate(page) {
 
 export async function verifyAuthenticatedFloatingSurface(page) {
   const title = page.getByText("Copilot for Design", { exact: true });
-  const chat = page.locator(".chat-messages");
+  const chat = page.locator(".chat-messages, .chat-scroll").first();
   const input = page.locator(".input-bar textarea");
   const history = page.getByRole("button", { name: "对话历史", exact: true });
   const newConversation = page.getByRole("button", { name: "新建对话", exact: true });
@@ -239,7 +239,12 @@ async function openHistory(page, timeoutMs) {
 export async function verifyConversationUi(page, timeoutMs = TIMEOUT_MS) {
   await openHistory(page, timeoutMs);
   const active = page.locator(".conv-item--active");
-  const selected = await active.count() === 1 ? active : page.locator(".conv-item").first();
+  const withMessages = page.locator(".conv-item").filter({ hasText: /[1-9]\d*\s*条消息/ });
+  const selected = await active.count() === 1
+    ? active
+    : await withMessages.count() > 0
+      ? withMessages.first()
+      : page.locator(".conv-item").first();
   if (await selected.count() !== 1) return false;
   const selectedTitle = (await selected.locator(".conv-item-title").innerText()).trim();
   if (!selectedTitle) return false;
@@ -254,6 +259,20 @@ export async function verifyConversationUi(page, timeoutMs = TIMEOUT_MS) {
   await matching.first().click();
   await waitForRenderedConversation(page, timeoutMs);
   return true;
+}
+
+async function readResponseBodyWithin(response, timeoutMs) {
+  let timer;
+  try {
+    return await Promise.race([
+      response.body().then((body) => body.toString("utf8")),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error("SSE_RESPONSE_TIMEOUT")), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 export async function runFixedAi(page, timeoutMs = TIMEOUT_MS) {
@@ -278,7 +297,7 @@ export async function runFixedAi(page, timeoutMs = TIMEOUT_MS) {
     if (!response.ok() || !sseStarted) return { ok: false, requestSent: true, status: response.status(), sseStarted, terminalReceived: false, toolCallDetected: false };
     let rendered = false;
     try { rendered = await waitForRenderedConversation(page, timeoutMs); } catch { /* Classified below. */ }
-    const raw = (await response.body()).toString("utf8");
+    const raw = await readResponseBodyWithin(response, timeoutMs);
     const sse = inspectSse(raw);
     return {
       ok: response.status() === 200 && rendered && sse.textEventCount > 0 && sse.terminalReceived && !sse.toolCallDetected,

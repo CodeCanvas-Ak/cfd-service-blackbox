@@ -186,3 +186,9 @@
 - 当前 `automated-suite-v1` 已保存为 `enabled=true / cadence=HOURLY / time_local=00:00 / weekdays=1–7 / window=00:00–23:59`。上一轮 run `2b053066-1f78-4da4-8b34-d41386d31510` 因 `F3-P003-AGENT-STATE / TARGET_TIMEOUT` 以 `INCONCLUSIVE + VERIFIED` 结束；复核该终态证据后已通过固定 resume 入口恢复未来触发，当前为 `READY`，下一次计划时间是 `2026-09-16 12:00 +08:00`。恢复未立即运行、未补跑，本轮未新建正式 run。
 - 43120/43121 已核对为本项目进程并重启加载新实现；实时复核为后端 `READY / HTTP 200`、门户 `ATTENTION / HTTP 200`，门户需关注与上述历史暂停一致，不是正式切流 PASS。
 - 验证：ProofBoard Vitest `134/134`、状态门户 Vitest `63/63`、.NET 主项目 `283` 通过及 `4` 项既有显式跳过、.NET 门户 `63/63`；两个前端 typecheck/lint/build、解决方案 Release build（0 warning/0 error）和 `git diff --check` 通过。
+
+## 17. 2026-09-16 认证监测恢复与 SSE 超时修复
+
+- 原认证 Profile 之前的 `AUTHENTICATED_BROWSER_SESSION_REQUIRED` 是因当时摘要中 `authenticated=false / account_present=false / device_present=false`；用原 Profile 重新执行后已恢复为 `session_state=AUTHENTICATED`，且手动全量验收 run `f953a368-e6dd-473f-af9a-e4e657fce9ce` 和随后 15:00 定时 run `548064e3-2d1c-4c5b-b4c1-37ffc7e0efc2` 均为 46/46 `PASSED + VERIFIED`。
+- 修复 `scripts/Invoke-CFDAuthenticatedMonitor.mjs`：SSE response body 增加硬超时，防止目标流不结束时监测进程无限等待；同时兼容当前 Floating 页的 `.chat-scroll` 并从对话历史中避开 `0 条消息` 占位会话。固定认证监测 fixture `10/10` 通过。
+- 当前独立监测可确认登录身份与 SSE `200/done`，但目标页会话恢复仍返回失败；这不再影响调度认证门禁，因为门禁只依赖已确认的身份、账户、设备与 Session。门户整体 `ATTENTION` 仍是这条独立证据需复核，不是 46 项主线失败。
