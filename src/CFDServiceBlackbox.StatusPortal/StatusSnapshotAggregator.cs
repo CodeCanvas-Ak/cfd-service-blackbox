@@ -171,7 +171,7 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             checkSummaries)
         {
             HistoryDays = historyDays,
-            AuthenticatedBrowser = BuildAuthenticatedBrowser(source.AuthenticatedBrowser),
+            AuthenticatedBrowser = BuildAuthenticatedBrowser(source.AuthenticatedBrowser, LatestFullCheckRun(source.Runs)),
             ScheduledPlan = scheduledPlan
         };
     }
@@ -252,7 +252,9 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
         string.Equals(run.Provenance?.RunOrigin, "SCHEDULED", StringComparison.Ordinal) &&
         string.Equals(run.Provenance?.ScheduleId, CurrentSchedule, StringComparison.Ordinal);
 
-    private static PublicAuthenticatedBrowserStatus BuildAuthenticatedBrowser(RunnerAuthenticatedBrowserSource? source)
+    private static PublicAuthenticatedBrowserStatus BuildAuthenticatedBrowser(
+        RunnerAuthenticatedBrowserSource? source,
+        RunnerRunSource? latestFullCheckRun = null)
     {
         source ??= new RunnerAuthenticatedBrowserSource
         {
@@ -318,9 +320,18 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             _ => "认证浏览器监测未通过或摘要无法验证。"
         };
 
+        // A full suite is the authoritative synchronization point for the
+        // public SSO row. The authentication facts still come from the
+        // redacted browser summary, but its displayed observation time must
+        // follow the same batch timestamp even when a later standalone
+        // browser probe has updated the source summary.
+        var observedAtUtc = latestFullCheckRun is not null
+            ? RunTime(latestFullCheckRun)
+            : source.ObservedAtUtc;
+
         return new PublicAuthenticatedBrowserStatus(
             result,
-            source.ObservedAtUtc,
+            observedAtUtc,
             source.TargetAccessed,
             source.ProfileConfigured,
             sessionState,
@@ -343,6 +354,15 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             stage,
             summary);
     }
+
+    private static RunnerRunSource? LatestFullCheckRun(IReadOnlyList<RunnerRunSource> runs) =>
+        runs
+            .Where(run => IsFullCheckSuite(run) && IsTerminal(run.State))
+            .OrderByDescending(RunTime)
+            .FirstOrDefault();
+
+    private static bool IsFullCheckSuite(RunnerRunSource run) =>
+        string.Equals(run.ScenarioId, "service.blackbox.full-check-suite.v1", StringComparison.Ordinal);
 
     private static bool AuthenticatedBrowserFactsAreConsistent(
         RunnerAuthenticatedBrowserSource source,

@@ -80,7 +80,7 @@ describe("AuthenticatedBrowserStatus", () => {
     }} stale={false} />);
 
     expect(screen.getByText("登录认证正常")).toBeInTheDocument();
-    expect(screen.getByText("登录认证正常；后续浏览器检查的结果不计入本项。")).toBeInTheDocument();
+    expect(screen.getByText("持久浏览器会话中的登录身份已通过认证。")).toBeInTheDocument();
     expect(screen.queryByText(/固定文字 AI/)).not.toBeInTheDocument();
   });
 

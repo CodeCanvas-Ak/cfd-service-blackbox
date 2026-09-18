@@ -10,6 +10,27 @@ $projectPath = Join-Path $repoRoot 'src\CFDServiceBlackbox\CFDServiceBlackbox.cs
 $appHostPath = Join-Path $repoRoot 'src\CFDServiceBlackbox\bin\Debug\net8.0\CFDServiceBlackbox.exe'
 $baseUrl = 'http://127.0.0.1:43120'
 
+# Keep the backend and the standalone authenticated monitor on the same
+# approved local Profile when the launcher is started from a fresh shell. The
+# path is not a credential; the Profile remains outside the repository and is
+# only adopted when the monitor has already recorded it as configured. An
+# explicit parameter or environment variable still takes precedence.
+if ([string]::IsNullOrWhiteSpace($AuthenticatedBrowserProfileDir)) {
+    $defaultProfile = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)) 'CFDServiceBlackbox\AuthMonitorProfile'
+    $authStatusPath = Join-Path $repoRoot 'runtime\auth-monitor\status.json'
+    if ((Test-Path -LiteralPath $defaultProfile -PathType Container) -and (Test-Path -LiteralPath $authStatusPath -PathType Leaf)) {
+        try {
+            $authStatus = Get-Content -LiteralPath $authStatusPath -Raw | ConvertFrom-Json
+            if ($authStatus.profile_configured -eq $true) {
+                $AuthenticatedBrowserProfileDir = $defaultProfile
+            }
+        } catch {
+            # Fail closed: leave the Profile unset if the redacted monitor
+            # summary cannot be read or is malformed.
+        }
+    }
+}
+
 if ($AuthenticatedBrowserProfileDir) {
     $resolvedProfile = [System.IO.Path]::GetFullPath($AuthenticatedBrowserProfileDir)
     $repoFullPath = [System.IO.Path]::GetFullPath($repoRoot)

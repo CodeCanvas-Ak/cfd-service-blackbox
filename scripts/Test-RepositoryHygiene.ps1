@@ -208,6 +208,9 @@ Assert-Contains $monitorScript 'service\.blackbox\.release-contract\.v1' 'monito
 Assert-Contains $monitorScript 'service\.blackbox\.ai-command-orchestration\.v1' 'monitor profile must use fixed AI-to-Command orchestration'
 Assert-Contains $backendStarter 'AuthenticatedBrowserProfileDir' 'backend starter must accept the authenticated browser profile path'
 Assert-Contains $unifiedStarter 'AuthenticatedBrowserProfileDir' 'unified starter must propagate the authenticated browser profile path'
+Assert-Contains $backendStarter 'GetFolderPath\(\[Environment\+SpecialFolder\]::LocalApplicationData\)' 'backend starter must recover the approved local authenticated profile from a fresh shell'
+Assert-Contains $backendStarter 'profile_configured -eq \$true' 'backend starter must only adopt the local profile when the redacted monitor status confirms it is configured'
+Assert-Contains $backendStarter 'CFDServiceBlackbox\\AuthMonitorProfile' 'backend starter must use the fixed local profile directory'
 Assert-Contains $webSocketScript "ValidateSet\('Audit'\)" 'WebSocket authority allowlist must contain only the canonical target alias'
 Assert-Contains $webSocketScript "Audit = 'XZA000766616\.lhwork\.net'" 'WebSocket authority must resolve to the canonical FQDN'
 if ($webSocketScript -match "Product\s*=\s*'XZA000766616'" -or $webSocketScript -match "ValidateSet\([^\r\n]*'Product'") {

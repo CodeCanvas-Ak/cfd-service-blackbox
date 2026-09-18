@@ -345,6 +345,98 @@ public sealed class StatusSnapshotAggregatorTests
     }
 
     [Fact]
+    public void Authenticated_browser_time_follows_the_latest_full_check_batch()
+    {
+        var batchEnded = Now.AddMinutes(30);
+        var source = Source([
+            new RunnerRunSource
+            {
+                ScenarioId = "service.blackbox.full-check-suite.v1",
+                State = "PASSED",
+                StartedAtUtc = batchEnded.AddMinutes(-2),
+                EndedAtUtc = batchEnded,
+                EvidenceIntegrity = "VERIFIED",
+                Steps = [new RunnerStepSource { CaseId = "F3-P001-LANDING", State = "PASSED" }],
+                Provenance = new RunnerProvenanceSource { RunOrigin = "MANUAL" }
+            }
+        ]) with
+        {
+            AuthenticatedBrowser = new RunnerAuthenticatedBrowserSource
+            {
+                Result = "Fail",
+                ObservedAtUtc = Now,
+                TargetAccessed = true,
+                ProfileConfigured = true,
+                SessionState = "AUTHENTICATED",
+                Identity = new RunnerAuthenticatedIdentitySource
+                {
+                    Authenticated = true,
+                    AccountPresent = true,
+                    DevicePresent = true
+                },
+                Ai = new RunnerAuthenticatedAiSource
+                {
+                    RequestSent = true,
+                    SseStarted = true,
+                    TerminalReceived = true
+                },
+                FailureStage = "固定文字 AI"
+            }
+        };
+
+        var projected = Aggregate(source).AuthenticatedBrowser!;
+
+        Assert.Equal(batchEnded, projected.ObservedAtUtc);
+        Assert.Equal("AUTHENTICATED", projected.SessionState);
+    }
+
+    [Fact]
+    public void Later_standalone_browser_probe_does_not_desynchronize_full_batch_time()
+    {
+        var batchEnded = Now.AddMinutes(30);
+        var laterProbe = batchEnded.AddMinutes(8);
+        var source = Source([
+            new RunnerRunSource
+            {
+                ScenarioId = "service.blackbox.full-check-suite.v1",
+                State = "PASSED",
+                StartedAtUtc = batchEnded.AddMinutes(-2),
+                EndedAtUtc = batchEnded,
+                EvidenceIntegrity = "VERIFIED",
+                Steps = [new RunnerStepSource { CaseId = "F3-P001-LANDING", State = "PASSED" }],
+                Provenance = new RunnerProvenanceSource { RunOrigin = "SCHEDULED", ScheduleId = "automated-suite-v1" }
+            }
+        ]) with
+        {
+            AuthenticatedBrowser = new RunnerAuthenticatedBrowserSource
+            {
+                Result = "Fail",
+                ObservedAtUtc = laterProbe,
+                TargetAccessed = true,
+                ProfileConfigured = true,
+                SessionState = "AUTHENTICATED",
+                Identity = new RunnerAuthenticatedIdentitySource
+                {
+                    Authenticated = true,
+                    AccountPresent = true,
+                    DevicePresent = true
+                },
+                Ai = new RunnerAuthenticatedAiSource
+                {
+                    RequestSent = true,
+                    SseStarted = true,
+                    TerminalReceived = true
+                },
+                FailureStage = "固定文字 AI"
+            }
+        };
+
+        var projected = Aggregate(source).AuthenticatedBrowser!;
+
+        Assert.Equal(batchEnded, projected.ObservedAtUtc);
+    }
+
+    [Fact]
     public void Unknown_authenticated_browser_values_fail_closed_without_exposing_source_text()
     {
         var source = Source([]) with

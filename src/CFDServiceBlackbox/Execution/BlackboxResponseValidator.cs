@@ -259,7 +259,9 @@ public static class BlackboxResponseValidator
         var commandOrderValid = exactlyTwoCommands && firstCommandPresent && secondCommandPresent &&
                                 (usedRawCommandFallback
                                     ? RawCommandOrderValid(body, commandIds)
-                                    : firstRunIndex >= 0 && secondRunIndex > firstRunIndex && terminalIndex > secondRunIndex);
+                                    : firstRunIndex >= 0 && secondRunIndex > firstRunIndex &&
+                                      ((terminalIndex > secondRunIndex) ||
+                                       RawTerminalAfterCommand(body, commandRuns[1])));
         var retryAbsent = !Regex.IsMatch(body, @"(?i)\bretry(?:ing|_count)?\b");
         var planAllowed = frames.Any(frame => frame.Contains("ai_plan", StringComparison.OrdinalIgnoreCase));
         var assertions = new[]
@@ -390,6 +392,20 @@ public static class BlackboxResponseValidator
                 Math.Max(normalized.LastIndexOf("terminal", StringComparison.OrdinalIgnoreCase),
                     normalized.LastIndexOf("done", StringComparison.OrdinalIgnoreCase))));
         return first >= 0 && second > first && terminal > second;
+    }
+
+    private static bool RawTerminalAfterCommand(string body, SseFrame secondCommand)
+    {
+        var normalized = UnescapeSseText(body);
+        var second = normalized.IndexOf(UnescapeSseText(secondCommand.Text), StringComparison.Ordinal);
+        if (second < 0 && TryExtractCommandId(secondCommand, out var secondCommandId))
+            second = normalized.IndexOf(secondCommandId, StringComparison.Ordinal);
+        if (second < 0) return false;
+        var terminal = Regex.Match(
+            normalized[second..],
+            @"(?im)^\s*event\s*:\s*(?:done|end|error|terminal|terminated)\s*$|\[DONE\]",
+            RegexOptions.CultureInvariant);
+        return terminal.Success;
     }
 
     private static bool RawTerminalPresent(string body)

@@ -17,9 +17,6 @@ export function loginState(status: AuthenticatedBrowserStatusValue): PublicState
 }
 
 export function authenticationSummary(status: AuthenticatedBrowserStatusValue): string {
-  if (loginState(status) === "HEALTHY" && status.result === "Fail") {
-    return "登录认证正常；后续浏览器检查的结果不计入本项。";
-  }
   if (loginState(status) === "HEALTHY") return "持久浏览器会话中的登录身份已通过认证。";
   if (status.result === "Re-authentication required" || status.session_state === "REAUTHENTICATION_REQUIRED") {
     return "登录会话需要重新认证，当前不能确认受保护入口已可用。";
