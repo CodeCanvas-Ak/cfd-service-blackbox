@@ -32,7 +32,7 @@ async function withPage(handler) {
 }
 async function closePage() { await page?.close(); page = undefined; }
 
-function authenticatedFloatingHtml({ providerInput = false } = {}) {
+function authenticatedFloatingHtml({ providerInput = false, normalizeHistoryTitleAfterReload = false } = {}) {
   return `<!doctype html><html><body>
     <style>.chat-messages{min-height:20px}.input-bar{display:block}</style>
     <nav><button class="tab-item">对话</button><button class="tab-item">技能</button><button class="tab-item">命令</button></nav>
@@ -58,7 +58,11 @@ function authenticatedFloatingHtml({ providerInput = false } = {}) {
         const panel = document.createElement('div'); panel.className = 'conv-panel';
         const conversation = saved();
         panel.innerHTML = '<button class="conv-panel-close">✕</button>' + (conversation ? '<div class="conv-item conv-item--active"><span class="conv-item-title"></span><span class="conv-item-meta">2 条消息</span></div>' : '<div class="conv-panel-empty">暂无对话记录</div>');
-        if (conversation) { panel.querySelector('.conv-item-title').textContent = conversation.title; panel.querySelector('.conv-item').onclick = () => { render(conversation); panel.remove(); }; }
+        if (conversation) {
+          const title = ${normalizeHistoryTitleAfterReload ? "performance.getEntriesByType('navigation')[0]?.type === 'reload' ? '规范化标题' : conversation.title" : "conversation.title"};
+          panel.querySelector('.conv-item-title').textContent = title;
+          panel.querySelector('.conv-item').onclick = () => { render(conversation); panel.remove(); };
+        }
         panel.querySelector('.conv-panel-close').onclick = () => panel.remove(); document.body.appendChild(panel);
       };
       send.onclick = async () => {
@@ -151,6 +155,19 @@ test("fixed AI is submitted through Floating UI, renders non-empty text, and res
     assert.equal(result.ok, true);
     assert.deepEqual(Object.keys(postedBody), ["message"]);
     assert.equal(postedBody.message, fixedPrompt);
+    assert.equal(await verifyConversationUi(page, 1000), true);
+  } finally { await closePage(); }
+});
+
+test("conversation restoration does not depend on a title that changes after reload", async () => {
+  try {
+    await withPage(async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname === "/floating.html") return route.fulfill({ contentType: "text/html; charset=utf-8", body: authenticatedFloatingHtml({ normalizeHistoryTitleAfterReload: true }) });
+      return route.fulfill({ status: 200, contentType: "text/event-stream", body: 'data: {"type":"text","delta":"fixture reply"}\n\ndata: {"type":"done"}\n\n' });
+    });
+    const result = await runFixedAi(page, 1000);
+    assert.equal(result.ok, true);
     assert.equal(await verifyConversationUi(page, 1000), true);
   } finally { await closePage(); }
 });

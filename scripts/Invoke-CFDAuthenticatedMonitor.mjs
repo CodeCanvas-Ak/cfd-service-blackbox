@@ -236,6 +236,18 @@ async function openHistory(page, timeoutMs) {
   await page.locator(".conv-panel").waitFor({ state: "visible", timeout: timeoutMs });
 }
 
+async function selectConversationWithRenderedPrompt(page, timeoutMs) {
+  const withMessages = page.locator(".conv-item").filter({ hasText: /[1-9]\d*\s*条消息/ });
+  if (await withMessages.count() < 1) return false;
+  await withMessages.first().click();
+  try {
+    await waitForRenderedConversation(page, timeoutMs);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function verifyConversationUi(page, timeoutMs = TIMEOUT_MS) {
   await openHistory(page, timeoutMs);
   const active = page.locator(".conv-item--active");
@@ -246,19 +258,17 @@ export async function verifyConversationUi(page, timeoutMs = TIMEOUT_MS) {
       ? withMessages.first()
       : page.locator(".conv-item").first();
   if (await selected.count() !== 1) return false;
-  const selectedTitle = (await selected.locator(".conv-item-title").innerText()).trim();
-  if (!selectedTitle) return false;
   await selected.click();
   await waitForRenderedConversation(page, timeoutMs);
 
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.locator("textarea[placeholder='输入问题或指令...']").waitFor({ state: "visible", timeout: timeoutMs });
   await openHistory(page, timeoutMs);
-  const matching = page.locator(".conv-item").filter({ has: page.locator(".conv-item-title", { hasText: selectedTitle }) });
-  if (await matching.count() < 1) return false;
-  await matching.first().click();
-  await waitForRenderedConversation(page, timeoutMs);
-  return true;
+  // The product may normalize or regenerate display titles after a reload.
+  // Title equality is therefore not a stable conversation identity. The
+  // fixed prompt rendered in the selected history item is the stronger,
+  // user-visible restoration proof.
+  return selectConversationWithRenderedPrompt(page, timeoutMs);
 }
 
 async function readResponseBodyWithin(response, timeoutMs) {

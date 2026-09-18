@@ -17,7 +17,10 @@ export function loginState(status: AuthenticatedBrowserStatusValue): PublicState
 }
 
 export function authenticationSummary(status: AuthenticatedBrowserStatusValue): string {
-  if (loginState(status) === "HEALTHY") return "持久浏览器会话中的登录身份已通过认证。";
+  if (loginState(status) === "HEALTHY") {
+    if (status.result === "Fail" || status.failure_stage) return "SSO 登录身份已确认；固定文字 AI 会话探测需关注。";
+    return "SSO 登录身份已确认，固定文字 AI 会话探测通过。";
+  }
   if (status.result === "Re-authentication required" || status.session_state === "REAUTHENTICATION_REQUIRED") {
     return "登录会话需要重新认证，当前不能确认受保护入口已可用。";
   }
@@ -123,7 +126,7 @@ export function AuthenticationDetailDialog({ status, stale, onClose }: Authentic
           <div>
             <p className="eyebrow">检查详情</p>
             <h2 id="authentication-detail-title">SSO 登录认证</h2>
-            <p className="check-description">确认受保护入口可以访问，并能识别已登录的企业身份。</p>
+            <p className="check-description">确认受保护入口可访问、登录身份有效，并验证固定文字 AI 会话链路。</p>
           </div>
           <button ref={closeButton} className="icon-button" type="button" onClick={onClose} aria-label="关闭详情">
             <X aria-hidden="true" size={20} />

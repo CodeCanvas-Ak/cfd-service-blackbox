@@ -345,6 +345,47 @@ public sealed class StatusSnapshotAggregatorTests
     }
 
     [Fact]
+    public void Authenticated_browser_pass_does_not_require_the_supplementary_floating_visibility_flag()
+    {
+        var source = Source([]) with
+        {
+            AuthenticatedBrowser = new RunnerAuthenticatedBrowserSource
+            {
+                Result = "Pass",
+                ObservedAtUtc = Now,
+                TargetAccessed = true,
+                ProfileConfigured = true,
+                SessionState = "AUTHENTICATED",
+                Surface = new RunnerAuthenticatedSurfaceSource
+                {
+                    AuthenticatedFloatingChecked = true,
+                    AuthenticatedFloatingVisible = false
+                },
+                Identity = new RunnerAuthenticatedIdentitySource
+                {
+                    Authenticated = true,
+                    AccountPresent = true,
+                    DevicePresent = true
+                },
+                Ai = new RunnerAuthenticatedAiSource
+                {
+                    RequestSent = true,
+                    SseStarted = true,
+                    TerminalReceived = true,
+                    ConversationRestored = true
+                }
+            }
+        };
+
+        var projected = Aggregate(source).AuthenticatedBrowser!;
+
+        Assert.Equal("Pass", projected.Result);
+        Assert.Equal("AUTHENTICATED", projected.SessionState);
+        Assert.False(projected.Surface.AuthenticatedFloatingVisible);
+        Assert.True(projected.Ai.ConversationRestored);
+    }
+
+    [Fact]
     public void Authenticated_browser_time_follows_the_latest_full_check_batch()
     {
         var batchEnded = Now.AddMinutes(30);
