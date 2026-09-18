@@ -121,8 +121,8 @@ const CHECK_CHAIN_DEFINITIONS: Record<CheckKey, CheckChainDefinition[]> = {
       contents: ["检查 Revit 客户端是否在线。", "检查两项登记的只读操作是否均可用。"],
     },
     {
-      label: "两项操作结果彼此独立",
-      matches: (name) => includesAny(name, ["第一项只读操作", "第二项只读操作", "并发探测第一个固定只读 Command", "并发探测第二个已批准只读 Command", "并发探测第一个", "并发探测第二个"]),
+      label: "操作结果隔离检查",
+      matches: (name) => includesAny(name, ["检查执行", "第一项只读操作", "第二项只读操作", "并发探测第一个固定只读 Command", "并发探测第二个已批准只读 Command", "并发探测第一个", "并发探测第二个"]),
       contents: ["检查第一项和第二项只读操作是否都能完成。", "检查每项操作是否返回自己的请求编号和结果。", "检查两项结果是否不会串用或互相覆盖。"],
     },
     {
@@ -198,6 +198,11 @@ function unassignedCheckContent(checkKey: CheckKey, state: PublicState): string 
   return "还有一项检查已经完成。";
 }
 
+function unassignedCheckLabel(checkKey: CheckKey): string {
+  if (checkKey === "command-isolation") return "操作结果隔离检查";
+  return `${CHECK_NAMES[checkKey]}检查`;
+}
+
 export function buildCheckChain(checkKey: CheckKey, steps: CheckStep[]): CheckChainItem[] {
   const assigned = new Set<CheckStep>();
   const items = CHECK_CHAIN_DEFINITIONS[checkKey].flatMap((definition) => {
@@ -213,7 +218,7 @@ export function buildCheckChain(checkKey: CheckKey, steps: CheckStep[]): CheckCh
   if (unassignedProblems.length > 0) {
     const state = aggregateState(unassignedProblems);
     items.push({
-      label: "其他检查内容",
+      label: unassignedCheckLabel(checkKey),
       state,
       contents: [unassignedCheckContent(checkKey, state)],
     });
