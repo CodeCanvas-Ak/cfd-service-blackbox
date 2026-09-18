@@ -221,7 +221,7 @@ public sealed class AuthenticatedBrowserTransport : IBlackboxConcurrentTransport
             TryKill(process);
             return new(null, Failure("AUTHENTICATED_BROWSER_TRANSPORT_FAILED", $"JsonException@{ex.BytePositionInLine}"));
         }
-        catch (Exception ex) when (ex is InvalidOperationException or IOException)
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
         {
             TryKill(process);
             return new(null, Failure("AUTHENTICATED_BROWSER_TRANSPORT_FAILED", ex.GetType().Name));

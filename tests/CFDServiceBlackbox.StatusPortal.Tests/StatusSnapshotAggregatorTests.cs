@@ -93,8 +93,8 @@ public sealed class StatusSnapshotAggregatorTests
         Assert.Equal("SCHEDULED_BATCH", overview.Checks[0].SourceKind);
         Assert.Equal("INDEPENDENT_CHECK", overview.Checks[5].SourceKind);
         Assert.Equal("INDEPENDENT_CHECK", overview.Checks[7].SourceKind);
-        Assert.StartsWith("最近定时验收批次未覆盖本项；显示最近一次独立检查结果。", overview.Checks[5].Reason);
-        Assert.StartsWith("最近定时验收批次未覆盖本项；显示最近一次独立检查结果。", overview.Checks[7].Reason);
+        Assert.StartsWith("本项使用最近一次可验证结果。", overview.Checks[5].Reason);
+        Assert.StartsWith("本项使用最近一次可验证结果。", overview.Checks[7].Reason);
         var recent = overview.RecentRounds[0];
         Assert.Equal(PublicStatusState.HEALTHY, recent.State);
         Assert.Equal(Now.AddMinutes(1), recent.CheckedAtUtc);

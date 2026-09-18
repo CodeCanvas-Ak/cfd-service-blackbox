@@ -446,7 +446,7 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
         if (sourceKind == "INDEPENDENT_CHECK" && scheduledRun is not null &&
             StateForScheduled(definition, scheduledRun) == PublicStatusState.UNKNOWN)
         {
-            reason = $"最近定时验收批次未覆盖本项；显示最近一次独立检查结果。{reason}";
+            reason = $"本项使用最近一次可验证结果。{reason}";
         }
         var recentStates = rounds
             .Select(round => (round.SortTime, State: NormalizeCheckState(definition, StateFor(round.RunFor(definition.ScenarioId), round))))

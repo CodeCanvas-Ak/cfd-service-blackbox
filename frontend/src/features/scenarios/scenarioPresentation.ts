@@ -42,7 +42,7 @@ const knownScenarios: Readonly<Record<string, ScenarioPresentation>> = {
     badge: "AI 服务",
   },
   "service.blackbox.command-concurrency.v1": {
-    title: "操作结果彼此独立检查",
+    title: "操作结果彼此独立",
     description: "检查同一台设备上连续提交的只读操作是否各自关联、结果不串用。",
   },
   "service.blackbox.agent-command-surface.v1": {

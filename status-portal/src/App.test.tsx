@@ -217,7 +217,7 @@ describe("status portal", () => {
     expect(checkContent).not.toBeVisible();
     fireEvent.click(within(chainItem as HTMLElement).getByText("正式入口可访问"));
     expect(checkContent).toBeVisible();
-    expect(within(chainItem as HTMLElement).getByText("主要检查内容")).toBeVisible();
+    expect(within(chainItem as HTMLElement).getByText("检查说明")).toBeVisible();
     fireEvent.click(within(chainItem as HTMLElement).getByText("正式入口可访问"));
     expect(checkContent).not.toBeVisible();
     expect(within(dialog).queryByText("最近一次检查获得了预期响应。")).not.toBeInTheDocument();

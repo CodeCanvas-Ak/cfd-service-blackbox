@@ -5,6 +5,31 @@ namespace CFDServiceBlackbox.Tests;
 public sealed class BlackboxExecutionTests
 {
     [Fact]
+    public async Task Transport_permission_exception_is_recorded_as_error_step_instead_of_runner_exception()
+    {
+        var testRoot = NewTempRoot();
+        try
+        {
+            var options = EnabledOptions();
+            var transport = new AsyncFakeBlackboxTransport((_, _) =>
+                Task.FromException<BlackboxResponse>(new UnauthorizedAccessException("profile is temporarily locked")));
+            var store = new BlackboxEvidenceStore(testRoot);
+            await store.InitializeAsync();
+            var executor = BlackboxScenarioExecutor.CreateAuthenticatedFixtureForTests(options, store, transport);
+            var run = NewRun(BlackboxScenarioIds.Foundation);
+
+            var outcome = await executor.ExecuteAsync(run);
+
+            Assert.Equal(BlackboxRunState.ERROR, outcome.State);
+            Assert.Equal("FOUNDATION_RUNNER_ERROR", outcome.ObservedCode);
+            Assert.Equal(BlackboxRunState.ERROR, run.Steps[0].State);
+            Assert.Equal("TRANSPORT_UNHANDLED_EXCEPTION", run.Steps[0].ObservedCode);
+            Assert.DoesNotContain("profile is temporarily locked", run.Steps[0].Message, StringComparison.Ordinal);
+        }
+        finally { TryDelete(testRoot); }
+    }
+
+    [Fact]
     public async Task Acceptance_suite_runs_each_mainline_check_once_in_fixed_order()
     {
         var testRoot = NewTempRoot();
