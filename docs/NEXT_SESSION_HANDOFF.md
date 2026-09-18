@@ -207,3 +207,16 @@
 - 已删除 13 条已合并或已被合并提交等价覆盖的旧远程 topic 分支；保留 10 条仍对应开放 Dependabot PR 的分支，不把待评估的依赖升级当作垃圾清理。
 - 仓库设置已调整为仅允许 rebase 合并、禁止 merge commit 和 squash merge，并开启合并后自动删除 topic 分支；`main` 原有 `quality` 必需检查、线性历史、conversation resolution、管理员强制保护、禁止 force-push/删除保持不变。
 - 依赖治理仍按仓库既有策略保持 `disabled_manually`，未擅自重新启用；开放 Dependabot PR 需后续逐项 rebase、验证后合并或明确关闭。
+
+## 20. 2026-09-18 定时完整检查 Profile 继承与 SSE 终止帧修复
+
+- 最近一次定时完整 run `5e36f7f8-75e4-4219-8a20-3607c7f6fbe4`（15:00）曾在 `F3-P003-AGENT-STATE` 因 `AUTHENTICATED_BROWSER_SESSION_REQUIRED / ProfileNotConfigured` 失败；根因是新 Shell 启动后台时没有传入 `CFD_MONITOR_PROFILE_DIR`，而启动器复用了旧 READY 进程。
+- `Start-CFDServiceBlackboxBackend.ps1` 现保持显式参数/环境变量优先；两者为空时，仅当固定外部目录 `%LOCALAPPDATA%\CFDServiceBlackbox\AuthMonitorProfile` 存在且 `runtime/auth-monitor/status.json` 的脱敏 `profile_configured=true` 时自动采用该 Profile。并已加入 Repository hygiene 静态回归断言。
+- `BlackboxResponseValidator` 现允许无 `data` 行的 SSE `event:done` 终止帧，只要终止标记位于第二个固定 Command 之后；新增回归测试，未放宽 Command 数量、顺序或敏感字段门禁。
+- 重启后的后端 `READY` 且完整检查 `blocked_reason=null`。现场完整 run `92a3b58b-f4a6-4736-b971-f5d2e9857d38` 实测 `62/62 PASSED + VERIFIED`，`FULL_CHECK_SUITE_ALL_PASSED`；`F3-P003`、AI 连通性、技能包和 AI 编排均通过。此前手动 run `be955984-604b-41c3-9cd9-70e86b269fc1` 的唯一失败为本地终止帧解析过严，已由后一轮验证覆盖。
+
+## 21. 2026-09-18 SSO 时间与完整批次同步收尾
+
+- 状态门户的 SSO 展示时间现在始终跟随最近一个终态 `service.blackbox.full-check-suite.v1` 批次；认证事实仍来自脱敏认证摘要。即使完整批次后又产生独立浏览器探测，也不会把 SSO 行时间推迟而造成与其他八项不同步。
+- 已删除旧文案“后续浏览器检查的结果不计入本项”；真实 Chromium 页面核对显示九项均为最新完整批次 `2026/09/18 16:01:34`，SSO 行与八项完整批次时间一致。
+- 回归与现场验证：状态门户聚合器 `67/67`、前端 `64/64`，主项目 `269` 通过及 `18` 项既有显式跳过；两个前端 typecheck/lint/test/build、解决方案 restore/Release build/test、Repository hygiene 和 `git diff --check` 均通过。
