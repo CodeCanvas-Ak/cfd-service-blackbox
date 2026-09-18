@@ -200,3 +200,10 @@
 - 现场完整 run `9e46426d-e8c8-4363-af89-7caff47a7c9c` 实际执行 62/62，61 项 `PASSED`，`A2-P016-ORCHESTRATION` 因目标响应超时为 `INCONCLUSIVE + VERIFIED`；门户已显示八项同一批次时间 `2026-09-18 10:09:02 +08:00`。该结果不是完整 PASS。
 - 之前因认证 Profile 环境未传入导致的 `ProfileNotConfigured` 已通过项目启动器传入原 Profile 路径修复；当前剩余阻塞是目标 AI 编排超时，调度上一条 10:00 occurrence 因旧认证错误保持 `SUSPENDED`，不能在未形成明确 PASS 前强行 resume。
 - 本轮验证：.NET `283` 通过、`4` 项既有显式跳过；状态门户 .NET `64/64`；状态门户 Vitest `63/63`；typecheck/lint/build 和 `git diff --check` 通过。
+
+## 19. 2026-09-18 远程仓库治理
+
+- 已确认远程 `main` 为 `8c60174`，本地 `main` 与 `origin/main` 同步且工作区干净。
+- 已删除 13 条已合并或已被合并提交等价覆盖的旧远程 topic 分支；保留 10 条仍对应开放 Dependabot PR 的分支，不把待评估的依赖升级当作垃圾清理。
+- 仓库设置已调整为仅允许 rebase 合并、禁止 merge commit 和 squash merge，并开启合并后自动删除 topic 分支；`main` 原有 `quality` 必需检查、线性历史、conversation resolution、管理员强制保护、禁止 force-push/删除保持不变。
+- 依赖治理仍按仓库既有策略保持 `disabled_manually`，未擅自重新启用；开放 Dependabot PR 需后续逐项 rebase、验证后合并或明确关闭。
