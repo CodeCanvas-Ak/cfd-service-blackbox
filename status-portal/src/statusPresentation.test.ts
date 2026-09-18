@@ -61,7 +61,7 @@ describe("status presentation", () => {
     ];
 
     expect(buildCheckChain("install-update", steps)).toContainEqual({
-      label: "其他检查内容",
+      label: "安装与更新检查",
       state: "ATTENTION",
       contents: ["还有一项检查需要关注，请联系维护人员查看后台详情。"],
     });
@@ -105,7 +105,7 @@ describe("status presentation", () => {
     ]);
 
     expect(agent.map((item) => item.label)).toEqual(["命令能力可读取", "异常访问已拦截"]);
-    expect(isolation.map((item) => item.label)).toEqual(["执行前条件已确认", "两项操作结果彼此独立"]);
+    expect(isolation.map((item) => item.label)).toEqual(["执行前条件已确认", "操作结果隔离检查"]);
     expect(ai.map((item) => item.label)).toEqual(["会话关联正确", "会话消息可确认"]);
     expect(JSON.stringify([agent, isolation, ai])).not.toMatch(/兼容下载页面写入拒绝|第一项只读操作|运行前会话记录/);
   });
@@ -123,6 +123,14 @@ describe("status presentation", () => {
       contents: ["检查登记的只读操作能否完成并返回自身结果。"],
     }]);
     expect(JSON.stringify(chain)).not.toMatch(/并行|同时|两项/);
+  });
+
+  it("names the condensed isolation step instead of showing a generic remainder", () => {
+    expect(buildCheckChain("command-isolation", [{ name: "检查执行", state: "ATTENTION", explanation: "" }])).toEqual([{
+      label: "操作结果隔离检查",
+      state: "ATTENTION",
+      contents: ["检查第一项和第二项只读操作是否都能完成。", "检查每项操作是否返回自己的请求编号和结果。", "检查两项结果是否不会串用或互相覆盖。"],
+    }]);
   });
 
   it.each([
