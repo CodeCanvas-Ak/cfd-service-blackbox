@@ -230,6 +230,9 @@ public sealed record RunnerStepSource
 {
     [JsonPropertyName("case_id")] public string? CaseId { get; init; }
     [JsonPropertyName("state")] public string? State { get; init; }
+    [JsonPropertyName("started_at_utc")] public DateTimeOffset? StartedAtUtc { get; init; }
+    [JsonPropertyName("ended_at_utc")] public DateTimeOffset? EndedAtUtc { get; init; }
+    [JsonPropertyName("duration_ms")] public long? DurationMs { get; init; }
     [JsonPropertyName("assertions")] public IReadOnlyList<RunnerAssertionSource> Assertions { get; init; } = [];
 }
 
