@@ -172,9 +172,9 @@ describe("status portal", () => {
     expect(screen.getByRole("button", { name: "查看技能包可用性详情" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "查看SSO 登录认证详情" })).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: /^查看.+详情$/ })).toHaveLength(9);
-    expect(screen.getByText("未纳入最近完整批次的项目保留独立检查的真实时间。")).toBeInTheDocument();
+    expect(screen.getByText("未纳入最近完整批次的项目保留真实时间。")).toBeInTheDocument();
     expect(screen.getByText("2026/09/07 09:58:00 · 本次定时批次")).toBeInTheDocument();
-    expect(screen.getByText("2026/09/07 09:58:00 · 独立检查")).toBeInTheDocument();
+    expect(within(screen.getByRole("button", { name: "查看AI 服务连通性详情" })).getByText("2026/09/07 09:58:00")).toBeInTheDocument();
     const metricsHeading = screen.getByRole("heading", { name: "一眼判断运行情况" });
     expect(Boolean(metricsHeading.compareDocumentPosition(latestHeading) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
     expect(screen.queryByRole("link", { name: "进入验收中心" })).not.toBeInTheDocument();

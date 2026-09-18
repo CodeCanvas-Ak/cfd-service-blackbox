@@ -26,8 +26,9 @@ export function checkSourceLabel(source: CheckSourceKind | undefined): string | 
   switch (source) {
     case "SCHEDULED_BATCH": return "本次定时批次";
     case "MONITOR_ROUND": return "同轮监测";
-    case "MANUAL_BATCH": return "人工验收批次";
-    case "INDEPENDENT_CHECK": return "独立检查";
+    case "MANUAL_BATCH":
+    case "INDEPENDENT_CHECK":
+      return null;
     default: return null;
   }
 }
