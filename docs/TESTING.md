@@ -140,7 +140,7 @@ git diff --check
 6. 只审阅脱敏摘要和最终提交，不输出原始身份或正文。
 7. 超时、断连、响应过大、没有终态、目标不符、证据不完整或执行器异常时停止。
 
-场景 Registry 当前共 11 个版本化场景。历史 46 项兼容 suite 与完整 62 项 suite 及所有 Agent、Executor、Command、SSE、AI 场景均要求认证浏览器 Session；生产 `/api/runs`、RunManager 与 Executor 必须在目标请求前 fail-closed。公开 Foundation 为 PLAN2-7.1 的 4 项，Release 和技能包下载仍属于公开无状态轨道；历史 46 项运行只读兼容。
+场景 Registry 当前共 12 个版本化场景。历史 46 项兼容 suite 与完整 62 项 suite 及所有 Agent、Executor、Command、SSE、AI 场景均要求认证浏览器 Session；生产 `/api/runs`、RunManager 与 Executor 必须在目标请求前 fail-closed。公开 Foundation 为 PLAN2-7.1 的 4 项，Release 和技能包下载仍属于公开无状态轨道；历史 46 项运行只读兼容。
 
 ProofBoard 对认证浏览器轨道显示固定阻断原因和执行轨道，不提供无状态运行按钮；历史 run 仍可查看。浏览器认证摘要卡片只读本机脱敏文件，不通过页面触发真实监测。
 

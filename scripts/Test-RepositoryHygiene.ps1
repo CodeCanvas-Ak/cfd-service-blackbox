@@ -184,8 +184,8 @@ $catalog = Read-RequiredFile 'src/CFDServiceBlackbox/Execution/BlackboxCaseCatal
 if (([regex]::Matches($catalog, 'new\("F3-P\d{3}-')).Count -ne 9) {
     Fail 'Foundation v3 public scenario plus frozen suite compatibility cases must total nine fixed cases'
 }
-if (([regex]::Matches($catalog, '(?m)^\s*Scenario\(BlackboxScenarioIds\.')).Count -ne 11) {
-    Fail 'scenario catalog must contain exactly eleven registered 2.0.6/plan2 scenarios'
+if (([regex]::Matches($catalog, '(?m)^\s*Scenario\(BlackboxScenarioIds\.')).Count -ne 12) {
+    Fail 'scenario catalog must contain exactly twelve registered 2.0.6/plan2 scenarios'
 }
 Assert-Contains $catalog 'AcceptanceSuiteCases \{ get; \} =\s*\[\.\. FoundationCases, \.\. AcceptanceSuiteCompatibilityFoundationCases, \.\. ReleaseContractCases, \.\. CommandReadOnlyCases\]' 'acceptance suite must retain the frozen 46-case shape while the production Runner blocks its authenticated-browser surface'
 Assert-Contains $catalog '\[BlackboxScenarioIds\.Foundation, BlackboxScenarioIds\.ReleaseContract, BlackboxScenarioIds\.ExecutorReadOnly, BlackboxScenarioIds\.CommandReadOnly\]' 'acceptance suite must identify the four mainline scenario groups'
@@ -252,7 +252,7 @@ foreach ($field in @('enabled', 'cadence', 'time_local', 'authorization')) {
 }
 Assert-Contains $scheduleModels 'ScheduleId = "automated-suite-v1"' 'current fixed schedule id is missing'
 Assert-Contains $scheduleModels 'PlanId = "automated-suite\.v1"' 'current fixed schedule plan is missing'
-Assert-Contains $scheduleModels 'ScenarioId = BlackboxScenarioIds\.AcceptanceSuite' 'current fixed schedule must target the acceptance suite'
+Assert-Contains $scheduleModels 'ScenarioId = BlackboxScenarioIds\.FullCheckSuite' 'current fixed schedule must target the full check suite'
 foreach ($cadence in @('Daily = "DAILY"', 'Weekdays = "WEEKDAYS"', 'HourlyWeekdays = "HOURLY_WEEKDAYS"')) {
     Assert-Contains $scheduleModels ([regex]::Escape($cadence)) "fixed schedule cadence is missing: $cadence"
 }
