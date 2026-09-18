@@ -117,13 +117,13 @@ const CHECK_CHAIN_DEFINITIONS: Record<CheckKey, CheckChainDefinition[]> = {
   "command-isolation": [
     {
       label: "执行前条件已确认",
-      matches: (name) => includesAny(name, ["运行前客户端状态", "运行前命令能力"]),
+      matches: (name) => includesAny(name, ["运行前客户端状态", "运行前命令能力", "并发探测前 Executor 状态", "并发探测前冻结两个只读 Command"]),
       contents: ["检查 Revit 客户端是否在线。", "检查两项登记的只读操作是否均可用。"],
     },
     {
       label: "两项操作结果彼此独立",
-      matches: (name) => includesAny(name, ["第一项只读操作", "第二项只读操作"]),
-      contents: ["检查两项操作能否在同一轮中发起并完成。", "检查每项操作是否返回自己的结果。", "检查结果是否不会串用或互相覆盖。"],
+      matches: (name) => includesAny(name, ["第一项只读操作", "第二项只读操作", "并发探测第一个固定只读 Command", "并发探测第二个已批准只读 Command", "并发探测第一个", "并发探测第二个"]),
+      contents: ["检查第一项和第二项只读操作是否都能完成。", "检查每项操作是否返回自己的请求编号和结果。", "检查两项结果是否不会串用或互相覆盖。"],
     },
     {
       label: "只读操作已完成",
@@ -188,7 +188,10 @@ function aggregateState(steps: CheckStep[]): PublicState {
   );
 }
 
-function unassignedCheckContent(state: PublicState): string {
+function unassignedCheckContent(checkKey: CheckKey, state: PublicState): string {
+  if (checkKey === "command-isolation" && state === "ATTENTION") {
+    return "两项只读操作的结果隔离检查未全部通过；请联系维护人员查看后台失败原因和对应请求结果。";
+  }
   if (state === "ATTENTION") return "还有一项检查需要关注，请联系维护人员查看后台详情。";
   if (state === "CHECKING") return "还有一项检查仍在进行。";
   if (state === "UNKNOWN") return "还有一项检查暂时没有明确结果。";
@@ -212,7 +215,7 @@ export function buildCheckChain(checkKey: CheckKey, steps: CheckStep[]): CheckCh
     items.push({
       label: "其他检查内容",
       state,
-      contents: [unassignedCheckContent(state)],
+      contents: [unassignedCheckContent(checkKey, state)],
     });
   }
 

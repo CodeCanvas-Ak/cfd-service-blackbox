@@ -70,15 +70,31 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
                 };
                 changed = true;
             }
-            else if (!NormalizePersistedConfiguration(_store.State.Configuration) || !NormalizePersistedAuthorization(_store.State.Authorization))
+            else if (!NormalizePersistedConfiguration(_store.State.Configuration))
             {
                 _store.State.Configuration.Valid = false;
+                changed = true;
+            }
+            // Scheduling no longer has an authorization/manual-review gate. Clear
+            // legacy suspension state so a plan paused by the old policy resumes
+            // on its next eligible occurrence. Drop legacy authorization data;
+            // active schedules no longer carry authorization or expiry windows.
+            if (!string.IsNullOrWhiteSpace(_store.State.SuspendedReason))
+            {
+                _store.State.SuspendedReason = null;
+                changed = true;
+            }
+            if (_store.State.Authorization is not null)
+            {
+                _store.State.Authorization = null;
                 changed = true;
             }
             if (changed && _store.StateWritable) await _store.SaveStateAsync(cancellationToken).ConfigureAwait(false);
             if (!string.IsNullOrWhiteSpace(_store.State.TrackedOccurrenceKey) && string.IsNullOrWhiteSpace(_store.State.TrackedRunId))
             {
-                await SuspendAsync("SCHEDULE_OCCURRENCE_CLAIM_INCOMPLETE", cancellationToken).ConfigureAwait(false);
+                _store.State.TrackedOccurrenceKey = null;
+                _store.State.SuspendedReason = null;
+                if (_store.StateWritable) await _store.SaveStateAsync(cancellationToken).ConfigureAwait(false);
                 _initialized = 1;
                 return;
             }
@@ -97,11 +113,14 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
         {
             if (!string.IsNullOrWhiteSpace(_store.State.TrackedOccurrenceKey) && string.IsNullOrWhiteSpace(_store.State.TrackedRunId))
             {
-                await SuspendAsync("SCHEDULE_OCCURRENCE_CLAIM_INCOMPLETE", cancellationToken).ConfigureAwait(false);
+                _store.State.TrackedOccurrenceKey = null;
+                _store.State.SuspendedReason = null;
+                await _store.SaveStateAsync(cancellationToken).ConfigureAwait(false);
                 return;
             }
             if (await ReconcileTrackedRunAsync(recovering: false, cancellationToken).ConfigureAwait(false)) return;
-            if (!string.IsNullOrWhiteSpace(_store.State.SuspendedReason)) return;
+            // A failed or inconclusive run is recorded in the occurrence ledger,
+            // but must not freeze future scheduled checks.
 
             var configuration = CurrentConfiguration();
             if (!configuration.Enabled || !IsConfigurationValid(configuration)) return;
@@ -131,11 +150,6 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
                     await RecordAsync("MISSED_DOWNTIME", key, scheduledUtc, now, null, null, null, "SCHEDULE_OCCURRENCE_MISSED", cancellationToken).ConfigureAwait(false);
                     return;
                 }
-                if (!IsAuthorizationValid(scheduledUtc, now))
-                {
-                    await RecordAsync("SKIPPED_AUTH_WINDOW", key, scheduledUtc, now, null, null, null, "SCHEDULE_AUTHORIZATION_MISSING_OR_EXPIRED", cancellationToken).ConfigureAwait(false);
-                    return;
-                }
                 var blocked = ScenarioBlockedReason();
                 if (blocked is not null)
                 {
@@ -148,22 +162,20 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
                     return;
                 }
 
-                var authorization = _store.State.Authorization!;
                 var started = await _runs.StartAsync(
                     BlackboxScheduleConstants.ScenarioId,
                     new BlackboxRunStartContext(
                         BlackboxRunOrigins.Scheduled,
                         BlackboxScheduleConstants.ScheduleId,
                         null,
-                        authorization.AuthorizedFromUtc,
-                        authorization.AuthorizedUntilUtc,
-                        authorization.ReferenceFingerprint),
+                        null,
+                        null,
+                        null),
                     cancellationToken).ConfigureAwait(false);
                 if (!started.Started)
                 {
                     var active = string.Equals(started.ErrorCode, "RUN_ALREADY_ACTIVE", StringComparison.Ordinal);
                     await RecordAsync(active ? "SKIPPED_ACTIVE_RUN" : "SKIPPED_START_FAILED", key, scheduledUtc, now, null, null, null, started.ErrorCode ?? "RUN_CREATE_FAILED", cancellationToken).ConfigureAwait(false);
-                    if (!active) await SuspendAsync("SCHEDULE_RUN_CREATE_FAILED", cancellationToken).ConfigureAwait(false);
                     return;
                 }
                 _store.State.TrackedRunId = started.Run!.RunId;
@@ -173,7 +185,6 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
             catch
             {
                 await RecordAsync("FAILED", key, scheduledUtc, _clock.GetUtcNow(), null, null, null, "SCHEDULE_DISPATCH_INTERRUPTED", CancellationToken.None).ConfigureAwait(false);
-                await SuspendAsync("SCHEDULE_OCCURRENCE_CLAIM_INCOMPLETE", CancellationToken.None).ConfigureAwait(false);
                 throw;
             }
         }
@@ -206,7 +217,7 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
                 string.Equals(_runs.ActiveRunId, _store.State.TrackedRunId, StringComparison.OrdinalIgnoreCase))
                 return UpdateError("SCHEDULE_RUN_ACTIVE", "该计划已有运行正在执行；请等待运行形成终态后再修改配置。");
             if (request.AdditionalFields is { Count: > 0 } || request.Authorization?.AdditionalFields is { Count: > 0 } || request.ScenarioId is not null || request.Weekdays is not null)
-                return UpdateError("SCHEDULE_UPDATE_FIELDS_NOT_ALLOWED", "计划只允许配置 enabled、cadence、time_local 和可选 authorization。");
+                return UpdateError("SCHEDULE_UPDATE_FIELDS_NOT_ALLOWED", "计划只允许配置 enabled、cadence 和 time_local。");
             if (!request.Enabled.HasValue || request.Cadence is null || request.TimeLocal is null)
                 return UpdateError("SCHEDULE_UPDATE_INCOMPLETE", "计划更新必须提供 enabled、cadence 和 time_local。");
             if (!BlackboxScheduleCadences.TryNormalize(request.Cadence, out var cadence)) return UpdateError("SCHEDULE_CADENCE_INVALID", "cadence 只能是 DAILY、WEEKDAYS、HOURLY 或 HOURLY_WEEKDAYS。");
@@ -214,15 +225,12 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
                 return UpdateError("SCHEDULE_TIME_INVALID", cadence == BlackboxScheduleCadences.Hourly
                     ? "HOURLY 的 time_local 必须是 HH:mm，其中分钟作为每小时的触发锚点。"
                     : $"time_local 必须是 {_options.ScheduleWindowStartLocal}～{_options.ScheduleWindowEndLocal} 内的 HH:mm 时间。");
-            if (!TryBuildAuthorization(request.Authorization, out var newAuthorization, out var authorizationError)) return authorizationError!;
-            var effectiveAuthorization = newAuthorization ?? _store.State.Authorization;
-            if (request.Enabled.Value && !IsAuthorizationValid(effectiveAuthorization, _clock.GetUtcNow(), _clock.GetUtcNow()))
-                return UpdateError("SCHEDULE_AUTHORIZATION_REQUIRED", "启用计划必须提供当前有效且不超过 7 天的授权。");
-
             var previousConfiguration = _store.State.Configuration;
             var previousAuthorization = _store.State.Authorization;
             _store.State.Configuration = new BlackboxScheduleConfiguration { Enabled = request.Enabled.Value, Cadence = cadence, TimeLocal = timeLocal, Valid = true, ConfiguredAtUtc = _clock.GetUtcNow() };
-            if (newAuthorization is not null) _store.State.Authorization = newAuthorization;
+            // Authorization was part of the legacy schedule contract. Do not
+            // persist new credentials or validity windows for the active plan.
+            _store.State.Authorization = null;
             try { await _store.SaveStateAsync(cancellationToken).ConfigureAwait(false); }
             catch
             {
@@ -272,7 +280,6 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
             if (string.IsNullOrWhiteSpace(_store.State.SuspendedReason)) return ActionError("SCHEDULE_NOT_SUSPENDED", "计划当前没有暂停。");
             if (_runs.ActiveRunId is not null) return ActionError("SCHEDULE_RUN_ACTIVE", "存在活动运行，不能恢复计划。");
             var now = _clock.GetUtcNow();
-            if (!IsAuthorizationValid(now, now)) return ActionError("SCHEDULE_AUTHORIZATION_REQUIRED", "授权无效或已到期，不能恢复计划。");
             var runId = _store.State.LastTrigger?.RunId ?? _store.State.TrackedRunId;
             if (string.IsNullOrWhiteSpace(runId)) return ActionError("SCHEDULE_TERMINAL_EVIDENCE_REQUIRED", "最近运行没有可复核的终态证据。");
             var run = await _runs.GetAsync(runId, cancellationToken).ConfigureAwait(false);
@@ -323,8 +330,11 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
         var run = await _runs.GetAsync(runId, cancellationToken).ConfigureAwait(false);
         if (run is null)
         {
-            await SuspendAsync("SCHEDULE_RUN_EVIDENCE_MISSING", cancellationToken).ConfigureAwait(false);
-            return true;
+            _store.State.TrackedRunId = null;
+            _store.State.TrackedOccurrenceKey = null;
+            _store.State.SuspendedReason = null;
+            await _store.SaveStateAsync(cancellationToken).ConfigureAwait(false);
+            return false;
         }
         if (run.State.IsTerminal())
         {
@@ -333,33 +343,38 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
             var key = _store.State.TrackedOccurrenceKey ?? OccurrenceKey(_store.State.LastTrigger?.ScheduledForUtc ?? _clock.GetUtcNow());
             var scheduled = _store.State.LastTrigger?.ScheduledForUtc ?? _clock.GetUtcNow();
             await RecordAsync(validPass ? "COMPLETED" : "FAILED", key, scheduled, _clock.GetUtcNow(), runId, run.State.ToString(), run.EvidenceIntegrity, reason, cancellationToken).ConfigureAwait(false);
-            if (validPass)
+            // Terminal failures are ordinary scheduled outcomes. Clear tracking
+            // and let the next cadence proceed without a manual resume action.
+            _store.State.TrackedRunId = null;
+            _store.State.TrackedOccurrenceKey = null;
+            _store.State.SuspendedReason = null;
+            await _store.SaveStateAsync(cancellationToken).ConfigureAwait(false);
+            if (!validPass) return false;
+            // The SSO check is an independent observation, but it should not
+            // remain stuck on an old date after a successful scheduled suite.
+            // A monitor issue must not change the suite result.
+            if (_authenticatedMonitorRunner is not null)
             {
-                _store.State.TrackedRunId = null;
-                _store.State.TrackedOccurrenceKey = null;
-                await _store.SaveStateAsync(cancellationToken).ConfigureAwait(false);
-                // The SSO check is an independent observation, but it should
-                // not remain stuck on an old date after a successful scheduled
-                // suite. A monitor issue must not change the suite result.
-                if (_authenticatedMonitorRunner is not null)
-                {
-                    try { _ = await _authenticatedMonitorRunner.TryStartAsync(cancellationToken).ConfigureAwait(false); }
-                    catch (Exception) { /* The next explicit/manual monitor can recover. */ }
-                }
-                return false;
+                try { _ = await _authenticatedMonitorRunner.TryStartAsync(cancellationToken).ConfigureAwait(false); }
+                catch (Exception) { /* The next explicit/manual monitor can recover. */ }
             }
-            await SuspendAsync(reason!, cancellationToken).ConfigureAwait(false);
-            return true;
+            return false;
         }
         if (string.Equals(run.ObservedCode, "FINAL_EVIDENCE_PERSIST_FAILED", StringComparison.Ordinal))
         {
-            await SuspendAsync("SCHEDULE_FINAL_EVIDENCE_INVALID", cancellationToken).ConfigureAwait(false);
-            return true;
+            _store.State.TrackedRunId = null;
+            _store.State.TrackedOccurrenceKey = null;
+            _store.State.SuspendedReason = null;
+            await _store.SaveStateAsync(cancellationToken).ConfigureAwait(false);
+            return false;
         }
         if (recovering && !string.Equals(_runs.ActiveRunId, runId, StringComparison.OrdinalIgnoreCase))
         {
-            await SuspendAsync("SCHEDULE_RUN_INTERRUPTED_OR_UNCOMMITTED", cancellationToken).ConfigureAwait(false);
-            return true;
+            _store.State.TrackedRunId = null;
+            _store.State.TrackedOccurrenceKey = null;
+            _store.State.SuspendedReason = null;
+            await _store.SaveStateAsync(cancellationToken).ConfigureAwait(false);
+            return false;
         }
         return true;
     }
@@ -387,11 +402,8 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
     {
         var configuration = CurrentConfiguration();
         var state = ResolveState(configuration, now);
-        var executable = state is "READY" or "AUTHORIZATION_EXPIRING";
+        var executable = state is "READY";
         var next = executable ? NextOccurrence(configuration, now) : null;
-        var authorizationDoesNotCoverNext = next.HasValue && !IsAuthorizationValid(next.Value, now);
-        if (authorizationDoesNotCoverNext) next = null;
-        var authorization = _store.State.Authorization;
         return new BlackboxScheduleSnapshot
         {
             ScheduleId = BlackboxScheduleConstants.ScheduleId,
@@ -407,17 +419,15 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
             WindowStartLocal = configuration.Cadence == BlackboxScheduleCadences.Hourly ? "00:00" : _options.ScheduleWindowStartLocal,
             WindowEndLocal = configuration.Cadence == BlackboxScheduleCadences.Hourly ? "23:59" : _options.ScheduleWindowEndLocal,
             RetryCount = 0,
-            StopOnNonPassed = true,
-            AuthorizationConfigured = authorization is not null,
-            AuthorizationValidFromUtc = authorization?.AuthorizedFromUtc,
-            AuthorizationValidUntilUtc = authorization?.AuthorizedUntilUtc,
+            StopOnNonPassed = false,
+            AuthorizationConfigured = false,
+            AuthorizationValidFromUtc = null,
+            AuthorizationValidUntilUtc = null,
             NextScheduledForUtc = next,
             NextScheduledForLocal = next.HasValue ? FormatLocal(next.Value) : null,
             LastTrigger = _store.State.LastTrigger,
             SuspendedReason = _store.State.SuspendedReason,
-            UnavailableReason = authorizationDoesNotCoverNext
-                ? "SCHEDULE_AUTHORIZATION_DOES_NOT_COVER_NEXT_OCCURRENCE"
-                : executable ? null : ResolveUnavailableReason(configuration, now)
+            UnavailableReason = executable ? null : ResolveUnavailableReason(configuration, now)
         };
     }
 
@@ -452,12 +462,9 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
         if (!string.IsNullOrWhiteSpace(_store.State.SuspendedReason)) return "SUSPENDED";
         if (!configuration.Enabled) return "DISABLED";
         if (!IsConfigurationValid(configuration)) return "CONFIGURATION_INVALID";
-        if (_store.State.Authorization is null) return "AUTHORIZATION_REQUIRED";
-        if (now > _store.State.Authorization.AuthorizedUntilUtc) return "AUTHORIZATION_EXPIRED";
-        if (now < _store.State.Authorization.AuthorizedFromUtc) return "AUTHORIZATION_REQUIRED";
         if (!string.IsNullOrWhiteSpace(_store.State.TrackedRunId)) return "RUNNING";
         if (ScenarioBlockedReason() is not null) return "GATE_BLOCKED";
-        return _store.State.Authorization.AuthorizedUntilUtc - now <= TimeSpan.FromHours(24) ? "AUTHORIZATION_EXPIRING" : "READY";
+        return "READY";
     }
 
     private string? ResolveUnavailableReason(BlackboxScheduleConfiguration configuration, DateTimeOffset now) => ResolveState(configuration, now) switch
@@ -465,8 +472,6 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
         "SUSPENDED" => _store.State.SuspendedReason,
         "DISABLED" => "SCHEDULE_DISABLED",
         "CONFIGURATION_INVALID" => "SCHEDULE_CONFIGURATION_INVALID",
-        "AUTHORIZATION_REQUIRED" => "SCHEDULE_AUTHORIZATION_REQUIRED",
-        "AUTHORIZATION_EXPIRED" => "SCHEDULE_AUTHORIZATION_EXPIRED",
         "RUNNING" => "SCHEDULE_RUN_ACTIVE",
         "GATE_BLOCKED" => ScenarioBlockedReason(),
         _ => null

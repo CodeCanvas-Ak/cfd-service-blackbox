@@ -8,7 +8,7 @@ const expectedKnownScenarios = {
   "service.blackbox.executor-readonly.v3": "Revit 客户端连接检查",
   "service.blackbox.command-readonly.v3": "Revit 信息读取检查",
   "service.blackbox.sse-negative.v2": "异常请求处理检查",
-  "service.blackbox.command-concurrency.v1": "操作结果彼此独立检查",
+  "service.blackbox.command-concurrency.v1": "操作结果彼此独立",
   "service.blackbox.ai-command-orchestration.v1": "AI 命令编排检查",
   "service.blackbox.ai-service-connectivity.v1": "AI 服务连通性",
   "service.blackbox.agent-command-surface.v1": "命令接口安全检查",

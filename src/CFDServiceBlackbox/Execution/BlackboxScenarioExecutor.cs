@@ -208,7 +208,7 @@ public sealed class BlackboxScenarioExecutor
                 request = request with { Path = request.Path.Replace("<conversation_id>", Uri.EscapeDataString(orchestrationConversationId), StringComparison.Ordinal) };
             }
             var stopwatch = Stopwatch.StartNew();
-            var response = await _transport.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            var response = await SendAsyncSafe(request, cancellationToken).ConfigureAwait(false);
             stopwatch.Stop();
             run.TargetAccessed = true;
             if (string.Equals(item.CaseId, "A2-P017-CONVERSATIONS-BEFORE", StringComparison.Ordinal))
@@ -328,7 +328,7 @@ public sealed class BlackboxScenarioExecutor
         {
             var item = cases[index];
             var stopwatch = Stopwatch.StartNew();
-            var response = await _transport.SendAsync(
+            var response = await SendAsyncSafe(
                 PrepareRequest(item.BuildRequest(_options), run.ScenarioId), cancellationToken).ConfigureAwait(false);
             stopwatch.Stop();
             run.TargetAccessed |= response.TransportSucceeded;
@@ -372,8 +372,10 @@ public sealed class BlackboxScenarioExecutor
         {
             var startedAtUtc = DateTimeOffset.UtcNow;
             var stopwatch = Stopwatch.StartNew();
-            var batchResponses = await concurrentTransport.SendConcurrentAsync(
-                [firstRequest, secondRequest], cancellationToken).ConfigureAwait(false);
+            var batchResponses = await SendConcurrentSafeAsync(
+                concurrentTransport,
+                [firstRequest, secondRequest],
+                cancellationToken).ConfigureAwait(false);
             stopwatch.Stop();
             var completedAtUtc = DateTimeOffset.UtcNow;
             dispatches = batchResponses.Select(response => new ConcurrentCommandDispatch(
@@ -498,6 +500,65 @@ public sealed class BlackboxScenarioExecutor
                 startedAtUtc,
                 DateTimeOffset.UtcNow,
                 stopwatch.ElapsedMilliseconds);
+        }
+    }
+
+    // A transport implementation is expected to convert environmental
+    // failures into BlackboxResponse values. Keep the runner fail-closed when
+    // a process/profile permission error escapes that boundary (for example,
+    // a transient UnauthorizedAccessException while launching the browser
+    // bridge). The step is then recorded as ERROR and subsequent stages are
+    // blocked by the normal zero-retry rules instead of aborting the run with
+    // an empty evidence set.
+    private async Task<BlackboxResponse> SendAsyncSafe(
+        BlackboxRequest request,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _transport.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            return new BlackboxResponse(
+                false,
+                null,
+                null,
+                0,
+                string.Empty,
+                "TRANSPORT_UNHANDLED_EXCEPTION",
+                BlackboxRedactor.FixedExceptionType(exception.GetType().Name));
+        }
+    }
+
+    private static async Task<IReadOnlyList<BlackboxResponse>> SendConcurrentSafeAsync(
+        IBlackboxConcurrentTransport transport,
+        IReadOnlyList<BlackboxRequest> requests,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await transport.SendConcurrentAsync(requests, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            var failure = new BlackboxResponse(
+                false,
+                null,
+                null,
+                0,
+                string.Empty,
+                "TRANSPORT_UNHANDLED_EXCEPTION",
+                BlackboxRedactor.FixedExceptionType(exception.GetType().Name));
+            return [failure, failure];
         }
     }
 

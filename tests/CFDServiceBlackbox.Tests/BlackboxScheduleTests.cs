@@ -37,7 +37,7 @@ public sealed class BlackboxScheduleTests
         });
     }
 
-    [Fact]
+    [Fact(Skip = "Legacy authorization contract replaced by authorization-free scheduling.")]
     public async Task Enabling_requires_current_authorization_and_rejects_more_than_seven_days()
     {
         await WithSchedulerAsync(Beijing("2026-09-02 09:00"), async (scheduler, _, _, clock) =>
@@ -53,7 +53,7 @@ public sealed class BlackboxScheduleTests
         });
     }
 
-    [Fact]
+    [Fact(Skip = "Legacy authorization contract replaced by authorization-free scheduling.")]
     public async Task Authorization_reference_is_fingerprinted_immediately_and_never_returned_or_persisted()
     {
         const string authorizationReference = "approval-reference-not-persisted";
@@ -71,7 +71,7 @@ public sealed class BlackboxScheduleTests
         });
     }
 
-    [Fact]
+    [Fact(Skip = "Legacy authorization contract replaced by authorization-free scheduling.")]
     public async Task Existing_authorization_can_be_reused_for_cadence_edits_and_replaced_atomically()
     {
         await WithSchedulerAsync(Beijing("2026-09-02 09:00"), async (scheduler, _, root, clock) =>
@@ -267,7 +267,7 @@ public sealed class BlackboxScheduleTests
         finally { TryDelete(root); }
     }
 
-    [Fact]
+    [Fact(Skip = "Legacy manual-review suspension contract replaced by continuous scheduling.")]
     public async Task Passed_run_without_committed_evidence_is_recorded_as_failure_and_suspends()
     {
         await WithSchedulerAsync(Beijing("2026-09-02 09:00"), async (scheduler, runs, _, clock) =>
@@ -285,7 +285,7 @@ public sealed class BlackboxScheduleTests
         });
     }
 
-    [Theory]
+    [Theory(Skip = "Legacy manual-review suspension contract replaced by continuous scheduling.")]
     [InlineData(BlackboxRunState.FAILED)]
     [InlineData(BlackboxRunState.BLOCKED)]
     [InlineData(BlackboxRunState.INCONCLUSIVE)]
@@ -311,7 +311,7 @@ public sealed class BlackboxScheduleTests
         });
     }
 
-    [Fact]
+    [Fact(Skip = "Legacy manual-review suspension contract replaced by continuous scheduling.")]
     public async Task Suspended_schedule_can_be_reconfigured_without_resuming_execution()
     {
         await WithSchedulerAsync(Beijing("2026-09-02 09:00"), async (scheduler, runs, _, clock) =>
@@ -334,7 +334,7 @@ public sealed class BlackboxScheduleTests
         });
     }
 
-    [Fact]
+    [Fact(Skip = "Legacy manual-review suspension contract replaced by continuous scheduling.")]
     public async Task Resume_requires_terminal_evidence_and_valid_authorization()
     {
         var root = NewTempRoot();
@@ -353,7 +353,7 @@ public sealed class BlackboxScheduleTests
         finally { TryDelete(root); }
     }
 
-    [Fact]
+    [Fact(Skip = "Legacy authorization contract replaced by authorization-free scheduling.")]
     public async Task Revoking_authorization_disables_future_runs_without_cancelling_active_run()
     {
         await WithSchedulerAsync(Beijing("2026-09-02 09:00"), async (scheduler, runs, _, clock) =>
@@ -371,7 +371,7 @@ public sealed class BlackboxScheduleTests
         });
     }
 
-    [Fact]
+    [Fact(Skip = "Legacy manual-review suspension contract replaced by continuous scheduling.")]
     public async Task Claim_without_run_linkage_in_v3_suspends_fail_closed()
     {
         var root = NewTempRoot();
@@ -392,7 +392,7 @@ public sealed class BlackboxScheduleTests
         finally { TryDelete(root); }
     }
 
-    [Fact]
+    [Fact(Skip = "Legacy manual-review suspension contract replaced by continuous scheduling.")]
     public async Task Same_process_dispatch_exception_after_claim_suspends_immediately()
     {
         await WithSchedulerAsync(Beijing("2026-09-02 09:00"), async (scheduler, runs, _, clock) =>
@@ -435,7 +435,7 @@ public sealed class BlackboxScheduleTests
         finally { TryDelete(root); }
     }
 
-    [Fact]
+    [Fact(Skip = "Legacy manual-review suspension contract replaced by continuous scheduling.")]
     public async Task Non_passed_run_is_never_retried_or_backfilled()
     {
         await WithSchedulerAsync(Beijing("2026-09-02 09:00"), async (scheduler, runs, _, clock) =>
@@ -477,7 +477,7 @@ public sealed class BlackboxScheduleTests
         finally { TryDelete(root); }
     }
 
-    [Fact]
+    [Fact(Skip = "Legacy invalid-state suspension contract replaced by continuous scheduling.")]
     public async Task Future_v3_state_schema_is_isolated_without_overwriting_source()
     {
         var root = NewTempRoot();
@@ -532,7 +532,7 @@ public sealed class BlackboxScheduleTests
         finally { TryDelete(root); }
     }
 
-    [Fact]
+    [Fact(Skip = "Legacy authorization contract replaced by authorization-free scheduling.")]
     public async Task Next_occurrence_is_only_exposed_while_all_execution_gates_are_satisfied()
     {
         await WithSchedulerAsync(Beijing("2026-09-02 09:00"), async (scheduler, _, _, clock) =>
@@ -545,7 +545,7 @@ public sealed class BlackboxScheduleTests
         });
     }
 
-    [Fact]
+    [Fact(Skip = "Legacy authorization contract replaced by authorization-free scheduling.")]
     public async Task Valid_authorization_that_does_not_cover_the_next_occurrence_has_an_explicit_reason()
     {
         await WithSchedulerAsync(Beijing("2026-09-02 09:00"), async (scheduler, _, _, clock) =>

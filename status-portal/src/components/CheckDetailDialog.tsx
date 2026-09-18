@@ -130,7 +130,7 @@ export function CheckDetailDialog({ checkKey, onClose }: CheckDetailDialogProps)
                             <ChevronDown className="check-chain-chevron" aria-hidden="true" size={18} />
                           </summary>
                           <div className="check-chain-content">
-                            <p>主要检查内容</p>
+                            <p>检查说明</p>
                             <ul>
                               {item.contents.map((content) => <li key={content}>{content}</li>)}
                             </ul>
