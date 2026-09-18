@@ -44,8 +44,9 @@ public static class BlackboxCaseCatalog
         new("F3-P002-READY", HttpMethod.Get, "/health/ready", "目标 readiness", o => Get("/health/ready", o))
     ];
 
-    // Retains the frozen 46-case suite shape for historical evidence and validator fixtures.
-    // The suite is AUTHENTICATED_BROWSER and production RunManager/Executor reject it before transport.
+    // Retains the frozen 46-case suite shape for historical evidence and
+    // validator fixtures. The new full-check suite below composes the
+    // independent AI and skill-package tracks into one run_id.
     private static IReadOnlyList<BlackboxCase> AcceptanceSuiteCompatibilityFoundationCases { get; } =
     [
         new("F3-P001-SHORT-ENTRY", HttpMethod.Get, "/", "历史短主机入口一致性",
@@ -164,6 +165,9 @@ public static class BlackboxCaseCatalog
     public static IReadOnlyList<BlackboxCase> AcceptanceSuiteCases { get; } =
         [.. FoundationCases, .. AcceptanceSuiteCompatibilityFoundationCases, .. ReleaseContractCases, .. CommandReadOnlyCases];
 
+    public static IReadOnlyList<BlackboxCase> FullCheckSuiteCases { get; } =
+        [.. AcceptanceSuiteCases, .. AiConnectivityCases, .. RevitCommandSkillPackageCases, AiCommandOrchestrationCases[^1]];
+
     public static IReadOnlyList<BlackboxScenarioDefinition> Scenarios { get; } =
     [
         Scenario(BlackboxScenarioIds.AcceptanceSuite, "正式服务器主线验收批次 v2", "Foundation、Release、Executor 与固定只读 Command",
@@ -171,6 +175,12 @@ public static class BlackboxCaseCatalog
             ["P0-01","P0-02","P0-03","P0-04","P0-05","P0-06","P0-07","P0-08","P0-09","P0-10","P0-11","P0-12"],
             "ACCEPTANCE_SUITE_FIXED_READ_ONLY", true,
             [BlackboxScenarioIds.Foundation, BlackboxScenarioIds.ReleaseContract, BlackboxScenarioIds.ExecutorReadOnly, BlackboxScenarioIds.CommandReadOnly], true),
+        Scenario(BlackboxScenarioIds.FullCheckSuite, "正式服务器完整检查批次 v1", "Foundation、Release、Executor、Command、AI 与技能包",
+            "固定主线和三项独立公开检查按一个 run_id 严格串行执行；每次运行统一更新八项公开检查的结果时间。SSE 负例、并发和认证浏览器 UI 仍保持独立轨道。", FullCheckSuiteCases,
+            ["P0-01","P0-02","P0-03","P0-04","P0-05","P0-06","P0-07","P0-08","P0-09","P0-10","P0-11","P0-12","PLAN2-AI-01","PLAN2-6.4","P0-20"],
+            "FULL_CHECK_SUITE_FIXED_READ_ONLY", true,
+            [BlackboxScenarioIds.Foundation, BlackboxScenarioIds.ReleaseContract, BlackboxScenarioIds.ExecutorReadOnly, BlackboxScenarioIds.CommandReadOnly,
+                BlackboxScenarioIds.AiCommandOrchestration, BlackboxScenarioIds.AiConnectivity, BlackboxScenarioIds.RevitCommandSkillPackage], true),
         Scenario(BlackboxScenarioIds.Foundation, "正式服务器 Foundation v3 黑盒基线", "双入口、Floating shell、health 与公开 404 基线",
             "只使用 canonical FQDN、固定路径和方法；Floating 同时校验禁止缓存边界。", FoundationCases,
             ["PLAN2-7.1"], "FOUNDATION_V3_PUBLIC_HTTP"),

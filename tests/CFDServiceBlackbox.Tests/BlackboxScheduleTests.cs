@@ -15,7 +15,7 @@ public sealed class BlackboxScheduleTests
     {
         Assert.Equal("automated-suite-v1", BlackboxScheduleConstants.ScheduleId);
         Assert.Equal("automated-suite.v1", BlackboxScheduleConstants.PlanId);
-        Assert.Equal(BlackboxScenarioIds.AcceptanceSuite, BlackboxScheduleConstants.ScenarioId);
+        Assert.Equal(BlackboxScenarioIds.FullCheckSuite, BlackboxScheduleConstants.ScenarioId);
         Assert.Equal(46, BlackboxCaseCatalog.AcceptanceSuiteCases.Count);
     }
 
@@ -31,8 +31,8 @@ public sealed class BlackboxScheduleTests
             var result = await EnableAsync(scheduler, clock, cadence);
             Assert.True(result.Updated);
             Assert.Equal(cadence, result.Schedule!.Cadence);
-            Assert.Equal(BlackboxScenarioIds.AcceptanceSuite, result.Schedule.ScenarioId);
-            Assert.Equal([BlackboxScenarioIds.AcceptanceSuite], result.Schedule.AllowedScenarioIds);
+        Assert.Equal(BlackboxScenarioIds.FullCheckSuite, result.Schedule.ScenarioId);
+        Assert.Equal([BlackboxScenarioIds.FullCheckSuite], result.Schedule.AllowedScenarioIds);
             Assert.Equal(0, result.Schedule.RetryCount);
         });
     }
@@ -230,7 +230,7 @@ public sealed class BlackboxScheduleTests
             await EnableAsync(scheduler, clock);
             clock.SetUtcNow(Beijing("2026-09-02 10:00"));
             await scheduler.TickAsync();
-            Assert.Equal(BlackboxScenarioIds.AcceptanceSuite, runs.StartedScenarioIds.Single());
+            Assert.Equal(BlackboxScenarioIds.FullCheckSuite, runs.StartedScenarioIds.Single());
             runs.Complete(BlackboxRunState.PASSED);
             await scheduler.TickAsync();
 
@@ -648,7 +648,7 @@ public sealed class BlackboxScheduleTests
         public int StartCount { get; private set; }
         public List<string> StartedScenarioIds { get; } = [];
         public IReadOnlyCollection<BlackboxScenarioDefinition> Scenarios =>
-            [new() { Id = BlackboxScenarioIds.AcceptanceSuite, RequiresAuthenticatedBrowserSession = RequiresAuthenticatedBrowserSession }];
+            [new() { Id = BlackboxScenarioIds.FullCheckSuite, RequiresAuthenticatedBrowserSession = RequiresAuthenticatedBrowserSession }];
         public string? ActiveRunId => _externalActive ?? _runs.Values.FirstOrDefault(item => !item.State.IsTerminal())?.RunId;
 
         public Task InitializeAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;

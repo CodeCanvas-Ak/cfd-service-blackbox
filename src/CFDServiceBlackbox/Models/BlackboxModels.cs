@@ -39,6 +39,7 @@ public static class BlackboxScenarioIds
     public const string ExecutorReadOnly = "service.blackbox.executor-readonly.v3";
     public const string CommandReadOnly = "service.blackbox.command-readonly.v3";
     public const string AcceptanceSuite = "service.blackbox.acceptance-suite.v2";
+    public const string FullCheckSuite = "service.blackbox.full-check-suite.v1";
     public const string SseNegative = "service.blackbox.sse-negative.v2";
     public const string AiCommandOrchestration = "service.blackbox.ai-command-orchestration.v1";
     public const string RevitCommandSkillPackage = "service.blackbox.revit-command-skill-package.v1";

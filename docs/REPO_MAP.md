@@ -91,7 +91,7 @@ cfd-service-blackbox/
 
 ```text
 BackgroundService
-  -> 固定 automated-suite.v1 / service.blackbox.acceptance-suite.v2（冻结 46 项兼容形状，认证浏览器门禁）
+  -> 固定 automated-suite.v1 / service.blackbox.full-check-suite.v1（完整 62 项公开检查批次，认证浏览器门禁）
   -> DAILY / WEEKDAYS / HOURLY_WEEKDAYS / HOURLY 四种固定 cadence
   -> HOURLY 按 time_local 分钟锚点每天全天执行；其余 cadence 继续检查 09:00–18:00 窗口
   -> 检查最长 7 天独立 UTC 授权和 suite 全部门禁
@@ -146,7 +146,7 @@ IIS/ARR 示例位于 [`deploy/iis/CFDServiceBlackbox.StatusPortal.web.config.exa
 | `service.blackbox.revit-command-skill-package.v1` | P0-20，14 项 | canonical 20160 字节 ZIP/安全头/内容，非 GET 405，旧 static 别名全方法 404 |
 | `service.blackbox.agent-command-surface.v1` | PLAN2-6.3/9.1，5 项 | 非法 JSON、command list/schema、兼容页 POST 与未知文件拒绝；受保护 Agent 调用只允许认证浏览器轨道 |
 
-Registry 共 10 个场景。`acceptance-suite.v2` 与 schema v2 验收批次保留旧形状用于历史读取，但 suite 与 Executor、Command、SSE、AI、Agent 场景均标记为 `AUTHENTICATED_BROWSER`；认证摘要可用时，RunManager/Executor 将受保护 `/api/*` 请求路由到 Playwright Session bridge，公开 landing/download 仍走无状态 HTTP；认证缺失时保持双层阻断并零目标请求。ProofBoard 仍显示历史结果和轨道归属。完整请求和断言见 [`BLACKBOX.md`](./BLACKBOX.md)。
+Registry 共 11 个场景。`acceptance-suite.v2` 与 schema v2 验收批次保留旧形状用于历史读取，但 suite 与 Executor、Command、SSE、AI、Agent 场景均标记为 `AUTHENTICATED_BROWSER`；认证摘要可用时，RunManager/Executor 将受保护 `/api/*` 请求路由到 Playwright Session bridge，公开 landing/download 仍走无状态 HTTP；认证缺失时保持双层阻断并零目标请求。ProofBoard 仍显示历史结果和轨道归属。完整请求和断言见 [`BLACKBOX.md`](./BLACKBOX.md)。
 
 ## 5. 关键模块
 
@@ -160,7 +160,7 @@ Registry 共 10 个场景。`acceptance-suite.v2` 与 schema v2 验收批次保�
 | `BlackboxTransport.cs` | 新目标 allowlist、Header、限时/限流、正文丢弃 | `TryBuildUri`、`SendAsync` |
 | `BlackboxRunManager.cs` | 单活动运行、取消、历史读取与最终提交 | `StartAsync`、`GetAsync` |
 | `BlackboxEvidenceStore.cs` | 追加事件、结果、SHA 绑定和提交后不可写 | `CommitAsync`、读取隔离 |
-| `Scheduling/` | 冻结 46 项兼容 suite、四种固定 cadence、授权与台账；认证 Session 门禁下零 run | `/api/schedules`、`runtime_root/schedules/` |
+| `Scheduling/` | 完整 62 项 suite、四种固定 cadence、授权与台账；认证 Session 门禁下零 run | `/api/schedules`、`runtime_root/schedules/` |
 | `Observability/BlackboxMonitorProfiles.cs` | 只登记 `monitor-suite-v1`、七场景顺序、失败阶段、零重试/首错停止 | `/api/monitor-profiles` |
 | `scripts/Invoke-CFDBlackboxMonitor.ps1` | 固定 profile 的本机公开/无状态 Runner 编排与六字段脱敏摘要；受保护场景在目标 run 前返回 `Not configured` | `runtime/monitor-summaries/` |
 | `scripts/Invoke-CFDAuthenticatedMonitor.mjs` | 固定正式 authority 的 Playwright persistent-context SSO/Session 与无工具文字 AI 监测；真实操作 Floating UI 的门禁、输入、回复和会话历史；未启用、未授权或明确延期时零目标请求 | `Test-CFDAuthenticatedMonitor.ps1` 离线 fail-closed UI fixture 自测 |
@@ -227,7 +227,7 @@ ProofBoard 使用同源相对路径和动态场景，不需要为新场景硬编
 
 `/api/runs` 使用 `started_at_utc DESC, run_id DESC` 稳定游标，支持场景、UTC 时间、终态和页大小筛选。`runtime_root/history-index.v1.json` 是可重建派生索引；损坏时从原证据回扫，每个返回 run 仍校验 `final.commit` 和 SHA。终态完成后释放内存句柄和锁。容量基准与预算见 [`operations/HISTORY_CAPACITY.md`](./operations/HISTORY_CAPACITY.md)。
 
-新调度配置和状态保存在 `runtime_root/schedules/state-v3.json`，追加 occurrence 台账保存在 `runtime_root/schedules/ledger-v3.jsonl`；它们不代替 `runs/<run_id>/` 下的最终证据。旧 v2/v1 状态与 ledger 保持原文件只读。配置写入口拒绝任意 Cron、URL、Header、正文、Command ID、场景 ID/数组和未知字段；冻结 46 项兼容 suite 要求认证浏览器 Session，因此生产调度在创建 run 前 fail-closed。
+新调度配置和状态保存在 `runtime_root/schedules/state-v3.json`，追加 occurrence 台账保存在 `runtime_root/schedules/ledger-v3.jsonl`；它们不代替 `runs/<run_id>/` 下的最终证据。旧 v2/v1 状态与 ledger 保持原文件只读。配置写入口拒绝任意 Cron、URL、Header、正文、Command ID、场景 ID/数组和未知字段；完整 62 项 suite 要求认证浏览器 Session，因此生产调度在创建 run 前 fail-closed。
 
 ## 8. 构建和测试
 

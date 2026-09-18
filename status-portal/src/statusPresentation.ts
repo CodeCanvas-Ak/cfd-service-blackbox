@@ -1,4 +1,4 @@
-import type { CheckKey, CheckStep, PublicState } from "./api";
+import type { CheckKey, CheckSourceKind, CheckStep, PublicState } from "./api";
 
 export const CHECK_NAMES: Record<CheckKey, string> = {
   "service-entry": "服务入口",
@@ -21,6 +21,16 @@ export const CHECK_DESCRIPTIONS: Record<CheckKey, string> = {
   "ai-service-connectivity": "确认 AI 服务可以连接，并能返回可验证的文字结果。",
   "skill-package": "确认命令开发技能包可以下载，旧入口和异常访问会被安全拦截。",
 };
+
+export function checkSourceLabel(source: CheckSourceKind | undefined): string | null {
+  switch (source) {
+    case "SCHEDULED_BATCH": return "本次定时批次";
+    case "MONITOR_ROUND": return "同轮监测";
+    case "MANUAL_BATCH": return "人工验收批次";
+    case "INDEPENDENT_CHECK": return "独立检查";
+    default: return null;
+  }
+}
 
 interface CheckChainDefinition {
   label: string;

@@ -5,6 +5,7 @@ import {
   buildCheckChain,
   CHECK_DESCRIPTIONS,
   CHECK_NAMES,
+  checkSourceLabel,
   formatDateTime,
   formatDuration,
 } from "../statusPresentation";
@@ -104,7 +105,7 @@ export function CheckDetailDialog({ checkKey, onClose }: CheckDetailDialogProps)
                 <dl className="detail-facts">
                   <div>
                     <dt>检查时间</dt>
-                    <dd>{formatDateTime(detail.checked_at_utc)}</dd>
+                    <dd>{formatDateTime(detail.checked_at_utc)}{checkSourceLabel(detail.source_kind) ? ` · ${checkSourceLabel(detail.source_kind)}` : ""}</dd>
                   </div>
                   <div>
                     <dt>用时</dt>

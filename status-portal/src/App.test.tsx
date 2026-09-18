@@ -71,6 +71,7 @@ const overview: StatusOverview = {
       checked_at_utc: "2026-09-07T01:58:00Z",
       duration_ms: 320,
       reason: "入口响应符合固定检查要求。",
+      source_kind: "SCHEDULED_BATCH",
       recent_states: ["HEALTHY", "HEALTHY"],
       history_days: historyDays,
     },
@@ -81,6 +82,7 @@ const overview: StatusOverview = {
       checked_at_utc: "2026-09-07T01:58:00Z",
       duration_ms: 850,
       reason: "Responses 接口连通，模型路由返回可验证结果。",
+      source_kind: "INDEPENDENT_CHECK",
       recent_states: ["HEALTHY", "HEALTHY"],
       history_days: historyDays,
     },
@@ -170,6 +172,9 @@ describe("status portal", () => {
     expect(screen.getByRole("button", { name: "查看技能包可用性详情" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "查看SSO 登录认证详情" })).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: /^查看.+详情$/ })).toHaveLength(9);
+    expect(screen.getByText("未纳入最近完整批次的项目保留独立检查的真实时间。")).toBeInTheDocument();
+    expect(screen.getByText("2026/09/07 09:58:00 · 本次定时批次")).toBeInTheDocument();
+    expect(screen.getByText("2026/09/07 09:58:00 · 独立检查")).toBeInTheDocument();
     const metricsHeading = screen.getByRole("heading", { name: "一眼判断运行情况" });
     expect(Boolean(metricsHeading.compareDocumentPosition(latestHeading) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
     expect(screen.queryByRole("link", { name: "进入验收中心" })).not.toBeInTheDocument();

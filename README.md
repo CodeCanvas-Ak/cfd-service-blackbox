@@ -8,9 +8,10 @@
 
 ## 当前固定场景
 
-当前场景 Registry 共登记 10 个版本化场景。`service.blackbox.acceptance-suite.v2` 保留固定 46 项历史兼容形状，现整体标记为 `AUTHENTICATED_BROWSER`；生产无状态 Runner、手工 `/api/runs` 和调度器均不能为它创建新 run。公开 `service.blackbox.foundation.v3` 已独立收敛为 4 项，不再把短主机或受保护 API 混入公开轨道。schema v2 验收批次仍兼容 7 条自动化轨道和 11 条人工/外部轨道，其中受保护轨道拒绝关联历史无状态 run。
+当前场景 Registry 共登记 11 个版本化场景。`service.blackbox.acceptance-suite.v2` 保留固定 46 项历史兼容形状；新增 `service.blackbox.full-check-suite.v1` 将八项公开检查统一到同一 `run_id`，整体标记为 `AUTHENTICATED_BROWSER`。公开 `service.blackbox.foundation.v3` 已独立收敛为 4 项，不再把短主机或受保护 API 混入公开轨道。schema v2 验收批次仍兼容 7 条自动化轨道和 11 条人工/外部轨道，其中受保护轨道拒绝关联历史无状态 run。
 
 - `service.blackbox.acceptance-suite.v2`：固定 46 项历史兼容合同（Foundation 兼容 9 + Release 34 + Executor 2 + Command 1）；仅供轨道展示、历史证据读取和离线验证器 fixture，不由生产无状态 Runner 执行。
+- `service.blackbox.full-check-suite.v1`：完整 62 项公开检查批次，在同一 `run_id` 内覆盖主线、AI 连通性、技能包和 AI 编排；定时计划与“一并检查”均使用此场景。
 
 “检查场景”页面会把该冻结 suite 和全部受保护场景显示为“持久浏览器认证轨道 / 当前不可运行”，不会提交无状态 run；仍可单独运行已启用的公开场景。
 - `service.blackbox.foundation.v3`：4 项公开 canonical Landing、Floating、目标 live/ready 契约；Floating 还校验 `no-store/no-cache`，不再包含短主机、Agent、未知受保护 API 或登录态断言。
@@ -128,7 +129,7 @@ Copy-Item .\blackbox.config.example.json .\blackbox.config.local.json
 
 ## 受控定时计划
 
-定时配置仍只引用固定 `automated-suite-v1` / `automated-suite.v1` 与冻结的 46 项兼容 suite，不是通用 Cron 或任意请求编排器。由于该 suite 要求真实浏览器 Session，生产调度状态固定为 `GATE_BLOCKED`，不会创建 run 或访问目标。历史运行证据与旧计划/ledger 继续只读保留。
+定时配置仍只引用固定 `automated-suite-v1` / `automated-suite.v1` 与登记的完整检查 suite `service.blackbox.full-check-suite.v1`，不是通用 Cron 或任意请求编排器。完整 suite 在一个 `run_id` 内串行覆盖八项公开检查，要求真实浏览器 Session；历史 46 项主线 suite 与旧计划/ledger 继续只读保留。
 
 新 v3 计划首次以 `cadence=HOURLY`、`enabled=false` 初始化；旧配置中的 plan、weekdays、开关和授权不会流入 v3。即使服务器在线，也只有在以下条件同时满足时才允许创建新的唯一 `run_id`：
 

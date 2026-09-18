@@ -132,7 +132,7 @@ ProofBoard 的回归趋势和基线对比是 `/api/runs` 已提交历史的派�
 | --- | --- |
 | `schedule_id` | `automated-suite-v1` |
 | `plan_id` | `automated-suite.v1` |
-| 场景 | `service.blackbox.acceptance-suite.v2`，冻结 46 项兼容形状（Foundation 兼容 9 + Release 34 + Executor 2 + Command 1）；要求认证浏览器 Session |
+| 场景 | `service.blackbox.full-check-suite.v1`，完整 62 项批次（主线 46 项 + AI 连通性 1 + 技能包 14 + AI 编排 1）；要求认证浏览器 Session |
 | 时区 | `Asia/Shanghai` |
 | cadence | `DAILY`（每日）、`WEEKDAYS`（工作日）、`HOURLY_WEEKDAYS`（工作日窗口内每小时）或 `HOURLY`（每天全天每小时） |
 | 默认 cadence / 触发时间 | `HOURLY` / `10:00`；两种小时 cadence 都以 `time_local` 的分钟为锚点，每 60 分钟一次；`10:00` 对 `HOURLY` 表示每个整点触发 |

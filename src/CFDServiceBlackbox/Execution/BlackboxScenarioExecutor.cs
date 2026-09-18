@@ -111,7 +111,7 @@ public sealed class BlackboxScenarioExecutor
         }
 
         if ((string.Equals(run.ScenarioId, BlackboxScenarioIds.ReleaseContract, StringComparison.OrdinalIgnoreCase) ||
-             string.Equals(run.ScenarioId, BlackboxScenarioIds.AcceptanceSuite, StringComparison.OrdinalIgnoreCase)) &&
+             IsSuiteScenario(run.ScenarioId)) &&
             !_options.HasReleaseMetadata)
         {
             const string code = "RELEASE_METADATA_NOT_CONFIGURED";
@@ -171,7 +171,7 @@ public sealed class BlackboxScenarioExecutor
                 await AddStepAsync(run, item, blocked, response: null, durationMs: 0, cancellationToken).ConfigureAwait(false);
                 continue;
             }
-            var preconditionOutcomes = string.Equals(run.ScenarioId, BlackboxScenarioIds.AcceptanceSuite, StringComparison.OrdinalIgnoreCase)
+            var preconditionOutcomes = IsSuiteScenario(run.ScenarioId)
                 ? outcomes.Skip(BlackboxCaseCatalog.FoundationCases.Count)
                 : outcomes;
             if (item.RequiresPreviousPassed && preconditionOutcomes.Any(outcome => outcome.State != BlackboxRunState.PASSED))
@@ -303,6 +303,7 @@ public sealed class BlackboxScenarioExecutor
         scenarioId.ToLowerInvariant() switch
         {
             var id when id == BlackboxScenarioIds.AcceptanceSuite => BlackboxCaseCatalog.AcceptanceSuiteCases,
+            var id when id == BlackboxScenarioIds.FullCheckSuite => BlackboxCaseCatalog.FullCheckSuiteCases,
             var id when id == BlackboxScenarioIds.Foundation => BlackboxCaseCatalog.FoundationCases,
             var id when id == BlackboxScenarioIds.ReleaseContract => BlackboxCaseCatalog.ReleaseContractCases,
             var id when id == BlackboxScenarioIds.ExecutorReadOnly => BlackboxCaseCatalog.ExecutorReadOnlyCases,
@@ -825,8 +826,11 @@ public sealed class BlackboxScenarioExecutor
         IReadOnlyList<BlackboxValidationResult> outcomes,
         string scenarioId)
     {
-        var isSuite = string.Equals(scenarioId, BlackboxScenarioIds.AcceptanceSuite, StringComparison.OrdinalIgnoreCase);
-        var codePrefix = isSuite
+        var isSuite = IsSuiteScenario(scenarioId);
+        var isFullCheckSuite = string.Equals(scenarioId, BlackboxScenarioIds.FullCheckSuite, StringComparison.OrdinalIgnoreCase);
+        var codePrefix = isFullCheckSuite
+            ? "FULL_CHECK_SUITE"
+            : isSuite
             ? "ACCEPTANCE_SUITE"
             : string.Equals(scenarioId, BlackboxScenarioIds.ExecutorReadOnly, StringComparison.OrdinalIgnoreCase)
                 ? "EXECUTOR"
@@ -847,7 +851,7 @@ public sealed class BlackboxScenarioExecutor
             : string.Equals(scenarioId, BlackboxScenarioIds.AiConnectivity, StringComparison.OrdinalIgnoreCase)
                 ? "AI_CONNECTIVITY"
                 : "FOUNDATION";
-        var label = isSuite ? "主线 suite" : codePrefix switch
+        var label = isFullCheckSuite ? "完整检查 suite" : isSuite ? "主线 suite" : codePrefix switch
         {
             "EXECUTOR" => "Executor",
             "RELEASE" => "Release",
@@ -870,6 +874,8 @@ public sealed class BlackboxScenarioExecutor
             return (BlackboxRunState.BLOCKED, $"{codePrefix}_BLOCKED", $"至少一个 {label} 用例被安全门阻断。");
         return string.Equals(scenarioId, BlackboxScenarioIds.AcceptanceSuite, StringComparison.OrdinalIgnoreCase)
             ? (BlackboxRunState.PASSED, "ACCEPTANCE_SUITE_ALL_PASSED", "Foundation、Release、Executor 与固定 Command 主线检查全部满足局部契约；本结论不替代完整切流验收。")
+            : string.Equals(scenarioId, BlackboxScenarioIds.FullCheckSuite, StringComparison.OrdinalIgnoreCase)
+            ? (BlackboxRunState.PASSED, "FULL_CHECK_SUITE_ALL_PASSED", "八项公开检查均在同一完整检查批次中满足各自局部契约；本结论不替代完整切流验收。")
             : string.Equals(scenarioId, BlackboxScenarioIds.ExecutorReadOnly, StringComparison.OrdinalIgnoreCase)
                 ? (BlackboxRunState.PASSED, "EXECUTOR_V3_ALL_PASSED", "P0-10～P0-11 全部满足正式 Executor 与 Registry 只读契约。")
             : string.Equals(scenarioId, BlackboxScenarioIds.ReleaseContract, StringComparison.OrdinalIgnoreCase)
@@ -888,4 +894,8 @@ public sealed class BlackboxScenarioExecutor
                     ? (BlackboxRunState.PASSED, "AGENT_COMMAND_SURFACE_ALL_PASSED", "Agent action、Command 查询和兼容下载拒绝面满足 plan2 固定契约。")
                     : (BlackboxRunState.PASSED, "FOUNDATION_V3_ALL_PASSED", "公开入口、Floating 禁止缓存与 health 检查全部满足 Foundation v3 契约。");
     }
+
+    private static bool IsSuiteScenario(string? scenarioId) =>
+        string.Equals(scenarioId, BlackboxScenarioIds.AcceptanceSuite, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(scenarioId, BlackboxScenarioIds.FullCheckSuite, StringComparison.OrdinalIgnoreCase);
 }

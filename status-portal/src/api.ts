@@ -1,4 +1,5 @@
 export type PublicState = "HEALTHY" | "CHECKING" | "ATTENTION" | "UNKNOWN";
+export type CheckSourceKind = "SCHEDULED_BATCH" | "MONITOR_ROUND" | "MANUAL_BATCH" | "INDEPENDENT_CHECK" | "NONE" | "UNKNOWN";
 
 export const AUTHENTICATED_BROWSER_RESULTS = [
   "Pass",
@@ -77,6 +78,7 @@ export interface CheckSummary {
   checked_at_utc: string | null;
   duration_ms: number | null;
   reason: string;
+  source_kind?: CheckSourceKind;
   recent_states: PublicState[];
   history_days?: StatusHistoryDay[];
 }
@@ -231,11 +233,18 @@ function parseCheckSummary(value: unknown): CheckSummary {
       typeof value.name !== "string" || !isPublicState(value.state) ||
       (value.checked_at_utc !== null && typeof value.checked_at_utc !== "string") ||
       (value.duration_ms !== null && typeof value.duration_ms !== "number") ||
-      typeof value.reason !== "string" || !Array.isArray(value.recent_states) ||
+      typeof value.reason !== "string" ||
+      (value.source_kind !== undefined && (typeof value.source_kind !== "string" ||
+        !["SCHEDULED_BATCH", "MONITOR_ROUND", "MANUAL_BATCH", "INDEPENDENT_CHECK", "NONE"].includes(value.source_kind))) ||
+      !Array.isArray(value.recent_states) ||
       !value.recent_states.every(isPublicState)) {
     throw new Error("状态接口返回格式无效");
   }
-  return { ...value, history_days: parseHistoryDays(value.history_days) } as unknown as CheckSummary;
+  return {
+    ...value,
+    source_kind: value.source_kind === undefined ? "UNKNOWN" : value.source_kind,
+    history_days: parseHistoryDays(value.history_days),
+  } as unknown as CheckSummary;
 }
 
 function parseScheduledPlan(value: unknown): ScheduledPlanStatus | null {

@@ -29,6 +29,7 @@ public sealed class BackendContractV206Tests
         Assert.Contains(BlackboxScenarioIds.CommandReadOnly, ids);
         Assert.Contains(BlackboxScenarioIds.SseNegative, ids);
         Assert.Contains(BlackboxScenarioIds.AcceptanceSuite, ids);
+        Assert.Contains(BlackboxScenarioIds.FullCheckSuite, ids);
         Assert.DoesNotContain(BlackboxScenarioIds.HistoricalFoundationV2, ids);
         Assert.All(BlackboxCaseCatalog.Scenarios, scenario =>
         {

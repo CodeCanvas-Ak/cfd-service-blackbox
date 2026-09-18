@@ -8,7 +8,7 @@ public static class BlackboxScheduleConstants
 {
     public const string ScheduleId = "automated-suite-v1";
     public const string PlanId = "automated-suite.v1";
-    public const string ScenarioId = BlackboxScenarioIds.AcceptanceSuite;
+    public const string ScenarioId = BlackboxScenarioIds.FullCheckSuite;
     public const string HistoricalV2ScheduleId = "weekday-foundation-v2";
     public const string HistoricalV2PlanId = "weekday.foundation.v2";
     public const string HourlyScheduleId = "hourly-foundation-v1";
