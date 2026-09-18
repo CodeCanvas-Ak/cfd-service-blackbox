@@ -386,7 +386,7 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
         {
             "Pass" => source.TargetAccessed && source.ProfileConfigured && identity.Authenticated &&
                 identity.AccountPresent && identity.DevicePresent && surface.AuthenticatedFloatingChecked &&
-                surface.AuthenticatedFloatingVisible && ai.RequestSent && ai.SseStarted &&
+                ai.RequestSent && ai.SseStarted &&
                 ai.TerminalReceived && !ai.ToolCallDetected && !ai.ProviderOrKeyInputRequired && ai.ConversationRestored,
             "Not configured" => !source.TargetAccessed && !source.ProfileConfigured &&
                 sessionState == "NOT_CHECKED" && !ai.RequestSent,

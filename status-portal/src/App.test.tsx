@@ -191,12 +191,13 @@ describe("status portal", () => {
     fireEvent.click(await screen.findByRole("button", { name: "查看SSO 登录认证详情" }));
 
     const dialog = screen.getByRole("dialog", { name: "SSO 登录认证" });
-    expect(within(dialog).getByText("确认受保护入口可以访问，并能识别已登录的企业身份。")).toBeInTheDocument();
+    expect(within(dialog).getByText("确认受保护入口可访问、登录身份有效，并验证固定文字 AI 会话链路。")).toBeInTheDocument();
     expect(within(dialog).getByText("登录认证正常")).toBeInTheDocument();
     expect(within(dialog).getByText("认证环境已配置")).toBeInTheDocument();
     expect(within(dialog).getByText("受保护入口可访问")).toBeInTheDocument();
     expect(within(dialog).getByText("登录身份已认证")).toBeInTheDocument();
-    expect(dialog).not.toHaveTextContent(/固定文字 AI|Provider|API key/i);
+    expect(dialog).toHaveTextContent("固定文字 AI 会话链路");
+    expect(dialog).not.toHaveTextContent(/Provider|API key/i);
     expect(within(dialog).queryByRole("button", { name: /执行|保存|编辑/ })).not.toBeInTheDocument();
   });
 
