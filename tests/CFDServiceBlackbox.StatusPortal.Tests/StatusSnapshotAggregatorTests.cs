@@ -234,14 +234,14 @@ public sealed class StatusSnapshotAggregatorTests
             EvidenceIntegrity = "VERIFIED",
             Steps =
             [
-                new RunnerStepSource { CaseId = "F3-P001-LANDING", State = "PASSED" },
-                new RunnerStepSource { CaseId = "F3-P003-AGENT-STATE", State = "PASSED" },
-                new RunnerStepSource { CaseId = "R1-P006-COMPAT-PAGE", State = "PASSED" },
-                new RunnerStepSource { CaseId = "E3-P010-STATUS", State = "PASSED" },
-                new RunnerStepSource { CaseId = "C3-P012-EXECUTE", State = "PASSED" },
-                new RunnerStepSource { CaseId = "AI-P021-CONNECTIVITY", State = "PASSED" },
-                new RunnerStepSource { CaseId = "R2-P020-SKILL-PACKAGE", State = "PASSED" },
-                new RunnerStepSource { CaseId = "A2-P016-ORCHESTRATION", State = "PASSED" }
+                new RunnerStepSource { CaseId = "F3-P001-LANDING", State = "PASSED", DurationMs = 101 },
+                new RunnerStepSource { CaseId = "F3-P003-AGENT-STATE", State = "PASSED", DurationMs = 202 },
+                new RunnerStepSource { CaseId = "R1-P006-COMPAT-PAGE", State = "PASSED", DurationMs = 303 },
+                new RunnerStepSource { CaseId = "E3-P010-STATUS", State = "PASSED", DurationMs = 404 },
+                new RunnerStepSource { CaseId = "C3-P012-EXECUTE", State = "PASSED", DurationMs = 505 },
+                new RunnerStepSource { CaseId = "AI-P021-CONNECTIVITY", State = "PASSED", DurationMs = 606 },
+                new RunnerStepSource { CaseId = "R2-P020-SKILL-PACKAGE", State = "PASSED", DurationMs = 707 },
+                new RunnerStepSource { CaseId = "A2-P016-ORCHESTRATION", State = "PASSED", DurationMs = 808 }
             ],
             Provenance = new RunnerProvenanceSource
             {
@@ -259,6 +259,39 @@ public sealed class StatusSnapshotAggregatorTests
             Assert.Equal(batchEnded, check.CheckedAtUtc);
             Assert.Equal("SCHEDULED_BATCH", check.SourceKind);
         });
+        Assert.Equal(303, overview.Checks[0].DurationMs);
+        Assert.Equal(303, overview.Checks[1].DurationMs);
+        Assert.Equal(202, overview.Checks[2].DurationMs);
+        Assert.Equal(404, overview.Checks[3].DurationMs);
+        Assert.Equal(505, overview.Checks[4].DurationMs);
+        Assert.Equal(808, overview.Checks[5].DurationMs);
+        Assert.Equal(606, overview.Checks[6].DurationMs);
+        Assert.Equal(707, overview.Checks[7].DurationMs);
+    }
+
+    [Fact]
+    public void Full_check_suite_does_not_fall_back_to_batch_duration_when_step_duration_is_missing()
+    {
+        var full = new RunnerRunSource
+        {
+            ScenarioId = "service.blackbox.full-check-suite.v1",
+            State = "PASSED",
+            StartedAtUtc = Now,
+            EndedAtUtc = Now.AddSeconds(40),
+            DurationMs = 40_000,
+            EvidenceIntegrity = "VERIFIED",
+            Steps =
+            [
+                new RunnerStepSource { CaseId = "F3-P001-LANDING", State = "PASSED", DurationMs = null },
+                new RunnerStepSource { CaseId = "R1-P006-COMPAT-PAGE", State = "PASSED", DurationMs = 123 }
+            ],
+            Provenance = new RunnerProvenanceSource { RunOrigin = "SCHEDULED", ScheduleId = "automated-suite-v1" }
+        };
+
+        var overview = Aggregate(Source([full]));
+
+        Assert.Null(overview.Checks.Single(check => check.Key == "service-entry").DurationMs);
+        Assert.Equal(123, overview.Checks.Single(check => check.Key == "install-update").DurationMs);
     }
 
     [Fact]

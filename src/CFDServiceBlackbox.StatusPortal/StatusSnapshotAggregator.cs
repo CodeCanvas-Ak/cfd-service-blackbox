@@ -462,6 +462,7 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             .ToList();
         var effectiveRun = latestRun;
         var steps = BuildSafeSteps(definition, effectiveRun, selectedRound);
+        var durationMs = DurationFor(definition, effectiveRun, selectedRound);
         var historyEntries = allRounds
             .Select(round => (round.SortTime, State: NormalizeCheckState(definition, StateFor(round.RunFor(definition.ScenarioId), round))))
             .ToList();
@@ -476,7 +477,7 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             definition.BusinessName,
             state,
             effectiveRun?.EndedAtUtc ?? effectiveRun?.StartedAtUtc,
-            effectiveRun?.DurationMs,
+            durationMs,
             reason,
             sourceKind,
             recentStates,
@@ -554,6 +555,28 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
                 ? "检查结束后再校验证据。"
                 : IsVerified(run) ? "检查记录完整，可供追溯。" : "检查记录未通过完整性校验。"));
         return safeSteps;
+    }
+
+    private static long? DurationFor(PublicCheckDefinition definition, RunnerRunSource? run, MonitorRound? round)
+    {
+        var source = run ?? round?.RunFor(definition.ScenarioId);
+        if (source is null) return null;
+
+        // A scheduled/full acceptance run contains several public checks in
+        // one run_id. Use only the matching case durations so each card shows
+        // its own measured time instead of repeating the batch total.
+        if (IsAcceptanceSuite(source))
+        {
+            var durations = source.Steps
+                .Where(step => !string.IsNullOrWhiteSpace(step.CaseId) && AcceptanceSuiteCaseBelongsTo(definition, step.CaseId!))
+                .Select(step => step.DurationMs)
+                .ToArray();
+            return durations.Length > 0 && durations.All(value => value.HasValue)
+                ? durations.Sum(value => value!.Value)
+                : null;
+        }
+
+        return source.DurationMs;
     }
 
     private static bool IsStepForDefinition(PublicCheckDefinition definition, RunnerRunSource run, string caseId) =>

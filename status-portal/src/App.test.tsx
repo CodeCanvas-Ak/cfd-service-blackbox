@@ -210,6 +210,7 @@ describe("status portal", () => {
 
     const dialog = await screen.findByRole("dialog", { name: "服务入口" });
     expect(within(dialog).getByText("本次检查链路")).toBeInTheDocument();
+    expect(within(dialog).getByText("320 毫秒")).toBeInTheDocument();
     const chainItem = within(dialog).getByText("正式入口可访问").closest("li");
     expect(chainItem).not.toBeNull();
     expect(within(chainItem as HTMLElement).getByText("正常")).toBeInTheDocument();
