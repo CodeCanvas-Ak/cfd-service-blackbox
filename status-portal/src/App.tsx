@@ -69,7 +69,7 @@ function LatestCheckResults({ checks, authenticatedBrowser, stale, onOpen, onOpe
           <h2 id="latest-checks-title">九项检查结果</h2>
           <p className="section-note">
             {hasIndependentResults
-              ? "未纳入最近完整批次的项目保留独立检查的真实时间。"
+              ? "未纳入最近完整批次的项目保留真实时间。"
               : "八项检查来自同一完整批次，时间统一更新。"}
           </p>
         </div>
