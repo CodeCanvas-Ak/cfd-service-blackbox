@@ -8,7 +8,7 @@
 
 ## 当前固定场景
 
-当前场景 Registry 共登记 11 个版本化场景。`service.blackbox.acceptance-suite.v2` 保留固定 46 项历史兼容形状；新增 `service.blackbox.full-check-suite.v1` 将八项公开检查统一到同一 `run_id`，整体标记为 `AUTHENTICATED_BROWSER`。公开 `service.blackbox.foundation.v3` 已独立收敛为 4 项，不再把短主机或受保护 API 混入公开轨道。schema v2 验收批次仍兼容 7 条自动化轨道和 11 条人工/外部轨道，其中受保护轨道拒绝关联历史无状态 run。
+当前场景 Registry 共登记 12 个版本化场景。`service.blackbox.acceptance-suite.v2` 保留固定 46 项历史兼容形状；新增 `service.blackbox.full-check-suite.v1` 将八项公开检查统一到同一 `run_id`，整体标记为 `AUTHENTICATED_BROWSER`。公开 `service.blackbox.foundation.v3` 已独立收敛为 4 项，不再把短主机或受保护 API 混入公开轨道。schema v2 验收批次仍兼容 7 条自动化轨道和 11 条人工/外部轨道，其中受保护轨道拒绝关联历史无状态 run。
 
 - `service.blackbox.acceptance-suite.v2`：固定 46 项历史兼容合同（Foundation 兼容 9 + Release 34 + Executor 2 + Command 1）；仅供轨道展示、历史证据读取和离线验证器 fixture，不由生产无状态 Runner 执行。
 - `service.blackbox.full-check-suite.v1`：完整 62 项公开检查批次，在同一 `run_id` 内覆盖主线、AI 连通性、技能包和 AI 编排；定时计划与“一并检查”均使用此场景。
