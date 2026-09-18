@@ -305,6 +305,9 @@ app.MapGet("/api/scenarios", async (
         enabled = (!scenario.RequiresAuthenticatedBrowserSession || authenticatedSessionUsable) &&
             (string.Equals(scenario.Id, BlackboxScenarioIds.AcceptanceSuite, StringComparison.OrdinalIgnoreCase)
             ? cfg.HasReadOnlyAccess && cfg.HasReleaseMetadata
+            : string.Equals(scenario.Id, BlackboxScenarioIds.FullCheckSuite, StringComparison.OrdinalIgnoreCase)
+            ? cfg.HasReadOnlyAccess && cfg.HasReleaseMetadata && cfg.HasAiCommandOrchestrationAccess &&
+              cfg.HasAiConnectivityAccess && aiKeyStore.HasKey && cfg.HasSkillPackageAccess
             : string.Equals(scenario.Id, BlackboxScenarioIds.ReleaseContract, StringComparison.OrdinalIgnoreCase)
             ? cfg.HasFoundationAccess && cfg.HasReleaseMetadata
             : string.Equals(scenario.Id, BlackboxScenarioIds.ExecutorReadOnly, StringComparison.OrdinalIgnoreCase)
@@ -326,6 +329,9 @@ app.MapGet("/api/scenarios", async (
             ? "AUTHENTICATED_BROWSER_SESSION_REQUIRED"
             : string.Equals(scenario.Id, BlackboxScenarioIds.AcceptanceSuite, StringComparison.OrdinalIgnoreCase)
             ? cfg.ReadOnlyBlockedReason ?? (!cfg.HasReleaseMetadata ? "RELEASE_METADATA_NOT_CONFIGURED" : null)
+            : string.Equals(scenario.Id, BlackboxScenarioIds.FullCheckSuite, StringComparison.OrdinalIgnoreCase)
+            ? cfg.ReadOnlyBlockedReason ?? cfg.AiCommandOrchestrationBlockedReason ?? cfg.AiConnectivityBlockedReason ??
+              (!aiKeyStore.HasKey ? "AI_API_KEY_NOT_CONFIGURED" : null) ?? cfg.SkillPackageBlockedReason
             : string.Equals(scenario.Id, BlackboxScenarioIds.ReleaseContract, StringComparison.OrdinalIgnoreCase)
             ? cfg.FoundationBlockedReason ?? (!cfg.HasReleaseMetadata ? "RELEASE_METADATA_NOT_CONFIGURED" : null)
             : string.Equals(scenario.Id, BlackboxScenarioIds.ExecutorReadOnly, StringComparison.OrdinalIgnoreCase)

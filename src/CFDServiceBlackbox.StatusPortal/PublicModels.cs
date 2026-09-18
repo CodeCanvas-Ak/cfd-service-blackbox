@@ -82,6 +82,7 @@ public sealed record StatusCheckSummary(
     [property: JsonPropertyName("checked_at_utc")] DateTimeOffset? CheckedAtUtc,
     [property: JsonPropertyName("duration_ms")] long? DurationMs,
     [property: JsonPropertyName("reason")] string Reason,
+    [property: JsonPropertyName("source_kind")] string SourceKind,
     [property: JsonPropertyName("recent_states")] IReadOnlyList<PublicStatusState> RecentStates,
     [property: JsonIgnore] IReadOnlyList<StatusCheckStep> Steps)
 {
@@ -124,6 +125,7 @@ public sealed record StatusCheckDetail(
     [property: JsonPropertyName("checked_at_utc")] DateTimeOffset? CheckedAtUtc,
     [property: JsonPropertyName("duration_ms")] long? DurationMs,
     [property: JsonPropertyName("reason")] string Reason,
+    [property: JsonPropertyName("source_kind")] string SourceKind,
     [property: JsonPropertyName("recent_states")] IReadOnlyList<PublicStatusState> RecentStates,
     [property: JsonPropertyName("steps")] IReadOnlyList<StatusCheckStep> Steps)
 {
@@ -136,6 +138,7 @@ public sealed record StatusCheckDetail(
         summary.CheckedAtUtc,
         summary.DurationMs,
         summary.Reason,
+        summary.SourceKind,
         summary.RecentStates,
         summary.Steps)
     {

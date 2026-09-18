@@ -90,6 +90,11 @@ public sealed class StatusSnapshotAggregatorTests
         Assert.Equal(PublicStatusState.HEALTHY, overview.Checks[5].State);
         Assert.Equal(PublicStatusState.UNKNOWN, overview.Checks[6].State);
         Assert.Equal(PublicStatusState.HEALTHY, overview.Checks[7].State);
+        Assert.Equal("SCHEDULED_BATCH", overview.Checks[0].SourceKind);
+        Assert.Equal("INDEPENDENT_CHECK", overview.Checks[5].SourceKind);
+        Assert.Equal("INDEPENDENT_CHECK", overview.Checks[7].SourceKind);
+        Assert.StartsWith("最近定时验收批次未覆盖本项；显示最近一次独立检查结果。", overview.Checks[5].Reason);
+        Assert.StartsWith("最近定时验收批次未覆盖本项；显示最近一次独立检查结果。", overview.Checks[7].Reason);
         var recent = overview.RecentRounds[0];
         Assert.Equal(PublicStatusState.HEALTHY, recent.State);
         Assert.Equal(Now.AddMinutes(1), recent.CheckedAtUtc);
@@ -195,6 +200,7 @@ public sealed class StatusSnapshotAggregatorTests
             Steps =
             [
                 new RunnerStepSource { CaseId = "F3-P001-LANDING", State = "PASSED" },
+                new RunnerStepSource { CaseId = "F3-P003-AGENT-STATE", State = "PASSED" },
                 new RunnerStepSource { CaseId = "R1-P006-COMPAT-PAGE", State = "PASSED" },
                 new RunnerStepSource { CaseId = "F3-P003-AGENT-STATE", State = "PASSED" },
                 new RunnerStepSource { CaseId = "E3-P010-STATUS", State = "PASSED" },
@@ -213,6 +219,46 @@ public sealed class StatusSnapshotAggregatorTests
         Assert.Equal(PublicStatusState.HEALTHY, overview.Checks[4].State);
         Assert.All(overview.Checks.Take(5), check => Assert.Equal(batchEnded, check.CheckedAtUtc));
         Assert.Equal(batchEnded, overview.LastCompleteCheckAtUtc);
+    }
+
+    [Fact]
+    public void Full_check_suite_projects_one_timestamp_to_all_public_checks()
+    {
+        var batchEnded = Now.AddMinutes(30);
+        var full = new RunnerRunSource
+        {
+            ScenarioId = "service.blackbox.full-check-suite.v1",
+            State = "PASSED",
+            StartedAtUtc = batchEnded.AddMinutes(-2),
+            EndedAtUtc = batchEnded,
+            EvidenceIntegrity = "VERIFIED",
+            Steps =
+            [
+                new RunnerStepSource { CaseId = "F3-P001-LANDING", State = "PASSED" },
+                new RunnerStepSource { CaseId = "F3-P003-AGENT-STATE", State = "PASSED" },
+                new RunnerStepSource { CaseId = "R1-P006-COMPAT-PAGE", State = "PASSED" },
+                new RunnerStepSource { CaseId = "E3-P010-STATUS", State = "PASSED" },
+                new RunnerStepSource { CaseId = "C3-P012-EXECUTE", State = "PASSED" },
+                new RunnerStepSource { CaseId = "AI-P021-CONNECTIVITY", State = "PASSED" },
+                new RunnerStepSource { CaseId = "R2-P020-SKILL-PACKAGE", State = "PASSED" },
+                new RunnerStepSource { CaseId = "A2-P016-ORCHESTRATION", State = "PASSED" }
+            ],
+            Provenance = new RunnerProvenanceSource
+            {
+                RunOrigin = "SCHEDULED",
+                ScheduleId = "automated-suite-v1"
+            }
+        };
+
+        var overview = Aggregate(Source([full]));
+
+        Assert.Equal(8, overview.CoveredChecks);
+        Assert.All(overview.Checks, check =>
+        {
+            Assert.Equal(PublicStatusState.HEALTHY, check.State);
+            Assert.Equal(batchEnded, check.CheckedAtUtc);
+            Assert.Equal("SCHEDULED_BATCH", check.SourceKind);
+        });
     }
 
     [Fact]

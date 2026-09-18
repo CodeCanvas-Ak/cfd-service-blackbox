@@ -434,6 +434,20 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
         var reason = useScheduled || (latestRun is not null && IsAcceptanceSuite(latestRun))
             ? ReasonForAcceptanceSuite(state)
             : ReasonFor(latestRun, selectedRound);
+        var sourceKind = useScheduled
+            ? "SCHEDULED_BATCH"
+            : useMonitor
+                ? "MONITOR_ROUND"
+                : latestRun is not null && IsAcceptanceSuite(latestRun)
+                    ? "MANUAL_BATCH"
+                    : latestRun is not null && IsIndependentPublicRun(latestRun)
+                        ? "INDEPENDENT_CHECK"
+                        : "NONE";
+        if (sourceKind == "INDEPENDENT_CHECK" && scheduledRun is not null &&
+            StateForScheduled(definition, scheduledRun) == PublicStatusState.UNKNOWN)
+        {
+            reason = $"最近定时验收批次未覆盖本项；显示最近一次独立检查结果。{reason}";
+        }
         var recentStates = rounds
             .Select(round => (round.SortTime, State: NormalizeCheckState(definition, StateFor(round.RunFor(definition.ScenarioId), round))))
             .Concat(scheduledRun is not null && scheduledState != PublicStatusState.UNKNOWN
@@ -464,6 +478,7 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             effectiveRun?.EndedAtUtc ?? effectiveRun?.StartedAtUtc,
             effectiveRun?.DurationMs,
             reason,
+            sourceKind,
             recentStates,
             steps)
         {
@@ -483,6 +498,7 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
         null,
         null,
         reason,
+        "NONE",
         [],
         [new StatusCheckStep("检查结果", PublicStatusState.UNKNOWN, reason)])
     {
@@ -555,6 +571,9 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
         "agent-command" => caseId is "F3-P003-AGENT-STATE" or "F3-P004-PING" or "F3-P004-UNKNOWN-ACTION",
         "executor" => caseId.StartsWith("E3-", StringComparison.Ordinal),
         "command-isolation" => caseId.StartsWith("C3-", StringComparison.Ordinal),
+        "ai-session" => caseId.StartsWith("A2-", StringComparison.Ordinal),
+        "ai-service-connectivity" => caseId.StartsWith("AI-", StringComparison.Ordinal),
+        "skill-package" => caseId.StartsWith("R2-", StringComparison.Ordinal),
         _ => false
     };
 
@@ -780,7 +799,8 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
 
     private static bool IsAcceptanceSuite(RunnerRunSource run) =>
         string.Equals(run.ScenarioId, "service.blackbox.acceptance-suite.v1", StringComparison.Ordinal) ||
-        string.Equals(run.ScenarioId, "service.blackbox.acceptance-suite.v2", StringComparison.Ordinal);
+        string.Equals(run.ScenarioId, "service.blackbox.acceptance-suite.v2", StringComparison.Ordinal) ||
+        string.Equals(run.ScenarioId, "service.blackbox.full-check-suite.v1", StringComparison.Ordinal);
 
     private static DateTimeOffset RunTime(RunnerRunSource run) => run.EndedAtUtc ?? run.StartedAtUtc;
 

@@ -20,7 +20,7 @@ import { DayHistoryDialog, type DayHistoryCheckKey } from "./components/DayHisto
 import { HistoryBar } from "./components/HistoryBar";
 import { PortalSkeleton } from "./components/PortalSkeleton";
 import { StateMark } from "./components/StateMark";
-import { CHECK_NAMES, formatDateTime, formatDuration, STATE_PRESENTATION, toShanghaiDateKey } from "./statusPresentation";
+import { checkSourceLabel, CHECK_NAMES, formatDateTime, formatDuration, STATE_PRESENTATION, toShanghaiDateKey } from "./statusPresentation";
 import { useStatusOverview } from "./useStatusOverview";
 
 const UNKNOWN_CHECK = (key: CheckKey): CheckSummary => ({
@@ -60,12 +60,18 @@ function LatestCheckResults({ checks, authenticatedBrowser, stale, onOpen, onOpe
   onOpenAuthentication: () => void;
 }) {
   const authenticationState = stale || !authenticatedBrowser ? "UNKNOWN" : loginState(authenticatedBrowser);
+  const hasIndependentResults = checks.some((check) => check.source_kind === "INDEPENDENT_CHECK");
   return (
     <section className="latest-checks-section" aria-labelledby="latest-checks-title">
       <div className="section-heading">
         <div>
-          <p className="eyebrow">最近一次运行结果</p>
+          <p className="eyebrow">各项最近有效结果</p>
           <h2 id="latest-checks-title">九项检查结果</h2>
+          <p className="section-note">
+            {hasIndependentResults
+              ? "未纳入最近完整批次的项目保留独立检查的真实时间。"
+              : "八项检查来自同一完整批次，时间统一更新。"}
+          </p>
         </div>
       </div>
       <ol className="latest-check-list">
@@ -77,7 +83,7 @@ function LatestCheckResults({ checks, authenticatedBrowser, stale, onOpen, onOpe
                 <span>{check.reason || "尚未获得这项检查的有效结果。"}</span>
               </span>
               <span className="latest-check-meta">
-                <span>{formatDateTime(check.checked_at_utc)}</span>
+                <span>{formatDateTime(check.checked_at_utc)}{checkSourceLabel(check.source_kind) ? ` · ${checkSourceLabel(check.source_kind)}` : ""}</span>
                 <StateMark state={stale ? "UNKNOWN" : check.state} compact />
               </span>
               <ChevronRight className="latest-check-chevron" aria-hidden="true" size={18} />
