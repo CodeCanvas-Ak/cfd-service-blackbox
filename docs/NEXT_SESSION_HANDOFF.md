@@ -192,3 +192,11 @@
 - 原认证 Profile 之前的 `AUTHENTICATED_BROWSER_SESSION_REQUIRED` 是因当时摘要中 `authenticated=false / account_present=false / device_present=false`；用原 Profile 重新执行后已恢复为 `session_state=AUTHENTICATED`，且手动全量验收 run `f953a368-e6dd-473f-af9a-e4e657fce9ce` 和随后 15:00 定时 run `548064e3-2d1c-4c5b-b4c1-37ffc7e0efc2` 均为 46/46 `PASSED + VERIFIED`。
 - 修复 `scripts/Invoke-CFDAuthenticatedMonitor.mjs`：SSE response body 增加硬超时，防止目标流不结束时监测进程无限等待；同时兼容当前 Floating 页的 `.chat-scroll` 并从对话历史中避开 `0 条消息` 占位会话。固定认证监测 fixture `10/10` 通过。
 - 当前独立监测可确认登录身份与 SSE `200/done`，但目标页会话恢复仍返回失败；这不再影响调度认证门禁，因为门禁只依赖已确认的身份、账户、设备与 Session。门户整体 `ATTENTION` 仍是这条独立证据需复核，不是 46 项主线失败。
+
+## 18. 2026-09-18 完整检查统一批次
+
+- 新增 `service.blackbox.full-check-suite.v1`，把主线 46 项、AI 连通性 1 项、技能包 14 项和 AI 编排 1 项合并为同一 `run_id` 的 62 项完整检查；`automated-suite-v1` 已切换到该场景，门户按同一批次时间展示八项公开检查，历史 `acceptance-suite.v2` 保持只读兼容。
+- 为门户检查摘要增加来源标识：`SCHEDULED_BATCH`、`MANUAL_BATCH`、`INDEPENDENT_CHECK` 等；未被完整批次覆盖时保留真实独立时间，不伪造时间。完整批次覆盖时前台显示“时间统一更新”。
+- 现场完整 run `9e46426d-e8c8-4363-af89-7caff47a7c9c` 实际执行 62/62，61 项 `PASSED`，`A2-P016-ORCHESTRATION` 因目标响应超时为 `INCONCLUSIVE + VERIFIED`；门户已显示八项同一批次时间 `2026-09-18 10:09:02 +08:00`。该结果不是完整 PASS。
+- 之前因认证 Profile 环境未传入导致的 `ProfileNotConfigured` 已通过项目启动器传入原 Profile 路径修复；当前剩余阻塞是目标 AI 编排超时，调度上一条 10:00 occurrence 因旧认证错误保持 `SUSPENDED`，不能在未形成明确 PASS 前强行 resume。
+- 本轮验证：.NET `283` 通过、`4` 项既有显式跳过；状态门户 .NET `64/64`；状态门户 Vitest `63/63`；typecheck/lint/build 和 `git diff --check` 通过。
