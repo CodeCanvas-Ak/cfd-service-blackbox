@@ -239,4 +239,4 @@
 - 43121 顶部“一键运行测试”已改为同页按钮：点击后由状态门户固定代理启动 43120 的 `POST /api/quick-test`，轮询 GUID 运行摘要并在完成后刷新门户；不再跳转到 43120 ProofBoard。
 - 允许的门户控制路径仅为 `GET /api/quick-test/status`、空请求体 `POST /api/quick-test` 和 GUID `GET /api/runs/{runId}`；不接受 scenario、URL、Header、Command 或请求体，其他写方法仍返回 405。IIS/ARR 示例与部署自测已同步该白名单。
 - 前台刷新会读取后台冷却状态并恢复“冷却中（N 秒）”；本轮未通过门户实际启动新的完整 run，仅验证了 43121 状态代理、请求体拒绝、其他写方法拒绝和新构建资源。
-- 验证：状态门户 Vitest `66/66`、前端 typecheck/lint/build、状态门户部署工具离线自测、解决方案 Release build（0 warning/0 error）与 test（主项目 `273` 通过、`18` 项既有显式跳过；状态门户 `69` 通过）均通过；43121 已核对为本项目 Debug 进程并重启加载新资源。提交 `a056687`。
+- 验证：状态门户 Vitest `66/66`、前端 typecheck/lint/build、状态门户部署工具离线自测、解决方案 Release build（0 warning/0 error）与 test（主项目 `273` 通过、`18` 项既有显式跳过；状态门户 `69` 通过）均通过；43121 已核对为本项目 Debug 进程并重启加载新资源。实现提交 `a056687`，随后补齐 AI 状态页同样保留一键测试按钮。
