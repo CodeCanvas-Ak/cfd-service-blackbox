@@ -455,11 +455,20 @@ export function App() {
     : latestCheckAt
       ? "最近一次检查"
       : undefined;
+  // The environment flags describe current service/schedule readiness, which
+  // can remain degraded because of an older suspended schedule even after a
+  // newer manual batch has completed cleanly. For this user-facing card, the
+  // latest public check results and their evidence are the more useful truth.
+  const latestChecksHealthy = allChecks.length === CHECK_KEYS.length &&
+    allChecks.every((check) => check.state === "HEALTHY" && Boolean(check.checked_at_utc));
+  const runtimeReady = latestChecksHealthy
+    ? data.evidence_healthy
+    : data.environment_ready && data.evidence_healthy;
   const runtimeEvidence = stale || data.state === "UNKNOWN"
     ? "状态未知"
-    : data.environment_ready && data.evidence_healthy
+    : runtimeReady
       ? "均就绪"
-      : data.environment_ready || data.evidence_healthy
+      : latestChecksHealthy || data.environment_ready || data.evidence_healthy
         ? "部分需关注"
       : "需关注";
   const recentThreeDays = (data.history_days ?? []).slice(-3);

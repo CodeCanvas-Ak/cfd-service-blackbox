@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { CheckDetail, StatusOverview } from "./api";
+import { CHECK_KEYS, type CheckDetail, type StatusOverview } from "./api";
 import { App } from "./App";
 
 const historyDays = Array.from({ length: 14 }, (_, index) => ({
@@ -469,5 +469,33 @@ describe("status portal", () => {
     expect(screen.getByText("状态未知", { selector: "strong" })).toBeInTheDocument();
     expect(screen.getAllByText("状态未知").length).toBeGreaterThanOrEqual(1);
     expect(screen.queryByText("需关注", { selector: "strong" })).not.toBeInTheDocument();
+  });
+
+  it("shows the latest healthy check batch as ready even when an older runtime flag is degraded", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse({
+      ...overview,
+      state: "ATTENTION",
+      environment_ready: false,
+      evidence_healthy: true,
+      checks: CHECK_KEYS.map((key, index) => ({
+        ...overview.checks[index % overview.checks.length],
+        key,
+        name: key,
+        state: "HEALTHY" as const,
+        checked_at_utc: "2026-09-20T09:00:00Z",
+      })),
+      scheduled_plan: {
+        state: "ATTENTION",
+        checked_at_utc: "2026-09-20T09:00:00Z",
+        evidence_verified: true,
+        summary: "较早的定时计划需要复核。",
+      },
+    }));
+
+    render(<App />);
+
+    await screen.findByRole("heading", { name: "八项基础检查结果" });
+    expect(screen.getByText("均就绪", { selector: "strong" })).toBeInTheDocument();
+    expect(screen.queryByText("部分需关注", { selector: "strong" })).not.toBeInTheDocument();
   });
 });
