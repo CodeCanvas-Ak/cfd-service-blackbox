@@ -104,6 +104,33 @@ public sealed class StatusPortalApiTests
         Assert.False(response.Headers.Contains("Set-Cookie"));
     }
 
+    [Fact]
+    public async Task Quick_test_rejects_a_request_body_without_reaching_the_control_plane()
+    {
+        await using var factory = new StatusPortalApiFactory();
+        using var client = factory.CreateClient();
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/quick-test")
+        {
+            Content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json")
+        };
+
+        using var response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("REQUEST_BODY_NOT_ALLOWED", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Quick_test_run_lookup_rejects_an_invalid_run_id()
+    {
+        await using var factory = new StatusPortalApiFactory();
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync("/api/runs/not-a-guid");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
     public static IEnumerable<object[]> WriteRequests()
     {
         string[] methods = ["POST", "PUT", "PATCH", "DELETE"];
