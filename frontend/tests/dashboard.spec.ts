@@ -197,7 +197,7 @@ test("terminal results remain reachable from both scenario cards", async ({ page
 });
 
 test("scheduled complete suite is configured once, discovered in the background, and opened", async ({ page }) => {
-  const suiteId = "service.blackbox.acceptance-suite.v2";
+  const suiteId = "service.blackbox.full-check-suite.v1";
   const scheduledRun = { run_id: "scheduled-suite-run", scenario_id: suiteId, state: "RUNNING", started_at_utc: "2026-09-02T02:00:02Z", target_accessed: true, steps: [] };
   let schedule = {
     contract_id: "revit-executor-formal-2.0.6",
@@ -226,7 +226,7 @@ test("scheduled complete suite is configured once, discovered in the background,
   let runPosts = 0;
   let backgroundRunVisible = false;
   await page.route("**/api/status", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ service: "online", state: "READY", active_run_id: backgroundRunVisible ? scheduledRun.run_id : null }) }));
-  await page.route("**/api/scenarios", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([{ id: suiteId, title: "完整自动检查", is_suite: true, case_ids: Array.from({ length: 43 }, (_, index) => `case-${index + 1}`), enabled: true }]) }));
+  await page.route("**/api/scenarios", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([{ id: suiteId, title: "完整自动检查", is_suite: true, case_ids: Array.from({ length: 62 }, (_, index) => `case-${index + 1}`), enabled: true }]) }));
   await page.route(/\/api\/runs(?:\?.*)?$/, (route) => {
     if (route.request().method() === "POST") runPosts += 1;
     return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ runs: [], warnings: [] }) });
@@ -244,19 +244,15 @@ test("scheduled complete suite is configured once, discovered in the background,
   await page.goto("/");
   await page.getByRole("link", { name: "定时计划" }).click();
   await expect(page.getByRole("heading", { name: "完整自动检查定时运行" })).toBeVisible();
-  await expect(page.getByText("冻结 46 项兼容检查 · 一个 run_id")).toBeVisible();
+  await expect(page.getByText("固定完整自动检查 · 北京时间 09:00–18:00 · 零重试 · 不排队 · 不补跑 · 失败记录后继续下一次")).toBeVisible();
   await page.getByRole("button", { name: "配置计划" }).click();
   await page.getByLabel(/工作日每小时/).check();
   await page.getByLabel("起始时间 · 北京时间").fill("09:00");
   await page.getByRole("checkbox", { name: /启用完整自动检查定时运行/ }).check();
-  await page.getByLabel("授权引用").fill("schedule-secret-reference");
-  await page.getByLabel("授权开始 · 北京时间").fill("2026-09-02T09:00");
-  await page.getByLabel("授权到期 · 北京时间").fill("2026-09-05T09:00");
   await page.getByRole("button", { name: "保存计划" }).click();
 
   await expect(page.getByText("计划已保存，未立即运行。")).toBeVisible();
-  expect(savedBody).toEqual({ enabled: true, cadence: "HOURLY_WEEKDAYS", time_local: "09:00", authorization: { authorization_reference: "schedule-secret-reference", authorized_from_utc: "2026-09-02T01:00:00.000Z", authorized_until_utc: "2026-09-05T01:00:00.000Z" } });
-  await expect(page.getByLabel("授权引用")).toHaveCount(0);
+  expect(savedBody).toEqual({ enabled: true, cadence: "HOURLY_WEEKDAYS", time_local: "09:00" });
   expect(runPosts).toBe(0);
   await expect(page.getByRole("button", { name: "查看运行结果" })).toBeVisible({ timeout: 15_000 });
   await page.getByRole("button", { name: "查看运行结果" }).click();
