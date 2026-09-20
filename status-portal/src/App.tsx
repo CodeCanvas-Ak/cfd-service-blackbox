@@ -122,7 +122,6 @@ function AiConnectivitySummary({ check, stale }: { check: CheckSummary; stale: b
     <section className="ai-connectivity-summary" aria-labelledby="ai-summary-title">
       <div className="section-heading">
         <div>
-          <p className="eyebrow">AI 服务连通性</p>
           <h2 id="ai-summary-title">AI 服务连通性</h2>
         </div>
         <a className="text-link" href="#ai-status">查看详细</a>
