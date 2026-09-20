@@ -44,9 +44,6 @@ button:focus-visible, a:focus-visible { outline: 3px solid #efb83d; outline-offs
 .breadcrumb { margin: 0; color: #526579; font-size: 12px; font-weight: 750; }
 .topbar-caption { margin: 5px 0 0; color: var(--subtle); font-size: 11px; }
 .topbar-actions { display: flex; align-items: center; gap: 16px; }
-.topbar-primary-action { min-height: 36px; padding: 0 14px; border: 1px solid #275f7e; border-radius: 7px; color: #fff; background: #275f7e; font-size: 11px; font-weight: 700; cursor: pointer; }
-.topbar-primary-action:hover { background: #1f4f6a; }
-.topbar-primary-action:disabled { cursor: not-allowed; opacity: .62; }
 .refresh-controls { display: grid; justify-items: end; gap: 5px; }
 .refresh-feedback { max-width: 330px; color: var(--subtle); font-size: 11px; line-height: 1.35; text-align: right; }
 .refresh-feedback.success { color: var(--green); }
