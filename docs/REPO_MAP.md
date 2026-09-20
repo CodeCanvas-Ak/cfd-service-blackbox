@@ -2,7 +2,7 @@
 
 ## 1. 项目定位
 
-`cfd-service-blackbox` 包含固定监听 `127.0.0.1:43120` 的 Windows/.NET 8 本机控制面，以及固定监听 `127.0.0.1:43121` 的独立只读状态门户。控制面把正式服务器切流方案中适合固定 HTTP 自动化的部分转成版本化场景并保存脱敏、不可变证据；门户只投影已有结果，不执行测试。
+`cfd-service-blackbox` 包含固定监听 `127.0.0.1:43120` 的 Windows/.NET 8 本机控制面，以及固定监听 `127.0.0.1:43121` 的状态门户。控制面把正式服务器切流方案中适合固定 HTTP 自动化的部分转成版本化场景并保存脱敏、不可变证据；门户只投影已有结果，唯一写入口是固定完整检查的一键测试，不接受任意场景或请求体。
 
 当前唯一 canonical 正式审计目标是 `http://XZA000766616.lhwork.net/`（默认 HTTP 80）；短主机只存在于冻结历史证据，不用于当前客户端或监测。版本基线为 Revit 2019 / Executor 2.0.6。正式接口权威见唯一方案 [`reference/revit-executor-test-plan2.0.md`](./reference/revit-executor-test-plan2.0.md)。人工安装、代理、真实 Revit UI、WebSocket 认证、SSO/受保护浏览器会话、正常 AI 和独立业务 Oracle 不由无状态 HTTP Runner 单独完成；多设备已从当前单机 Revit 2019 验收范围退休。
 

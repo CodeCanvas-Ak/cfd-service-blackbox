@@ -209,8 +209,9 @@ describe("status portal", () => {
 
     render(<App />);
 
-    expect(await screen.findByRole("heading", { name: "最近 14 天 AI 服务状态" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "最近检查未发现异常" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "状态历史" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "最近检查未发现异常" })).not.toBeInTheDocument();
+    expect(screen.queryByText("关于这项检查")).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "八项基础检查结果" })).not.toBeInTheDocument();
     const history = screen.getByRole("list", { name: "AI 服务连通性，最近 14 天" });
     expect(history.querySelectorAll(".history-bar-day")).toHaveLength(14);
@@ -465,5 +466,22 @@ describe("status portal", () => {
     expect(screen.getByText("状态未知", { selector: "strong" })).toBeInTheDocument();
     expect(screen.getAllByText("状态未知").length).toBeGreaterThanOrEqual(1);
     expect(screen.queryByText("需关注", { selector: "strong" })).not.toBeInTheDocument();
+  });
+
+  it("starts the fixed quick test from the status portal header and refreshes after completion", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch");
+    fetchMock.mockResolvedValueOnce(jsonResponse(overview));
+    fetchMock.mockResolvedValueOnce(jsonResponse({ run: { run_id: "quick-1", scenario_id: "service.blackbox.full-check-suite.v1", state: "PASSED" } }));
+    fetchMock.mockResolvedValueOnce(jsonResponse(overview));
+
+    render(<App />);
+
+    const button = await screen.findByRole("button", { name: "运行一键测试" });
+    fireEvent.click(button);
+
+    expect(await screen.findByText("一键测试已完成，最近状态已更新。")).toBeInTheDocument();
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/quick-test");
+    expect(button).toBeDisabled();
+    expect(button).toHaveTextContent(/冷却中/);
   });
 });

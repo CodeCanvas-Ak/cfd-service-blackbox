@@ -28,6 +28,18 @@ builder.Services.AddHttpClient<IRunnerSnapshotSource, RunnerSnapshotSource>(clie
         UseCookies = false,
         UseProxy = false
     });
+builder.Services.AddHttpClient<QuickTestProxy>(client =>
+    {
+        client.BaseAddress = new Uri("http://127.0.0.1:43120", UriKind.Absolute);
+        client.Timeout = TimeSpan.FromSeconds(10);
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("CFDServiceBlackbox-StatusPortal/1.0");
+    })
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+    {
+        AllowAutoRedirect = false,
+        UseCookies = true,
+        UseProxy = false
+    });
 builder.Services.AddSingleton<StatusSnapshotAggregator>();
 builder.Services.AddSingleton<StatusPortalSnapshotService>();
 
@@ -49,10 +61,12 @@ app.Use(async (context, next) =>
     context.Response.Headers["Referrer-Policy"] = "no-referrer";
     context.Response.Headers.ContentSecurityPolicy = "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 
-    if (HttpMethods.IsPost(context.Request.Method) ||
+    var isQuickTestWrite = HttpMethods.IsPost(context.Request.Method) && context.Request.Path.Equals("/api/quick-test");
+    var isQuickTestRead = HttpMethods.IsGet(context.Request.Method) && context.Request.Path.StartsWithSegments("/api/runs");
+    if (!isQuickTestWrite && !isQuickTestRead && (HttpMethods.IsPost(context.Request.Method) ||
         HttpMethods.IsPut(context.Request.Method) ||
         HttpMethods.IsPatch(context.Request.Method) ||
-        HttpMethods.IsDelete(context.Request.Method))
+        HttpMethods.IsDelete(context.Request.Method)))
     {
         context.Response.StatusCode = StatusCodes.Status405MethodNotAllowed;
         context.Response.Headers.Allow = "GET, HEAD, OPTIONS";
@@ -71,6 +85,22 @@ app.MapGet("/api/v1/status-overview", async (
     CancellationToken cancellationToken) =>
     Results.Ok(await snapshots.GetAsync(cancellationToken).ConfigureAwait(false)));
 app.MapMethods("/api/v1/status-overview", ["HEAD"], () => Results.Ok());
+
+app.MapPost("/api/quick-test", async (HttpRequest request, QuickTestProxy proxy, HttpResponse response, CancellationToken cancellationToken) =>
+{
+    if (request.ContentLength is > 0)
+        return Results.BadRequest(new PublicApiError("REQUEST_BODY_NOT_ALLOWED", "一键测试不接受请求体。"));
+    var result = await proxy.StartAsync(cancellationToken).ConfigureAwait(false);
+    if (result.RetryAfter is not null) response.Headers.RetryAfter = result.RetryAfter;
+    return Results.Json(result.Body, statusCode: (int)result.StatusCode);
+});
+
+app.MapGet("/api/runs/{runId}", async (string runId, QuickTestProxy proxy, HttpResponse response, CancellationToken cancellationToken) =>
+{
+    var result = await proxy.GetRunAsync(runId, cancellationToken).ConfigureAwait(false);
+    if (result.RetryAfter is not null) response.Headers.RetryAfter = result.RetryAfter;
+    return Results.Json(result.Body, statusCode: (int)result.StatusCode);
+});
 
 app.MapGet("/api/v1/checks/{checkKey}", async (
     string checkKey,

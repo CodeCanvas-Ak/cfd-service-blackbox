@@ -10,7 +10,7 @@ import {
   RotateCcw,
   ShieldCheck,
 } from "lucide-react";
-import { CHECK_KEYS, type CheckKey, type CheckSummary, type StatusHistoryDay, type StatusOverview } from "./api";
+import { CHECK_KEYS, getQuickTestRun, QuickTestApiError, startQuickTest, type CheckKey, type CheckSummary, type StatusHistoryDay, type StatusOverview } from "./api";
 import { CheckDetailDialog } from "./components/CheckDetailDialog";
 import {
   AuthenticationDetailDialog,
@@ -122,15 +122,13 @@ function AiConnectivitySummary({ check, stale }: { check: CheckSummary; stale: b
     <section className="ai-connectivity-summary" aria-labelledby="ai-summary-title">
       <div className="section-heading">
         <div>
-          <p className="eyebrow">独立状态</p>
+          <p className="eyebrow">AI 服务连通性</p>
           <h2 id="ai-summary-title">AI 服务连通性</h2>
-          <p className="section-note">自动化检测仍会随完整检查执行，这里单独展示最近状态和历史。</p>
         </div>
         <a className="text-link" href="#ai-status">查看详细</a>
       </div>
       <div className="ai-summary-card">
         <div className="ai-summary-copy">
-          <strong>{hasResult ? check.reason || "最近一次检查已完成。" : "尚未获得有效检查结果。"}</strong>
           <span>{formatDateTime(check.checked_at_utc)}</span>
         </div>
         <StateMark state={state} labelOverride={!stale && !hasResult ? "尚未测试" : undefined} />
@@ -146,48 +144,26 @@ function AiStatusPage({ check, stale, onRefresh, refreshing }: {
   refreshing: boolean;
 }) {
   const [selectedDay, setSelectedDay] = useState<StatusHistoryDay | null>(null);
-  const state = stale ? "UNKNOWN" : check.state;
   const days = check.history_days ?? [];
   const closeDay = useCallback(() => setSelectedDay(null), []);
-  const hasResult = Boolean(check.checked_at_utc);
-  const headline = stale ? "暂时无法确认 AI 服务状态" : !hasResult ? "尚未测试 AI 服务" : STATE_PRESENTATION[state].label;
-  const summary = stale
-    ? "状态服务暂时不可用，页面保留为不可确认状态。"
-    : check.reason || "AI 服务连通性检查已完成。";
   return (
     <div className="portal-shell">
       <SiteHeader refreshing={refreshing} />
       <main className="portal-main ai-status-page">
         <a className="back-link" href="/">← 返回服务状态</a>
-        <section className={`status-hero status-hero--${STATE_PRESENTATION[state].tone}`} aria-labelledby="ai-status-title">
-          <div className="hero-copy">
-            <p className="eyebrow">AI 服务连通性</p>
-            <StateMark state={state} labelOverride={!stale && !hasResult ? "尚未测试" : undefined} />
-            <h1 id="ai-status-title">{headline}</h1>
-            <p>{summary}</p>
-          </div>
-          <dl className="freshness-panel">
-            <div><dt>最近检查</dt><dd>{formatDateTime(check.checked_at_utc)}</dd></div>
-            <div><dt>检查来源</dt><dd>完整自动化检查</dd></div>
-          </dl>
-        </section>
         {stale ? (
           <div className="stale-notice" role="alert">
-            <span>当前无法确认最新状态，页面正保留上一次记录。</span>
+            <span>当前无法确认最新状态。</span>
             <button type="button" onClick={onRefresh} disabled={refreshing}><RotateCcw aria-hidden="true" size={15} />{refreshing ? "正在重试" : "立即重试"}</button>
           </div>
         ) : null}
         <section className="ai-history-section" aria-labelledby="ai-history-title">
           <div className="section-heading">
-            <div><p className="eyebrow">状态历史</p><h2 id="ai-history-title">最近 14 天 AI 服务状态</h2><p className="section-note">点击任意日期查看当天的详细结果。</p></div>
+            <div><p className="eyebrow">AI 服务连通性</p><h1 id="ai-history-title">状态历史</h1></div>
           </div>
           <div className="status-history-panel ai-history-panel">
             <HistoryBar days={days} stale={stale} label="AI 服务连通性" onDayClick={setSelectedDay} />
           </div>
-        </section>
-        <section className="ai-status-note" aria-label="AI 状态说明">
-          <h2>关于这项检查</h2>
-          <p>这项检查只验证登记的 AI 服务是否能够返回可验证的文字结果，不代表其他 AI 功能或外部服务的整体可用性。</p>
         </section>
       </main>
       {selectedDay ? (
@@ -294,6 +270,10 @@ function StatusHistorySection({ overviewDays, checks, authenticatedBrowser, stal
 
 export function App() {
   const { data, error, initialLoading, refreshing, refresh } = useStatusOverview();
+  const [quickTestState, setQuickTestState] = useState<"idle" | "starting" | "running">("idle");
+  const [quickTestCooldownUntil, setQuickTestCooldownUntil] = useState<number | null>(null);
+  const [quickTestNow, setQuickTestNow] = useState(() => Date.now());
+  const [quickTestMessage, setQuickTestMessage] = useState<string | null>(null);
   const [aiPage, setAiPage] = useState(() => window.location.hash === "#ai-status");
   const [selectedCheck, setSelectedCheck] = useState<CheckKey | null>(null);
   const [selectedHistory, setSelectedHistory] = useState<{
@@ -304,6 +284,53 @@ export function App() {
   const closeDialog = useCallback(() => setSelectedCheck(null), []);
   const closeHistoryDay = useCallback(() => setSelectedHistory(null), []);
   const closeAuthenticationDialog = useCallback(() => setAuthenticationOpen(false), []);
+
+  useEffect(() => {
+    if (!quickTestCooldownUntil) return;
+    const timer = window.setInterval(() => setQuickTestNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [quickTestCooldownUntil]);
+
+  const quickTestCooldownSeconds = quickTestCooldownUntil
+    ? Math.max(0, Math.ceil((quickTestCooldownUntil - quickTestNow) / 1000))
+    : 0;
+  const quickTestLabel = quickTestState === "starting"
+    ? "正在启动…"
+    : quickTestState === "running"
+      ? "检查进行中…"
+      : quickTestCooldownSeconds > 0
+        ? `冷却中（${quickTestCooldownSeconds} 秒）`
+        : "运行一键测试";
+  const quickTestDisabled = quickTestState !== "idle" || quickTestCooldownSeconds > 0;
+
+  const runQuickTest = useCallback(async () => {
+    if (quickTestDisabled) return;
+    setQuickTestMessage(null);
+    setQuickTestState("starting");
+    try {
+      const started = await startQuickTest();
+      setQuickTestCooldownUntil(Date.now() + 5 * 60 * 1000);
+      setQuickTestState("running");
+      let current = started;
+      for (let attempt = 0; attempt < 180; attempt += 1) {
+        const state = String(current.state ?? "").toUpperCase();
+        if (state && !["PENDING", "RUNNING", "CHECKING", "QUEUED"].includes(state)) break;
+        await new Promise((resolve) => window.setTimeout(resolve, 1000));
+        current = await getQuickTestRun(started.run_id);
+      }
+      const finalState = String(current.state ?? "").toUpperCase();
+      setQuickTestMessage(finalState === "PASSED" ? "一键测试已完成，最近状态已更新。" : "一键测试已完成，请查看最新状态。" );
+      await refresh();
+    } catch (requestError) {
+      if (requestError instanceof QuickTestApiError && requestError.status === 429) {
+        const seconds = Math.max(1, requestError.retryAfterSeconds ?? 300);
+        setQuickTestCooldownUntil(Date.now() + seconds * 1000);
+      }
+      setQuickTestMessage(requestError instanceof Error ? requestError.message : "一键测试启动失败，请稍后重试。");
+    } finally {
+      setQuickTestState("idle");
+    }
+  }, [quickTestDisabled, refresh]);
 
   useEffect(() => {
     const onHashChange = () => setAiPage(window.location.hash === "#ai-status");
@@ -404,8 +431,15 @@ export function App() {
 
   return (
     <div className="portal-shell">
-      <SiteHeader refreshing={refreshing} />
+      <SiteHeader
+        refreshing={refreshing}
+        onQuickTest={() => void runQuickTest()}
+        quickTestDisabled={quickTestDisabled}
+        quickTestLabel={quickTestLabel}
+        quickTestBusy={quickTestState !== "idle"}
+      />
       <main className="portal-main">
+        {quickTestMessage ? <div className="quick-test-notice" role="status">{quickTestMessage}<button type="button" onClick={() => setQuickTestMessage(null)}>关闭</button></div> : null}
         {stale ? (
           <div className="stale-notice" role="alert">
             <span>当前无法确认最新状态，页面正保留上一次记录。</span>
@@ -513,7 +547,13 @@ export function App() {
   );
 }
 
-function SiteHeader({ refreshing }: { refreshing: boolean }) {
+function SiteHeader({ refreshing, onQuickTest, quickTestDisabled = false, quickTestBusy = false, quickTestLabel = "运行一键测试" }: {
+  refreshing: boolean;
+  onQuickTest?: () => void;
+  quickTestDisabled?: boolean;
+  quickTestBusy?: boolean;
+  quickTestLabel?: string;
+}) {
   return (
     <header className="site-header">
       <div className="site-header-inner">
@@ -525,6 +565,7 @@ function SiteHeader({ refreshing }: { refreshing: boolean }) {
           </span>
         </a>
         <div className="site-header-actions">
+          {onQuickTest ? <button type="button" className="header-quick-test-button" onClick={onQuickTest} disabled={quickTestDisabled} aria-busy={quickTestBusy}>{quickTestLabel}</button> : null}
           <span className={`refresh-indicator${refreshing ? " is-active" : ""}`} aria-live="polite">
             <span aria-hidden="true" />
             {refreshing ? "正在更新" : "每 30 秒更新"}
