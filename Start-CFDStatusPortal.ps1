@@ -32,7 +32,10 @@ if ($listeners) {
     }
     if ($actualExecutable -and [string]::Equals($actualExecutable, $expectedExecutable, [System.StringComparison]::OrdinalIgnoreCase)) {
         try {
-            $response = Invoke-WebRequest -Uri "$baseUrl/api/v1/status-overview" -Method Get -TimeoutSec 3 -UseBasicParsing
+            # Readiness must stay a cheap liveness probe.  GET builds the full
+            # history projection and can take longer than the startup window on
+            # a cold cache; the fixed HEAD route deliberately does not do that.
+            $response = Invoke-WebRequest -Uri "$baseUrl/api/v1/status-overview" -Method Head -TimeoutSec 3 -UseBasicParsing
             if ($response.StatusCode -eq 200) {
                 Write-Output "CFDServiceBlackbox.StatusPortal is already online: $baseUrl"
                 return
@@ -64,7 +67,7 @@ try {
     do {
         Start-Sleep -Milliseconds 250
         try {
-            $response = Invoke-WebRequest -Uri "$baseUrl/api/v1/status-overview" -Method Get -TimeoutSec 3 -UseBasicParsing
+            $response = Invoke-WebRequest -Uri "$baseUrl/api/v1/status-overview" -Method Head -TimeoutSec 3 -UseBasicParsing
             if ($response.StatusCode -eq 200) {
                 Write-Output "CFDServiceBlackbox.StatusPortal online: $baseUrl"
                 return
