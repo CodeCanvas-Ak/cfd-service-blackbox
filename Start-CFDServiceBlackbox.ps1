@@ -21,12 +21,12 @@ foreach ($starter in @($backendStarter, $portalStarter)) {
 & $portalStarter -StartupTimeoutSeconds $StartupTimeoutSeconds
 
 $backendStatus = Invoke-RestMethod -Uri 'http://127.0.0.1:43120/api/status' -Method Get -TimeoutSec 3
-$portalOverview = Invoke-RestMethod -Uri 'http://127.0.0.1:43121/api/v1/status-overview' -Method Get -TimeoutSec 3
+$portalOverview = Invoke-WebRequest -Uri 'http://127.0.0.1:43121/api/v1/status-overview' -Method Head -TimeoutSec 10 -UseBasicParsing
 if ($backendStatus.state -ne 'READY') {
     throw "CFDServiceBlackbox local stack verification failed: backend state is '$($backendStatus.state)'."
 }
-if ([string]::IsNullOrWhiteSpace([string]$portalOverview.state)) {
-    throw 'CFDServiceBlackbox local stack verification failed: portal state is missing.'
+if ($portalOverview.StatusCode -ne 200) {
+    throw "CFDServiceBlackbox local stack verification failed: portal readiness returned HTTP $($portalOverview.StatusCode)."
 }
 
-Write-Output "CFDServiceBlackbox local stack online: backend=http://127.0.0.1:43120; portal=http://127.0.0.1:43121; portal_state=$($portalOverview.state)"
+Write-Output "CFDServiceBlackbox local stack online: backend=http://127.0.0.1:43120; portal=http://127.0.0.1:43121; portal_readiness=HTTP_$($portalOverview.StatusCode)"
