@@ -87,6 +87,21 @@ public sealed class BlackboxApiIntegrationTests
     }
 
     [Fact]
+    public async Task Quick_test_uses_only_the_fixed_full_suite_and_fails_closed_without_auth_session()
+    {
+        await using var factory = new IsolatedBlackboxApiFactory();
+        using var client = factory.CreateLocalClient();
+        await AcquireWriteCapabilityIfAvailableAsync(client);
+
+        using var response = await client.PostAsync("/api/v1/quick-test", content: null);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal("AUTHENTICATED_BROWSER_SESSION_REQUIRED", body.RootElement.GetProperty("code").GetString());
+        Assert.Empty(factory.Transport.Requests);
+    }
+
+    [Fact]
     public async Task Unknown_api_paths_return_sanitized_json_404_instead_of_spa_html()
     {
         await using var factory = new IsolatedBlackboxApiFactory();
@@ -300,6 +315,8 @@ public sealed class BlackboxApiIntegrationTests
         Assert.Equal("3.1.0", openApi.RootElement.GetProperty("openapi").GetString());
         Assert.True(openApi.RootElement.GetProperty("paths").TryGetProperty("/runs", out var runsPath));
         Assert.True(runsPath.TryGetProperty("post", out _));
+        Assert.True(openApi.RootElement.GetProperty("paths").TryGetProperty("/quick-test", out var quickTestPath));
+        Assert.True(quickTestPath.TryGetProperty("post", out _));
 
         var policy = registry.RootElement.GetProperty("controlled_input_policy");
         Assert.True(policy.GetProperty("scenario_id_registry_only").GetBoolean());

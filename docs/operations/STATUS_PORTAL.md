@@ -95,7 +95,7 @@ dotnet restore .\src\CFDServiceBlackbox.StatusPortal\CFDServiceBlackbox.StatusPo
 
 ## 4. 状态口径
 
-门户从后台运行历史读取同一份权威数据，不在前端拼接第二套状态。最近一次 `automated-suite-v1` 完整检查批次（`service.blackbox.full-check-suite.v1`）作为八项检查共同的时间和终态来源；其中能安全映射到八类细分的步骤会直接回填对应卡片。历史主线或独立场景结果仅在完整批次尚未覆盖时补充，并保留其真实时间。`monitor-suite-v1` 与认证浏览器摘要仍是独立只读轨道，不会由页面刷新触发。`HEALTHY` 只表示相应结果有 `PASSED + VERIFIED` 证据，不能写成系统、业务或切流 PASS。
+门户从后台运行历史读取同一份权威数据，不在前端拼接第二套状态。最近一次 `automated-suite-v1` 完整检查批次（`service.blackbox.full-check-suite.v1`）作为八项检查共同的时间和终态来源；其中能安全映射到八类细分的步骤会直接回填对应卡片。前台首页把 AI 服务连通性从基础检查列表中单独展示，并通过 `#ai-status` 查看其最近 14 天历史；这只是展示分组变化，自动化批次仍照常执行并记录 AI 检查。历史主线或独立场景结果仅在完整批次尚未覆盖时补充，并保留其真实时间。`monitor-suite-v1` 与认证浏览器摘要仍是独立只读轨道，不会由页面刷新触发。`HEALTHY` 只表示相应结果有 `PASSED + VERIFIED` 证据，不能写成系统、业务或切流 PASS。
 
 完整检查批次必须逐项映射到八项公开检查；门户不会把缺少步骤的历史 46 项批次无条件折算成全部通过，并在覆盖计数中如实反映已获得结论的细分数量。
 

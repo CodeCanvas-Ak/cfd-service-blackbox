@@ -130,6 +130,7 @@ function jsonResponse(value: unknown): Response {
 
 afterEach(() => {
   cleanup();
+  window.location.hash = "";
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
@@ -148,12 +149,12 @@ describe("status portal", () => {
       metrics.compareDocumentPosition(latest as Node) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
   });
 
-  it("puts key metrics before nine directly accessible latest results and distinguishes the independent SSO result", async () => {
+  it("puts key metrics before eight directly accessible latest results and isolates AI connectivity", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(overview));
 
     render(<App />);
 
-    const latestHeading = await screen.findByRole("heading", { name: "九项检查结果" });
+    const latestHeading = await screen.findByRole("heading", { name: "八项基础检查结果" });
     expect(screen.queryByText("当前概览")).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "近期运行状态稳定" })).not.toBeInTheDocument();
     expect(screen.getByText("9 项 / 共 9 项", { selector: "strong" })).toBeInTheDocument();
@@ -168,13 +169,14 @@ describe("status portal", () => {
     expect(within(screen.getByRole("button", { name: "查看SSO 登录认证详情" })).getByText("正常")).toBeInTheDocument();
     expect(screen.queryByText("无需输入")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "查看服务入口详情" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "查看AI 服务连通性详情" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "查看AI 服务连通性详情" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "查看技能包可用性详情" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "查看SSO 登录认证详情" })).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: /^查看.+详情$/ })).toHaveLength(9);
-    expect(screen.getByText("未纳入最近完整批次的项目保留真实时间。")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /^查看.+详情$/ })).toHaveLength(8);
+    expect(screen.getByRole("heading", { name: "AI 服务连通性" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "查看详细" })).toHaveAttribute("href", "#ai-status");
+    expect(screen.getByText("八项检查来自同一完整批次，时间统一更新。")).toBeInTheDocument();
     expect(screen.getByText("2026/09/07 09:58:00 · 本次定时批次")).toBeInTheDocument();
-    expect(within(screen.getByRole("button", { name: "查看AI 服务连通性详情" })).getByText("2026/09/07 09:58:00")).toBeInTheDocument();
     const metricsHeading = screen.getByRole("heading", { name: "一眼判断运行情况" });
     expect(Boolean(metricsHeading.compareDocumentPosition(latestHeading) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
     expect(screen.queryByRole("link", { name: "进入验收中心" })).not.toBeInTheDocument();
@@ -199,6 +201,21 @@ describe("status portal", () => {
     expect(dialog).toHaveTextContent("固定文字 AI 会话链路");
     expect(dialog).not.toHaveTextContent(/Provider|API key/i);
     expect(within(dialog).queryByRole("button", { name: /执行|保存|编辑/ })).not.toBeInTheDocument();
+  });
+
+  it("renders AI connectivity on its standalone status page", async () => {
+    window.location.hash = "#ai-status";
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(overview));
+
+    render(<App />);
+
+    expect(await screen.findByRole("heading", { name: "最近 14 天 AI 服务状态" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "最近检查未发现异常" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "八项基础检查结果" })).not.toBeInTheDocument();
+    const history = screen.getByRole("list", { name: "AI 服务连通性，最近 14 天" });
+    expect(history.querySelectorAll(".history-bar-day")).toHaveLength(14);
+    fireEvent.click(within(history).getByRole("button", { name: /9月13日/ }));
+    expect(screen.getByRole("heading", { name: "AI 服务连通性检查结果" })).toBeInTheDocument();
   });
 
   it("reveals business check contents from a compact chain without exposing technical assertions", async () => {
@@ -259,10 +276,10 @@ describe("status portal", () => {
 
     const { container } = render(<App />);
 
-    expect(await screen.findByRole("heading", { name: "九项检查结果" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "八项基础检查结果" })).toBeInTheDocument();
     expect(container.querySelectorAll(".status-history-panel > .history-bar .history-bar-track")).toHaveLength(1);
     expect(container.querySelectorAll(".status-history-panel > .history-bar .history-bar-day")).toHaveLength(14);
-    expect(container.querySelectorAll(".component-history")).toHaveLength(9);
+    expect(container.querySelectorAll(".component-history")).toHaveLength(8);
     expect(container.querySelectorAll(".component-history[open]")).toHaveLength(0);
 
     fireEvent.click(screen.getByText("服务入口", { selector: ".component-history-name" }));
@@ -296,7 +313,7 @@ describe("status portal", () => {
     expect(within(dialog).queryByText("安装与更新")).not.toBeInTheDocument();
   });
 
-  it("shows SSO as a ninth collapsible history without backfilling other days", async () => {
+  it("shows SSO as a collapsible history without backfilling other days", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(overview));
 
     render(<App />);
@@ -304,10 +321,10 @@ describe("status portal", () => {
     fireEvent.click(screen.getByText("SSO 登录认证", { selector: ".component-history-name" }));
 
     const authHistory = screen.getByText("SSO 登录认证", { selector: ".component-history-name" }).closest("details");
-    expect(within(authHistory as HTMLElement).getByText("正常 1 次 · 需关注 0 次 · 未知 0 次")).toBeInTheDocument();
+    expect(within(authHistory as HTMLElement).getByText("正常 1 次 · 需关注 0 次 · 未测试 13 天")).toBeInTheDocument();
     const observedDay = within(authHistory as HTMLElement).getByRole("button", { name: /9月7日.*正常，1 次/ });
     expect(observedDay).toBeInTheDocument();
-    expect(within(authHistory as HTMLElement).getByRole("button", { name: /9月6日.*未知，0 次/ })).toBeInTheDocument();
+    expect(within(authHistory as HTMLElement).getByRole("button", { name: /9月6日.*当日未测试，0 次/ })).toBeInTheDocument();
     fireEvent.click(observedDay);
     const dialog = screen.getByRole("dialog", { name: /9月7日/ });
     expect(within(dialog).getByRole("heading", { name: "SSO 登录认证检查结果" })).toBeInTheDocument();
@@ -315,21 +332,21 @@ describe("status portal", () => {
     expect(within(dialog).queryByText("服务入口")).not.toBeInTheDocument();
   });
 
-  it("distinguishes mixed history from a completely unknown day", async () => {
+  it("distinguishes mixed history from a completely untested day", async () => {
     const mixedHistory = historyDays.map((day, index) => index === 10
       ? { ...day, state: "UNKNOWN" as const, total_runs: 1, healthy_runs: 0, unknown_runs: 1 }
       : day);
     vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse({ ...overview, history_days: mixedHistory }));
 
     const { container } = render(<App />);
-    await screen.findByRole("heading", { name: "九项检查结果" });
+    await screen.findByRole("heading", { name: "八项基础检查结果" });
 
     const overviewBar = container.querySelector(".status-history-panel > .history-bar");
     expect(overviewBar?.querySelector(".history-bar-day--attention")).toBeInTheDocument();
     expect(overviewBar?.querySelector(".history-bar-day--unknown")).toBeInTheDocument();
   });
 
-  it("opens the nine-result history for the selected day", async () => {
+  it("opens the eight-result history for the selected day", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(overview));
 
     render(<App />);
@@ -339,10 +356,11 @@ describe("status portal", () => {
     fireEvent.click(within(overviewHistory as HTMLElement).getByRole("button", { name: /9月13日.*点击查看当天情况/ }));
 
     const dialog = screen.getByRole("dialog", { name: /9月13日/ });
-    expect(within(dialog).getByRole("heading", { name: "九项检查结果" })).toBeInTheDocument();
-    expect(within(dialog).getAllByRole("listitem")).toHaveLength(9);
-    expect(within(dialog).getByText("SSO 登录认证")).toBeInTheDocument();
-    expect(within(dialog).getByText("当天没有可用的 SSO 登录认证记录。")).toBeInTheDocument();
+    expect(within(dialog).getByRole("heading", { name: "八项检查结果" })).toBeInTheDocument();
+    expect(within(dialog).getAllByRole("listitem")).toHaveLength(8);
+    const ssoRow = within(dialog).getByText("SSO 登录认证").closest("li");
+    expect(ssoRow).not.toBeNull();
+    expect(within(ssoRow as HTMLElement).getByText("当日未测试。")).toBeInTheDocument();
     expect(within(dialog).queryByText("近 14 天运行情况")).not.toBeInTheDocument();
   });
 
@@ -354,18 +372,18 @@ describe("status portal", () => {
 
     render(<App />);
     await act(async () => Promise.resolve());
-    expect(screen.getByRole("heading", { name: "九项检查结果" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "八项基础检查结果" })).toBeInTheDocument();
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(30_000);
     });
 
-    expect(screen.getByRole("heading", { name: "九项检查结果" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "八项基础检查结果" })).toBeInTheDocument();
     expect(screen.getByText(/保留上一次记录/)).toBeInTheDocument();
     expect(screen.getByText("9 项 / 共 9 项", { selector: "strong" })).toBeInTheDocument();
     expect(screen.getByText("状态未知", { selector: "strong" })).toBeInTheDocument();
     expect(screen.getAllByText("状态未知").length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText("未知").length).toBeGreaterThanOrEqual(8);
+    expect(screen.getAllByText("未知").length).toBeGreaterThanOrEqual(7);
   });
 
   it("shows a recoverable error when no snapshot is available", async () => {
@@ -443,7 +461,7 @@ describe("status portal", () => {
 
     render(<App />);
 
-    expect(await screen.findByRole("heading", { name: "九项检查结果" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "八项基础检查结果" })).toBeInTheDocument();
     expect(screen.getByText("状态未知", { selector: "strong" })).toBeInTheDocument();
     expect(screen.getAllByText("状态未知").length).toBeGreaterThanOrEqual(1);
     expect(screen.queryByText("需关注", { selector: "strong" })).not.toBeInTheDocument();

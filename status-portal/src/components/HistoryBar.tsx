@@ -42,24 +42,31 @@ export function HistoryBar({ days, stale = false, compact = false, label = "状�
     checking: result.checking + day.checking_runs,
     unknown: result.unknown + day.unknown_runs,
   }), { total: 0, healthy: 0, attention: 0, checking: 0, unknown: 0 });
+  const untestedDays = normalized.filter((day) => day.total_runs === 0).length;
   const visibleTotals = stale
     ? { ...totals, healthy: 0, attention: 0, checking: 0, unknown: totals.total }
     : totals;
+  const summaryParts = [
+    `正常 ${visibleTotals.healthy} 次`,
+    `需关注 ${visibleTotals.attention} 次`,
+    visibleTotals.checking > 0 ? `检查中 ${visibleTotals.checking} 次` : null,
+    visibleTotals.unknown > 0 ? `未知 ${visibleTotals.unknown} 次` : null,
+    !stale && untestedDays > 0 ? `未测试 ${untestedDays} 天` : null,
+  ].filter((part): part is string => Boolean(part));
 
   return (
     <div className={`history-bar${compact ? " history-bar--compact" : ""}`}>
       <div className="history-bar-heading">
         <span>{label}</span>
-        <span className="history-bar-summary">
-          正常 {visibleTotals.healthy} 次 · 需关注 {visibleTotals.attention} 次 · 未知 {visibleTotals.unknown} 次
-        </span>
+        <span className="history-bar-summary">{summaryParts.join(" · ")}</span>
       </div>
       <div className="history-bar-track" role="list" aria-label={`${label}，最近 ${normalized.length || 14} 天`}>
         {bars.map((day, index) => {
           const state = stateFor(day, stale);
           const presentation = STATE_PRESENTATION[state];
           const isPlaceholder = day.date.startsWith("unknown-");
-          const labelText = isPlaceholder ? "暂无记录" : `${formatHistoryDay(day.date)}：${presentation.shortLabel}，${day.total_runs} 次`;
+          const dayLabel = day.total_runs === 0 ? "当日未测试" : presentation.shortLabel;
+          const labelText = isPlaceholder ? "暂无记录" : `${formatHistoryDay(day.date)}：${dayLabel}，${day.total_runs} 次`;
           const className = `history-bar-day history-bar-day--${presentation.tone}${isPlaceholder ? " is-placeholder" : ""}${onDayClick && !isPlaceholder ? " is-clickable" : ""}`;
           return onDayClick && !isPlaceholder ? (
             <button

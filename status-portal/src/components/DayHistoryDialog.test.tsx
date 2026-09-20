@@ -32,6 +32,17 @@ const checks: CheckSummary[] = [{
   history_days: [checkHistory],
 }];
 
+const aiCheckWithoutResult: CheckSummary = {
+  key: "ai-service-connectivity",
+  name: "AI 服务连通性",
+  state: "UNKNOWN",
+  checked_at_utc: null,
+  duration_ms: null,
+  reason: "尚未获得这项检查的有效结果。",
+  recent_states: [],
+  history_days: [],
+};
+
 const authenticatedBrowser: AuthenticatedBrowserStatus = {
   result: "Pass",
   observed_at_utc: "2026-09-07T01:59:00Z",
@@ -70,8 +81,8 @@ describe("DayHistoryDialog", () => {
     />);
 
     expect(screen.getByRole("heading", { name: /9月7日/ })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "九项检查结果" })).toBeInTheDocument();
-    expect(screen.getAllByRole("listitem")).toHaveLength(9);
+    expect(screen.getByRole("heading", { name: "八项检查结果" })).toBeInTheDocument();
+    expect(screen.getAllByRole("listitem")).toHaveLength(8);
     const serviceRow = screen.getByText("服务入口").closest("li");
     expect(within(serviceRow as HTMLElement).getByText("2 次记录：正常 2 次。")).toBeInTheDocument();
     expect(within(serviceRow as HTMLElement).getByText("正常")).toBeInTheDocument();
@@ -90,8 +101,8 @@ describe("DayHistoryDialog", () => {
     />);
 
     const authRow = screen.getByText("SSO 登录认证").closest("li");
-    expect(within(authRow as HTMLElement).getByText("当天没有可用的 SSO 登录认证记录。")).toBeInTheDocument();
-    expect(within(authRow as HTMLElement).getByText("未知")).toBeInTheDocument();
+    expect(within(authRow as HTMLElement).getByText("当日未测试。")).toBeInTheDocument();
+    expect(within(authRow as HTMLElement).getByText("当日未测试")).toBeInTheDocument();
   });
 
   it("limits a component history dialog to the selected check", () => {
@@ -108,6 +119,23 @@ describe("DayHistoryDialog", () => {
     expect(screen.getAllByRole("listitem")).toHaveLength(1);
     expect(screen.getByText("服务入口")).toBeInTheDocument();
     expect(screen.queryByText("SSO 登录认证")).not.toBeInTheDocument();
+  });
+
+  it("labels an untested selected check as untested instead of unknown", () => {
+    render(<DayHistoryDialog
+      day={selectedDay}
+      checks={[aiCheckWithoutResult]}
+      authenticatedBrowser={null}
+      selectedCheckKey="ai-service-connectivity"
+      stale={false}
+      includeAi
+      onClose={() => undefined}
+    />);
+
+    expect(screen.getByRole("heading", { name: "AI 服务连通性检查结果" })).toBeInTheDocument();
+    expect(document.querySelector(".day-history-summary .state-mark")).toHaveTextContent("当日未测试");
+    expect(screen.queryByText("当前状态未知")).not.toBeInTheDocument();
+    expect(screen.getAllByText("当日未测试。")).toHaveLength(2);
   });
 
   it("fails closed when the retained snapshot is stale and closes with Escape", () => {
