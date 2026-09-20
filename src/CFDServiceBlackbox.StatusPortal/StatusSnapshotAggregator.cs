@@ -629,10 +629,13 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             .Select(step => StateForStep(step.State))
             .ToArray();
         if (states.Length == 0) return PublicStatusState.UNKNOWN;
-        if (!string.Equals(run.State, "PASSED", StringComparison.OrdinalIgnoreCase))
-            return PublicStatusState.ATTENTION;
         if (states.Contains(PublicStatusState.ATTENTION)) return PublicStatusState.ATTENTION;
         if (states.Contains(PublicStatusState.CHECKING)) return PublicStatusState.CHECKING;
+        // A batch can fail in a later, unrelated component after this
+        // component has already completed successfully. Project the
+        // component's own steps here; otherwise the overview card disagrees
+        // with its detail dialog and turns healthy AI/skill checks yellow
+        // merely because AI orchestration failed afterwards.
         return states.All(state => state == PublicStatusState.HEALTHY)
             && string.Equals(run.EvidenceIntegrity, "VERIFIED", StringComparison.OrdinalIgnoreCase)
             ? PublicStatusState.HEALTHY
