@@ -1,4 +1,4 @@
-# 内网状态门户运行手册
+# 内网只读状态门户运行手册
 
 ## 1. 边界
 
@@ -61,7 +61,7 @@ dotnet restore .\src\CFDServiceBlackbox.StatusPortal\CFDServiceBlackbox.StatusPo
 代理必须：
 
 - 只发布批准的内网 HTTPS 地址，并通过企业网络或防火墙限制批准网段；
-- 不开放控制面通用代理；仅为门户右上角“一键运行测试”提供固定的 `POST /api/quick-test` 和对应 `GET /api/runs/{run_id}` 状态轮询，其他 `/api/runs`、`/api/control-capability`、`/api/schedules`、`/api/acceptance-batches` 或 `/runtime/**` 仍不可达；
+- 不代理 43120、`/api/control-capability`、`/api/runs`、`/api/schedules`、`/api/acceptance-batches` 或 `/runtime/**`；
 - 不把任意请求路径、Header、正文或目标地址转发给后台；
 - 不加载公网 CDN、字体、统计或告警脚本；
 - 记录必要的访问元数据，但不得记录响应正文、设备身份、能力值或其他秘密。
@@ -108,7 +108,7 @@ cadence 在一期只作为“预期复核周期”；即使该计划保持禁用
 ## 5. 发布前验收
 
 - 从另一台内网机器只能访问门户地址，不能访问 43120 或 43121；
-- 对除固定一键测试入口外的 `POST`、`PUT`、`PATCH`、`DELETE` 均返回 405；一键测试不接受请求体，由后台固定绑定完整检查场景并按服务端活动运行和冷却规则执行；
+- 对门户发出 `POST`、`PUT`、`PATCH`、`DELETE` 均返回 405，且后台没有新运行或状态修改；
 - `/api/control-capability`、`/runtime/**` 和全部后台 API 均不可经门户访问；
 - 公共响应不含运行/场景/批次 ID、内部路径、指纹、授权、目标主机、Prompt、Token、完整错误正文或 Hash；
 - 停止后台或使数据过期后，门户显示“状态未知”，不沿用旧绿色结论；
