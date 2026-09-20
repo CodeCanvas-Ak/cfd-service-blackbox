@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Fail-closed IIS/ARR example for the read-only Status Portal.
+  Fail-closed IIS/ARR example for the Status Portal.
 
   This file is a template, not a deployable configuration. Replace every
   __PLACEHOLDER__ with an enterprise-approved value in the IIS site copy.
@@ -30,7 +30,37 @@
       <rules>
         <clear />
 
-        <rule name="Reject non-read methods" stopProcessing="true">
+        <rule name="Proxy quick test status" stopProcessing="true">
+          <match url="^api/quick-test/status/?$" ignoreCase="false" />
+          <conditions>
+            <add input="{REQUEST_METHOD}" pattern="^(GET|HEAD|OPTIONS)$" />
+          </conditions>
+          <action type="Rewrite"
+                  url="http://127.0.0.1:43121/api/quick-test/status"
+                  appendQueryString="false" />
+        </rule>
+
+        <rule name="Proxy quick test start" stopProcessing="true">
+          <match url="^api/quick-test/?$" ignoreCase="false" />
+          <conditions>
+            <add input="{REQUEST_METHOD}" pattern="^POST$" />
+          </conditions>
+          <action type="Rewrite"
+                  url="http://127.0.0.1:43121/api/quick-test"
+                  appendQueryString="false" />
+        </rule>
+
+        <rule name="Proxy quick test run" stopProcessing="true">
+          <match url="^api/runs/([0-9A-Fa-f-]{36})/?$" ignoreCase="false" />
+          <conditions>
+            <add input="{REQUEST_METHOD}" pattern="^(GET|HEAD|OPTIONS)$" />
+          </conditions>
+          <action type="Rewrite"
+                  url="http://127.0.0.1:43121/api/runs/{R:1}"
+                  appendQueryString="false" />
+        </rule>
+
+        <rule name="Reject non-portal methods" stopProcessing="true">
           <match url=".*" />
           <conditions>
             <add input="{REQUEST_METHOD}" pattern="^(GET|HEAD|OPTIONS)$" negate="true" />

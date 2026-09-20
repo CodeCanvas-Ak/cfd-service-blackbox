@@ -1,10 +1,10 @@
-# 内网只读状态门户运行手册
+# 内网状态门户运行手册
 
 ## 1. 边界
 
-状态门户是现有 ProofBoard 控制面的只读投影，不是第二个测试 Runner。现有后台继续固定监听 `127.0.0.1:43120`；门户固定监听 `127.0.0.1:43121`，只能由同机企业反向代理发布到批准的内网 HTTPS 地址。
+状态门户是现有 ProofBoard 控制面的业务状态投影，并通过固定代理提供“一键运行测试”入口；它不是第二个测试 Runner。现有后台继续固定监听 `127.0.0.1:43120`；门户固定监听 `127.0.0.1:43121`，只能由同机企业反向代理发布到批准的内网 HTTPS 地址。
 
-门户不执行测试、不修改计划或验收材料、不读取本机配置，也不签发控制能力。它只从 43120 的只读接口生成缓存 30 秒的脱敏摘要。浏览器不得直接访问 43120。
+门户只允许登记的一键测试：服务端在固定路径代理到 43120，自动取得短期本机能力后发起完整检查，并只返回运行摘要、冷却状态和脱敏错误。门户不接受 scenario、URL、Header、Command 或请求体，也不修改计划或验收材料、不读取本机配置。其余页面数据仍从 43120 的只读接口生成缓存 30 秒的脱敏摘要。浏览器不得直接访问 43120。
 
 ## 2. 构建、发布与启动
 
@@ -56,13 +56,16 @@ dotnet restore .\src\CFDServiceBlackbox.StatusPortal\CFDServiceBlackbox.StatusPo
 反向代理仅允许门户静态资源和以下接口：
 
 - `GET` / `HEAD` / `OPTIONS /api/v1/status-overview`；
-- `GET` / `HEAD` / `OPTIONS /api/v1/checks/{checkKey}`，其中 `checkKey` 由代码固定登记。
+- `GET` / `HEAD` / `OPTIONS /api/v1/checks/{checkKey}`，其中 `checkKey` 由代码固定登记；
+- `GET` / `HEAD` / `OPTIONS /api/quick-test/status`；
+- `POST /api/quick-test`（空请求体）；
+- `GET /api/runs/{runId}`（GUID 格式）。
 
 代理必须：
 
 - 只发布批准的内网 HTTPS 地址，并通过企业网络或防火墙限制批准网段；
-- 不代理 43120、`/api/control-capability`、`/api/runs`、`/api/schedules`、`/api/acceptance-batches` 或 `/runtime/**`；
-- 不把任意请求路径、Header、正文或目标地址转发给后台；
+- 不代理 43120、`/api/control-capability`、`/api/runs` 列表、`/api/schedules`、`/api/acceptance-batches` 或 `/runtime/**`；
+- 一键测试只代理固定的状态、启动和 GUID 运行详情路径；不把任意请求路径、Header、正文或目标地址转发给后台；
 - 不加载公网 CDN、字体、统计或告警脚本；
 - 记录必要的访问元数据，但不得记录响应正文、设备身份、能力值或其他秘密。
 
@@ -87,6 +90,7 @@ dotnet restore .\src\CFDServiceBlackbox.StatusPortal\CFDServiceBlackbox.StatusPo
 | --- | --- |
 | 总览 | `/api/v1/status-overview` |
 | 固定详情 | `/api/v1/checks/service-entry`、`install-update`、`agent-command`、`executor`、`command-isolation`、`ai-session`、`skill-package` |
+| 一键测试 | `/api/quick-test/status`、`POST /api/quick-test`、`GET /api/runs/<GUID>` |
 | 静态资源 | `/`、`/index.html`、`/favicon.svg`、`/assets/<构建文件名>` |
 
 其他 `/api/**`、`/runtime/**` 和未登记路径在代理层返回 404；除 `GET`、`HEAD`、`OPTIONS` 外的方法在代理层返回 405。应用自身仍保留相同的二次拒绝边界，代理规则不能替代应用测试。
@@ -103,13 +107,13 @@ dotnet restore .\src\CFDServiceBlackbox.StatusPortal\CFDServiceBlackbox.StatusPo
 
 cadence 在一期只作为“预期复核周期”；即使该计划保持禁用，合法的 cadence 和时间点仍可计算有效期。这不会启用计划、创建 run 或暗示七类主线会自动执行。`HOURLY` 是第四种固定 cadence，不代表接受任意 Cron 或 interval；缺少合法 cadence 时仍为 `UNKNOWN`。
 
-一期不新增完整七类主线的自动调度。维护人员仍通过已有受控入口产生结果；门户刷新永远不会触发测试。
+一期不新增完整七类主线的自动调度。维护人员可通过页面固定的一键测试入口产生一次完整检查；门户刷新只读取状态和冷却信息，不会触发测试。
 
 ## 5. 发布前验收
 
 - 从另一台内网机器只能访问门户地址，不能访问 43120 或 43121；
-- 对门户发出 `POST`、`PUT`、`PATCH`、`DELETE` 均返回 405，且后台没有新运行或状态修改；
-- `/api/control-capability`、`/runtime/**` 和全部后台 API 均不可经门户访问；
+- 只有 `POST /api/quick-test` 可用于登记的一键测试，其他 `POST`、`PUT`、`PATCH`、`DELETE` 均返回 405；带请求体的一键测试返回 400，且后台没有新运行；
+- `/api/control-capability`、`/runtime/**`、运行列表及其他后台 API 均不可经门户访问；仅固定一键测试三条路径例外；
 - 公共响应不含运行/场景/批次 ID、内部路径、指纹、授权、目标主机、Prompt、Token、完整错误正文或 Hash；
 - 停止后台或使数据过期后，门户显示“状态未知”，不沿用旧绿色结论；
 - 页面与 API 验收只证明只读门户工程边界，不是正式目标或 Revit 业务验收。

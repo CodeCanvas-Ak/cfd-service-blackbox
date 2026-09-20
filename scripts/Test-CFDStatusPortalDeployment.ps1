@@ -120,6 +120,10 @@ function Assert-PublicCheck($Check, [string] $ExpectedKey, [string] $Context) {
 
 try {
     $overview = Read-PublicJson '/api/v1/status-overview' 'status overview'
+    $quickTestStatus = Read-PublicJson '/api/quick-test/status' 'quick test status'
+    Assert-ExactProperties $quickTestStatus @('available', 'retry_after_seconds') 'quick test status'
+    Assert-Condition ($quickTestStatus.available -is [bool]) 'quick test status available is not boolean'
+    Assert-Condition ([int]$quickTestStatus.retry_after_seconds -ge 0) 'quick test status retry_after_seconds is negative'
     Assert-ExactProperties $overview @(
         'state', 'headline', 'summary', 'source_available', 'generated_at_utc', 'source_data_at_utc',
         'valid_until_utc', 'last_complete_check_at_utc', 'covered_checks', 'total_checks',

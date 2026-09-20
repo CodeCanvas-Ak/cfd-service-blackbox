@@ -136,6 +136,11 @@ $serverJob = Start-Job -ArgumentList $port -ScriptBlock {
                     $reason = 'OK'
                     $bodyObject = $overview
                 }
+                elseif ($method -eq 'GET' -and $path -eq '/api/quick-test/status') {
+                    $statusCode = 200
+                    $reason = 'OK'
+                    $bodyObject = [ordered]@{ available = $true; retry_after_seconds = 0 }
+                }
                 elseif ($method -eq 'GET' -and $path -match '^/api/v1/checks/([^/]+)$' -and $keys -ccontains $Matches[1]) {
                     $statusCode = 200
                     $reason = 'OK'

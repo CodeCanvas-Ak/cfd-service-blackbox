@@ -1,6 +1,6 @@
 # CFD Service Blackbox
 
-这是独立的 Windows/.NET 8 本机黑盒与证据服务。ProofBoard 控制面固定监听 `127.0.0.1:43120`；独立的内网只读状态门户固定监听 `127.0.0.1:43121`，只能由同机企业反向代理发布。项目承担 Revit Executor 正式服务器切流验收中的固定 HTTP 自动化，但只读门户、客户端安装、真实 Revit UI、WebSocket 协议、断线恢复或独立业务 Oracle 都不能单独替代完整验收。当前正式范围为单机 Revit 2019，多设备已从必需验收轨道退休。
+这是独立的 Windows/.NET 8 本机黑盒与证据服务。ProofBoard 控制面固定监听 `127.0.0.1:43120`；独立的内网状态门户固定监听 `127.0.0.1:43121`，只能由同机企业反向代理发布，并仅提供固定的一键测试代理。项目承担 Revit Executor 正式服务器切流验收中的固定 HTTP 自动化，但状态门户、客户端安装、真实 Revit UI、WebSocket 协议、断线恢复或独立业务 Oracle 都不能单独替代完整验收。当前正式范围为单机 Revit 2019，多设备已从必需验收轨道退休。
 
 当前唯一 canonical 正式入口是 `http://XZA000766616.lhwork.net/`，使用默认 HTTP 80；短主机、IP 和历史端口不进入当前客户端或监测配置。目标版本为 Autodesk Revit 2019、Executor 2.0.6。正式接口与总标准见唯一方案 [`docs/reference/revit-executor-test-plan2.0.md`](./docs/reference/revit-executor-test-plan2.0.md)，Runner 固定契约见 [`docs/BLACKBOX.md`](./docs/BLACKBOX.md)。无状态 HTTP Runner 仅覆盖公开入口/下载和本机固定契约，受保护 API 必须转到持久浏览器会话轨道；项目所有者的持续执行授权与仍保留的硬边界见 [`docs/NEXT_SESSION_HANDOFF.md`](./docs/NEXT_SESSION_HANDOFF.md)。
 
@@ -71,11 +71,11 @@ dotnet test .\CFDServiceBlackbox.sln -c Release --no-build --no-restore
 
 这些命令只做离线质量验证，不启动服务、不创建 run、不访问正式入口，也不构成现场 PASS。
 
-`status-portal/` 是独立的只读 React 构建，`src/CFDServiceBlackbox.StatusPortal/` 是独立的 43121 状态投影进程。它从同一份后台运行历史投影最近一次 `automated-suite-v1` 定时验收结果，并按登记映射回填七类细分状态；`monitor-suite-v1` 优先，未覆盖的细分再补充后台最近可验证场景结果，认证浏览器脱敏摘要仍以独立面板显示。认证面板不计入七类总状态，也不执行或调度测试。`scripts/Publish-CFDStatusPortal.ps1` 生成不含控制面 apphost 的独立候选/正式包，`scripts/Test-CFDStatusPortalDeployment.ps1` 从本机或批准的内网机器验证公共 DTO、写方法拒绝、敏感字段和端口隔离；这些工具都不会创建 run 或访问正式目标。部署、反向代理白名单和状态口径见 [`docs/operations/STATUS_PORTAL.md`](./docs/operations/STATUS_PORTAL.md)。
+`status-portal/` 是独立的 React 构建，`src/CFDServiceBlackbox.StatusPortal/` 是独立的 43121 状态投影进程。它从同一份后台运行历史投影最近一次 `automated-suite-v1` 定时验收结果，并按登记映射回填七类细分状态；`monitor-suite-v1` 优先，未覆盖的细分再补充后台最近可验证场景结果，认证浏览器脱敏摘要仍以独立面板显示。页面只提供固定的一键测试，不接受任意场景、地址、Header 或正文；刷新只恢复状态和冷却，不会重复启动。`scripts/Publish-CFDStatusPortal.ps1` 生成不含控制面 apphost 的独立候选/正式包，`scripts/Test-CFDStatusPortalDeployment.ps1` 从本机或批准的内网机器验证公共 DTO、固定一键测试路径、其他写方法拒绝、敏感字段和端口隔离。部署、反向代理白名单和状态口径见 [`docs/operations/STATUS_PORTAL.md`](./docs/operations/STATUS_PORTAL.md)。
 
 ## 默认安全态启动
 
-日常从根目录运行统一启动器，它会依次启动或安全复用 `43120` 后台和 `43121` 只读状态门户。启动前先检查两个端口；已有监听时必须核对 PID、可执行路径和命令行，未知进程不得终止，本项目已有健康进程不得重复启动。需要仅调试后台时，才单独运行 `Start-CFDServiceBlackboxBackend.ps1`。
+日常从根目录运行统一启动器，它会依次启动或安全复用 `43120` 后台和 `43121` 状态门户。启动前先检查两个端口；已有监听时必须核对 PID、可执行路径和命令行，未知进程不得终止，本项目已有健康进程不得重复启动。需要仅调试后台时，才单独运行 `Start-CFDServiceBlackboxBackend.ps1`。
 
 如果要运行受保护的认证浏览器场景，请在启动后台时显式传入与认证监测相同的绝对 Profile 路径：
 

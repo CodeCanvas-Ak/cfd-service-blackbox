@@ -10,7 +10,7 @@ import {
   RotateCcw,
   ShieldCheck,
 } from "lucide-react";
-import { CHECK_KEYS, type CheckKey, type CheckSummary, type StatusHistoryDay, type StatusOverview } from "./api";
+import { CHECK_KEYS, getQuickTestRun, getQuickTestStatus, QuickTestApiError, startQuickTest, type CheckKey, type CheckSummary, type StatusHistoryDay, type StatusOverview } from "./api";
 import { CheckDetailDialog } from "./components/CheckDetailDialog";
 import {
   AuthenticationDetailDialog,
@@ -292,6 +292,11 @@ function StatusHistorySection({ overviewDays, checks, authenticatedBrowser, stal
 
 export function App() {
   const { data, error, initialLoading, refreshing, refresh } = useStatusOverview();
+  const [quickTestState, setQuickTestState] = useState<"idle" | "starting" | "running">("idle");
+  const [quickTestStatusLoading, setQuickTestStatusLoading] = useState(true);
+  const [quickTestCooldownUntil, setQuickTestCooldownUntil] = useState<number | null>(null);
+  const [quickTestNow, setQuickTestNow] = useState(() => Date.now());
+  const [quickTestMessage, setQuickTestMessage] = useState<string | null>(null);
   const [aiPage, setAiPage] = useState(() => window.location.hash === "#ai-status");
   const [selectedCheck, setSelectedCheck] = useState<CheckKey | null>(null);
   const [selectedHistory, setSelectedHistory] = useState<{
@@ -302,6 +307,72 @@ export function App() {
   const closeDialog = useCallback(() => setSelectedCheck(null), []);
   const closeHistoryDay = useCallback(() => setSelectedHistory(null), []);
   const closeAuthenticationDialog = useCallback(() => setAuthenticationOpen(false), []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void getQuickTestStatus().then((status) => {
+      if (!cancelled && status.retry_after_seconds > 0)
+        setQuickTestCooldownUntil(Date.now() + status.retry_after_seconds * 1000);
+    }).catch(() => {
+      // The POST endpoint remains authoritative if the advisory status read fails.
+    }).finally(() => {
+      if (!cancelled) setQuickTestStatusLoading(false);
+    });
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    if (!quickTestCooldownUntil) return;
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      setQuickTestNow(now);
+      if (now >= quickTestCooldownUntil) setQuickTestCooldownUntil(null);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [quickTestCooldownUntil]);
+
+  const quickTestCooldownSeconds = quickTestCooldownUntil
+    ? Math.max(0, Math.ceil((quickTestCooldownUntil - quickTestNow) / 1000))
+    : 0;
+  const quickTestLabel = quickTestStatusLoading
+    ? "正在读取…"
+    : quickTestState === "starting"
+      ? "正在启动…"
+      : quickTestState === "running"
+        ? "检查进行中…"
+        : quickTestCooldownSeconds > 0
+          ? `冷却中（${quickTestCooldownSeconds} 秒）`
+          : "运行一键测试";
+  const quickTestDisabled = quickTestStatusLoading || quickTestState !== "idle" || quickTestCooldownSeconds > 0;
+
+  const runQuickTest = useCallback(async () => {
+    if (quickTestDisabled) return;
+    setQuickTestMessage(null);
+    setQuickTestState("starting");
+    try {
+      const started = await startQuickTest();
+      setQuickTestCooldownUntil(Date.now() + 5 * 60 * 1000);
+      setQuickTestState("running");
+      let current = started;
+      for (let attempt = 0; attempt < 180; attempt += 1) {
+        const state = String(current.state ?? "").toUpperCase();
+        if (state && !["PENDING", "RUNNING", "CHECKING", "QUEUED"].includes(state)) break;
+        await new Promise((resolve) => window.setTimeout(resolve, 1000));
+        current = await getQuickTestRun(started.run_id);
+      }
+      const finalState = String(current.state ?? "").toUpperCase();
+      setQuickTestMessage(finalState === "PASSED" ? "一键测试已完成，最近状态已更新。" : "一键测试已完成，请查看最新状态。" );
+      await refresh();
+    } catch (requestError) {
+      if (requestError instanceof QuickTestApiError && requestError.status === 429) {
+        const seconds = Math.max(1, requestError.retryAfterSeconds ?? 300);
+        setQuickTestCooldownUntil(Date.now() + seconds * 1000);
+      }
+      setQuickTestMessage(requestError instanceof Error ? requestError.message : "一键测试启动失败，请稍后重试。");
+    } finally {
+      setQuickTestState("idle");
+    }
+  }, [quickTestDisabled, refresh]);
 
   useEffect(() => {
     const onHashChange = () => setAiPage(window.location.hash === "#ai-status");
@@ -318,7 +389,7 @@ export function App() {
   if (initialLoading && !data) {
     return (
       <div className="portal-shell">
-        <SiteHeader refreshing={refreshing} />
+        <SiteHeader refreshing={refreshing} onQuickTest={() => void runQuickTest()} quickTestDisabled={quickTestDisabled} quickTestLabel={quickTestLabel} quickTestBusy={quickTestState !== "idle"} />
         <PortalSkeleton />
       </div>
     );
@@ -327,7 +398,7 @@ export function App() {
   if (!data) {
     return (
       <div className="portal-shell">
-        <SiteHeader refreshing={refreshing} />
+        <SiteHeader refreshing={refreshing} onQuickTest={() => void runQuickTest()} quickTestDisabled={quickTestDisabled} quickTestLabel={quickTestLabel} quickTestBusy={quickTestState !== "idle"} />
         <main className="portal-main error-page">
           <div className="error-panel" role="alert">
             <span className="error-icon"><Activity aria-hidden="true" size={25} /></span>
@@ -402,8 +473,9 @@ export function App() {
 
   return (
     <div className="portal-shell">
-      <SiteHeader refreshing={refreshing} />
+      <SiteHeader onQuickTest={() => void runQuickTest()} quickTestDisabled={quickTestDisabled} quickTestLabel={quickTestLabel} quickTestBusy={quickTestState !== "idle"} refreshing={refreshing} />
       <main className="portal-main">
+        {quickTestMessage ? <div className="quick-test-notice" role="status">{quickTestMessage}<button type="button" onClick={() => setQuickTestMessage(null)}>关闭</button></div> : null}
         {stale ? (
           <div className="stale-notice" role="alert">
             <span>当前无法确认最新状态，页面正保留上一次记录。</span>
@@ -511,8 +583,13 @@ export function App() {
   );
 }
 
-function SiteHeader({ refreshing }: { refreshing: boolean }) {
-  const controlPlaneUrl = `${window.location.protocol}//${window.location.hostname}:43120/#overview`;
+function SiteHeader({ refreshing, onQuickTest, quickTestDisabled = false, quickTestBusy = false, quickTestLabel = "运行一键测试" }: {
+  refreshing: boolean;
+  onQuickTest?: () => void;
+  quickTestDisabled?: boolean;
+  quickTestBusy?: boolean;
+  quickTestLabel?: string;
+}) {
   return (
     <header className="site-header">
       <div className="site-header-inner">
@@ -524,9 +601,7 @@ function SiteHeader({ refreshing }: { refreshing: boolean }) {
           </span>
         </a>
         <div className="site-header-actions">
-          <a className="quick-test-link" href={controlPlaneUrl} aria-label="打开一键运行测试">
-            一键运行测试
-          </a>
+          {onQuickTest ? <button type="button" className="header-quick-test-button" onClick={onQuickTest} disabled={quickTestDisabled} aria-busy={quickTestBusy}>{quickTestLabel}</button> : null}
           <span className={`refresh-indicator${refreshing ? " is-active" : ""}`} aria-live="polite">
             <span aria-hidden="true" />
             {refreshing ? "正在更新" : "每 30 秒更新"}
