@@ -512,6 +512,7 @@ export function App() {
 }
 
 function SiteHeader({ refreshing }: { refreshing: boolean }) {
+  const controlPlaneUrl = `${window.location.protocol}//${window.location.hostname}:43120/#overview`;
   return (
     <header className="site-header">
       <div className="site-header-inner">
@@ -523,6 +524,9 @@ function SiteHeader({ refreshing }: { refreshing: boolean }) {
           </span>
         </a>
         <div className="site-header-actions">
+          <a className="quick-test-link" href={controlPlaneUrl} aria-label="打开一键运行测试">
+            一键运行测试
+          </a>
           <span className={`refresh-indicator${refreshing ? " is-active" : ""}`} aria-live="polite">
             <span aria-hidden="true" />
             {refreshing ? "正在更新" : "每 30 秒更新"}

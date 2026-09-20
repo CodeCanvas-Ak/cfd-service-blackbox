@@ -165,6 +165,7 @@ describe("status portal", () => {
     expect(screen.getByText("2 / 3", { selector: "strong" })).toBeInTheDocument();
     expect(screen.getByText("正常结果 / 全部结果")).toBeInTheDocument();
     expect(screen.getByText("均就绪", { selector: "strong" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "打开一键运行测试" })).toHaveAttribute("href", "http://localhost:43120/#overview");
     expect(screen.getAllByText("SSO 登录认证")).toHaveLength(2);
     expect(within(screen.getByRole("button", { name: "查看SSO 登录认证详情" })).getByText("正常")).toBeInTheDocument();
     expect(screen.queryByText("无需输入")).not.toBeInTheDocument();
