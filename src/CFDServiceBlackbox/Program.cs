@@ -485,6 +485,16 @@ app.MapPost("/api/quick-test", async (
     }
 }).WithName("CreateQuickTest");
 
+app.MapGet("/api/quick-test/status", (QuickTestThrottle throttle) =>
+{
+    var status = throttle.GetStatus();
+    return Results.Ok(new
+    {
+        available = status.Allowed,
+        retry_after_seconds = status.RetryAfterSeconds
+    });
+}).WithName("GetQuickTestStatus");
+
 app.MapGet("/api/runs", async (
     HttpRequest request,
     IBlackboxRunManager runs,

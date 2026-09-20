@@ -11,6 +11,7 @@ import type {
   BlackboxHistoryQuery,
   BlackboxRun,
   BlackboxRunRequest,
+  QuickTestStatus,
   BlackboxScenario,
   BlackboxSchedule,
   BlackboxScheduleOccurrence,
@@ -23,6 +24,7 @@ import type {
 
 export const blackboxApi = {
   getStatus: () => requestJson<BlackboxStatus>("/api/status"),
+  getQuickTestStatus: () => requestJson<QuickTestStatus>("/api/quick-test/status"),
   getAuthMonitorStatus: async (): Promise<AuthMonitorStatus> => {
     const payload = await requestJson<unknown>("/api/auth-monitor/status");
     if (!isAuthMonitorStatus(payload)) throw new Error("服务返回的认证监测摘要不完整。");
@@ -109,6 +111,12 @@ export const blackboxApi = {
     if (!isBlackboxRun(run)) {
       throw new Error("服务返回的运行摘要不完整。");
     }
+    return run;
+  },
+  startQuickTest: async (): Promise<BlackboxRun> => {
+    const payload = await requestJson<unknown>("/api/quick-test", { method: "POST" });
+    const run = isRecord(payload) && isRecord(payload.run) ? payload.run : payload;
+    if (!isBlackboxRun(run)) throw new Error("服务返回的一键测试摘要不完整。");
     return run;
   },
   cancelRun: (runId: string) => requestJson<BlackboxCancelResult>(`/api/runs/${encodeURIComponent(runId)}/cancel`, { method: "POST" }),

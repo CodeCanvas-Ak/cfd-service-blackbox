@@ -35,6 +35,25 @@ public sealed class QuickTestThrottle(TimeProvider clock)
         }
     }
 
+    public QuickTestAdmission GetStatus()
+    {
+        lock (gate)
+        {
+            var now = clock.GetUtcNow();
+            if (reservationActive)
+                return new(false, 1);
+
+            if (lastAcceptedAtUtc is { } acceptedAt)
+            {
+                var remaining = Cooldown - (now - acceptedAt);
+                if (remaining > TimeSpan.Zero)
+                    return new(false, Math.Max(1, (int)Math.Ceiling(remaining.TotalSeconds)));
+            }
+
+            return new(true, 0);
+        }
+    }
+
     public void Commit()
     {
         lock (gate)

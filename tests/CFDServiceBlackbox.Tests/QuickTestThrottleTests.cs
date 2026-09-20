@@ -36,6 +36,23 @@ public sealed class QuickTestThrottleTests
         Assert.True(throttle.TryReserve().Allowed);
     }
 
+    [Fact]
+    public void Status_exposes_the_same_cooldown_without_reserving_a_second_run()
+    {
+        var clock = new ManualTimeProvider(DateTimeOffset.Parse("2026-09-20T00:00:00Z"));
+        var throttle = new QuickTestThrottle(clock);
+
+        Assert.Equal(new QuickTestAdmission(true, 0), throttle.GetStatus());
+
+        Assert.True(throttle.TryReserve().Allowed);
+        Assert.Equal(new QuickTestAdmission(false, 1), throttle.GetStatus());
+        throttle.Commit();
+
+        Assert.Equal(new QuickTestAdmission(false, 300), throttle.GetStatus());
+        clock.Advance(TimeSpan.FromMinutes(5));
+        Assert.Equal(new QuickTestAdmission(true, 0), throttle.GetStatus());
+    }
+
     private sealed class ManualTimeProvider(DateTimeOffset now) : TimeProvider
     {
         private DateTimeOffset current = now;
