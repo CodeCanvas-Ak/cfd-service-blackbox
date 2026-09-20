@@ -270,6 +270,36 @@ public sealed class StatusSnapshotAggregatorTests
     }
 
     [Fact]
+    public void Failed_full_check_keeps_healthy_component_cards_healthy()
+    {
+        var batchEnded = Now.AddMinutes(30);
+        var full = new RunnerRunSource
+        {
+            ScenarioId = "service.blackbox.full-check-suite.v1",
+            State = "FAILED",
+            StartedAtUtc = batchEnded.AddMinutes(-2),
+            EndedAtUtc = batchEnded,
+            EvidenceIntegrity = "VERIFIED",
+            Steps =
+            [
+                new RunnerStepSource { CaseId = "AI-P021-CONNECTIVITY", State = "PASSED" },
+                new RunnerStepSource { CaseId = "R2-P020-SKILL-PACKAGE", State = "PASSED" },
+                new RunnerStepSource { CaseId = "A2-P016-ORCHESTRATION", State = "FAILED" }
+            ],
+            Provenance = new RunnerProvenanceSource { RunOrigin = "MANUAL" }
+        };
+
+        var overview = Aggregate(Source([full]));
+
+        Assert.Equal(PublicStatusState.HEALTHY,
+            overview.Checks.Single(check => check.Key == "ai-service-connectivity").State);
+        Assert.Equal(PublicStatusState.HEALTHY,
+            overview.Checks.Single(check => check.Key == "skill-package").State);
+        Assert.Equal(PublicStatusState.ATTENTION,
+            overview.Checks.Single(check => check.Key == "ai-session").State);
+    }
+
+    [Fact]
     public void Full_check_suite_does_not_fall_back_to_batch_duration_when_step_duration_is_missing()
     {
         var full = new RunnerRunSource
