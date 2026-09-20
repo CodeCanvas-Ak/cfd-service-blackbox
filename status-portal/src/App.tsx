@@ -137,11 +137,15 @@ function AiConnectivitySummary({ check, stale }: { check: CheckSummary; stale: b
   );
 }
 
-function AiStatusPage({ check, stale, onRefresh, refreshing }: {
+function AiStatusPage({ check, stale, onRefresh, refreshing, onQuickTest, quickTestDisabled, quickTestBusy, quickTestLabel }: {
   check: CheckSummary;
   stale: boolean;
   onRefresh: () => void;
   refreshing: boolean;
+  onQuickTest: () => void;
+  quickTestDisabled: boolean;
+  quickTestBusy: boolean;
+  quickTestLabel: string;
 }) {
   const [selectedDay, setSelectedDay] = useState<StatusHistoryDay | null>(null);
   const state = stale ? "UNKNOWN" : check.state;
@@ -154,7 +158,13 @@ function AiStatusPage({ check, stale, onRefresh, refreshing }: {
     : check.reason || "AI 服务连通性检查已完成。";
   return (
     <div className="portal-shell">
-      <SiteHeader refreshing={refreshing} />
+      <SiteHeader
+        refreshing={refreshing}
+        onQuickTest={onQuickTest}
+        quickTestDisabled={quickTestDisabled}
+        quickTestBusy={quickTestBusy}
+        quickTestLabel={quickTestLabel}
+      />
       <main className="portal-main ai-status-page">
         <a className="back-link" href="/">← 返回服务状态</a>
         <section className={`status-hero status-hero--${STATE_PRESENTATION[state].tone}`} aria-labelledby="ai-status-title">
@@ -416,7 +426,18 @@ export function App() {
 
   const stale = Boolean(error) || !data.source_available;
   if (aiPage) {
-    return <AiStatusPage check={aiCheck} stale={stale} onRefresh={() => void refresh()} refreshing={refreshing} />;
+    return (
+      <AiStatusPage
+        check={aiCheck}
+        stale={stale}
+        onRefresh={() => void refresh()}
+        refreshing={refreshing}
+        onQuickTest={() => void runQuickTest()}
+        quickTestDisabled={quickTestDisabled}
+        quickTestBusy={quickTestState !== "idle"}
+        quickTestLabel={quickTestLabel}
+      />
+    );
   }
   const scheduledPlan = data.scheduled_plan;
   const terminalScheduledPlan = scheduledPlan?.state === "HEALTHY" || scheduledPlan?.state === "ATTENTION"
