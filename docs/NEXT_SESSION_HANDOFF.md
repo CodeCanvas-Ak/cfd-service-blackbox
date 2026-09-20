@@ -240,3 +240,9 @@
 - 允许的门户控制路径仅为 `GET /api/quick-test/status`、空请求体 `POST /api/quick-test` 和 GUID `GET /api/runs/{runId}`；不接受 scenario、URL、Header、Command 或请求体，其他写方法仍返回 405。IIS/ARR 示例与部署自测已同步该白名单。
 - 前台刷新会读取后台冷却状态并恢复“冷却中（N 秒）”；本轮未通过门户实际启动新的完整 run，仅验证了 43121 状态代理、请求体拒绝、其他写方法拒绝和新构建资源。
 - 验证：状态门户 Vitest `66/66`、前端 typecheck/lint/build、状态门户部署工具离线自测、解决方案 Release build（0 warning/0 error）与 test（主项目 `273` 通过、`18` 项既有显式跳过；状态门户 `69` 通过）均通过；43121 已核对为本项目 Debug 进程并重启加载新资源。实现提交 `a056687`，随后补齐 AI 状态页同样保留一键测试按钮。
+
+## 25. 2026-09-20 最近批次状态卡口径修正
+
+- 发现“运行与证据”卡片把后台全局 `environment_ready` / 运行环境 `DEGRADED` 直接展示成“部分需关注”，即使最近一次 8 项公开检查全部 `HEALTHY` 且 `evidence_healthy=true`。根因是旧调度/运行条件与最新手动批次共用一个展示结论。
+- 前端现在优先按最近 8 项公开检查的状态和证据判断该卡片：全部正常且证据有效显示“均就绪”；仍保留状态未知、部分结果和证据异常的提示。后台整体状态字段不被篡改，详情与历史仍可继续显示旧调度需复核事实。
+- 新增回归测试覆盖“旧运行环境降级 + 最新批次全部正常”的场景；状态门户 Vitest `67/67`、typecheck/lint/build 通过。当前实机接口核对为 `latest_checks_healthy=true`、`evidence_healthy=true`，页面卡片预期“均就绪”。提交 `b864d05`。
