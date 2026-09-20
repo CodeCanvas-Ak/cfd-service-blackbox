@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
+import { useEffect } from "react";
 import {
   Activity,
   CalendarClock,
@@ -66,7 +67,7 @@ function LatestCheckResults({ checks, authenticatedBrowser, stale, onOpen, onOpe
       <div className="section-heading">
         <div>
           <p className="eyebrow">各项最近有效结果</p>
-          <h2 id="latest-checks-title">九项检查结果</h2>
+          <h2 id="latest-checks-title">八项基础检查结果</h2>
           <p className="section-note">
             {hasIndependentResults
               ? "未纳入最近完整批次的项目保留真实时间。"
@@ -84,7 +85,7 @@ function LatestCheckResults({ checks, authenticatedBrowser, stale, onOpen, onOpe
               </span>
               <span className="latest-check-meta">
                 <span>{formatDateTime(check.checked_at_utc)}{checkSourceLabel(check.source_kind) ? ` · ${checkSourceLabel(check.source_kind)}` : ""}</span>
-                <StateMark state={stale ? "UNKNOWN" : check.state} compact />
+              <StateMark state={stale ? "UNKNOWN" : check.state} compact labelOverride={!stale && !check.checked_at_utc ? "尚未测试" : undefined} />
               </span>
               <ChevronRight className="latest-check-chevron" aria-hidden="true" size={18} />
             </button>
@@ -111,6 +112,96 @@ function LatestCheckResults({ checks, authenticatedBrowser, stale, onOpen, onOpe
         </li>
       </ol>
     </section>
+  );
+}
+
+function AiConnectivitySummary({ check, stale }: { check: CheckSummary; stale: boolean }) {
+  const state = stale ? "UNKNOWN" : check.state;
+  const hasResult = Boolean(check.checked_at_utc) && !stale;
+  return (
+    <section className="ai-connectivity-summary" aria-labelledby="ai-summary-title">
+      <div className="section-heading">
+        <div>
+          <p className="eyebrow">独立状态</p>
+          <h2 id="ai-summary-title">AI 服务连通性</h2>
+          <p className="section-note">自动化检测仍会随完整检查执行，这里单独展示最近状态和历史。</p>
+        </div>
+        <a className="text-link" href="#ai-status">查看详细</a>
+      </div>
+      <div className="ai-summary-card">
+        <div className="ai-summary-copy">
+          <strong>{hasResult ? check.reason || "最近一次检查已完成。" : "尚未获得有效检查结果。"}</strong>
+          <span>{formatDateTime(check.checked_at_utc)}</span>
+        </div>
+        <StateMark state={state} labelOverride={!stale && !hasResult ? "尚未测试" : undefined} />
+      </div>
+    </section>
+  );
+}
+
+function AiStatusPage({ check, stale, onRefresh, refreshing }: {
+  check: CheckSummary;
+  stale: boolean;
+  onRefresh: () => void;
+  refreshing: boolean;
+}) {
+  const [selectedDay, setSelectedDay] = useState<StatusHistoryDay | null>(null);
+  const state = stale ? "UNKNOWN" : check.state;
+  const days = check.history_days ?? [];
+  const closeDay = useCallback(() => setSelectedDay(null), []);
+  const hasResult = Boolean(check.checked_at_utc);
+  const headline = stale ? "暂时无法确认 AI 服务状态" : !hasResult ? "尚未测试 AI 服务" : STATE_PRESENTATION[state].label;
+  const summary = stale
+    ? "状态服务暂时不可用，页面保留为不可确认状态。"
+    : check.reason || "AI 服务连通性检查已完成。";
+  return (
+    <div className="portal-shell">
+      <SiteHeader refreshing={refreshing} />
+      <main className="portal-main ai-status-page">
+        <a className="back-link" href="/">← 返回服务状态</a>
+        <section className={`status-hero status-hero--${STATE_PRESENTATION[state].tone}`} aria-labelledby="ai-status-title">
+          <div className="hero-copy">
+            <p className="eyebrow">AI 服务连通性</p>
+            <StateMark state={state} labelOverride={!stale && !hasResult ? "尚未测试" : undefined} />
+            <h1 id="ai-status-title">{headline}</h1>
+            <p>{summary}</p>
+          </div>
+          <dl className="freshness-panel">
+            <div><dt>最近检查</dt><dd>{formatDateTime(check.checked_at_utc)}</dd></div>
+            <div><dt>检查来源</dt><dd>完整自动化检查</dd></div>
+          </dl>
+        </section>
+        {stale ? (
+          <div className="stale-notice" role="alert">
+            <span>当前无法确认最新状态，页面正保留上一次记录。</span>
+            <button type="button" onClick={onRefresh} disabled={refreshing}><RotateCcw aria-hidden="true" size={15} />{refreshing ? "正在重试" : "立即重试"}</button>
+          </div>
+        ) : null}
+        <section className="ai-history-section" aria-labelledby="ai-history-title">
+          <div className="section-heading">
+            <div><p className="eyebrow">状态历史</p><h2 id="ai-history-title">最近 14 天 AI 服务状态</h2><p className="section-note">点击任意日期查看当天的详细结果。</p></div>
+          </div>
+          <div className="status-history-panel ai-history-panel">
+            <HistoryBar days={days} stale={stale} label="AI 服务连通性" onDayClick={setSelectedDay} />
+          </div>
+        </section>
+        <section className="ai-status-note" aria-label="AI 状态说明">
+          <h2>关于这项检查</h2>
+          <p>这项检查只验证登记的 AI 服务是否能够返回可验证的文字结果，不代表其他 AI 功能或外部服务的整体可用性。</p>
+        </section>
+      </main>
+      {selectedDay ? (
+        <DayHistoryDialog
+          day={selectedDay}
+          checks={[check]}
+          authenticatedBrowser={null}
+          selectedCheckKey="ai-service-connectivity"
+          stale={stale}
+          includeAi
+          onClose={closeDay}
+        />
+      ) : null}
+    </div>
   );
 }
 
@@ -173,7 +264,11 @@ function StatusHistorySection({ overviewDays, checks, authenticatedBrowser, stal
             <details className="component-history" key={history.key}>
               <summary>
                 <span className="component-history-name">{history.name}</span>
-                <StateMark state={stale ? "UNKNOWN" : history.state} compact />
+                <StateMark
+                  state={stale ? "UNKNOWN" : history.state}
+                  compact
+                  labelOverride={!stale && history.days.length > 0 && history.days.every((day) => day.total_runs === 0) ? "尚未测试" : undefined}
+                />
                 <span className="component-history-count">
                   {history.days.reduce((count, day) => count + day.total_runs, 0)} 次
                 </span>
@@ -199,6 +294,7 @@ function StatusHistorySection({ overviewDays, checks, authenticatedBrowser, stal
 
 export function App() {
   const { data, error, initialLoading, refreshing, refresh } = useStatusOverview();
+  const [aiPage, setAiPage] = useState(() => window.location.hash === "#ai-status");
   const [selectedCheck, setSelectedCheck] = useState<CheckKey | null>(null);
   const [selectedHistory, setSelectedHistory] = useState<{
     day: StatusHistoryDay;
@@ -209,10 +305,18 @@ export function App() {
   const closeHistoryDay = useCallback(() => setSelectedHistory(null), []);
   const closeAuthenticationDialog = useCallback(() => setAuthenticationOpen(false), []);
 
-  const checks = useMemo(() => {
+  useEffect(() => {
+    const onHashChange = () => setAiPage(window.location.hash === "#ai-status");
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
+
+  const allChecks = useMemo(() => {
     const byKey = new Map(data?.checks.map((check) => [check.key, check]));
     return CHECK_KEYS.map((key) => byKey.get(key) ?? UNKNOWN_CHECK(key));
   }, [data]);
+  const aiCheck = allChecks.find((check) => check.key === "ai-service-connectivity") ?? UNKNOWN_CHECK("ai-service-connectivity");
+  const checks = allChecks.filter((check) => check.key !== "ai-service-connectivity");
   if (initialLoading && !data) {
     return (
       <div className="portal-shell">
@@ -242,6 +346,9 @@ export function App() {
   }
 
   const stale = Boolean(error) || !data.source_available;
+  if (aiPage) {
+    return <AiStatusPage check={aiCheck} stale={stale} onRefresh={() => void refresh()} refreshing={refreshing} />;
+  }
   const scheduledPlan = data.scheduled_plan;
   const terminalScheduledPlan = scheduledPlan?.state === "HEALTHY" || scheduledPlan?.state === "ATTENTION"
     ? scheduledPlan
@@ -350,6 +457,8 @@ export function App() {
           onOpenAuthentication={() => setAuthenticationOpen(true)}
         />
 
+        <AiConnectivitySummary check={aiCheck} stale={stale} />
+
         <StatusHistorySection
           overviewDays={data.history_days ?? []}
           checks={checks}
@@ -397,6 +506,7 @@ export function App() {
           selectedCheckKey={selectedHistory.selectedCheckKey}
           stale={stale}
           onClose={closeHistoryDay}
+          includeAi={false}
         />
       ) : null}
     </div>

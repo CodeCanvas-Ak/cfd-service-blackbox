@@ -27,6 +27,7 @@ import { useActiveRunPolling } from "./hooks/useActiveRunPolling";
 import { blockedReasonLabels, countStepStates, formatDateTime, formatDuration, getStateLabel, isTerminalState, normalizeState, sortRuns } from "./constants/states";
 import { AutomatedSuiteScheduleId } from "./api/types";
 import { blackboxApi } from "./api/blackboxApi";
+import { ApiError } from "./api/client";
 import { AuthenticatedMonitorStatus } from "./features/authentication/AuthenticatedMonitorStatus";
 import { isAuthenticatedBrowserSessionReady, isScenarioEnabledForSession } from "./features/authentication/authenticationGate";
 
@@ -70,6 +71,9 @@ function Dashboard() {
   const [startedTo, setStartedTo] = useState("");
   const [pendingScenarioId, setPendingScenarioId] = useState<string | null>(null);
   const [runAllActive, setRunAllActive] = useState(false);
+  const [quickTestState, setQuickTestState] = useState<"idle" | "starting" | "running">("idle");
+  const [quickTestCooldownUntil, setQuickTestCooldownUntil] = useState<number | null>(null);
+  const [quickTestNow, setQuickTestNow] = useState(() => Date.now());
   const [actionError, setActionError] = useState<string | null>(null);
   const [refreshedAt, setRefreshedAt] = useState<string | null>(null);
   const activeId = status.data?.active_run_id;
@@ -106,6 +110,13 @@ function Dashboard() {
   const targetReady = targetAccessAuthorized && targetServiceConfigured;
   const gateReason = status.data?.readonly_access_blocked_reason ? blockedReasonLabels[status.data.readonly_access_blocked_reason] || "Executor/Command 场景当前未获授权。" : status.data?.target_access_blocked_reason ? blockedReasonLabels[status.data.target_access_blocked_reason] || "当前目标访问未获授权。" : null;
   const statusMessage = status.error ? (status.data ? "本次读取失败，以下指标保留上次已读取状态。" : status.error instanceof Error ? status.error.message : "本机服务状态读取失败。") : gateReason || "状态、场景和历史均通过同源 API 读取。";
+  const quickTestCooldownSeconds = quickTestCooldownUntil ? Math.max(0, Math.ceil((quickTestCooldownUntil - quickTestNow) / 1000)) : 0;
+
+  useEffect(() => {
+    if (!quickTestCooldownUntil) return;
+    const timer = window.setInterval(() => setQuickTestNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [quickTestCooldownUntil]);
 
   useEffect(() => {
     if (activeQuery.data && isTerminalState(activeQuery.data.state)) {
@@ -138,6 +149,43 @@ function Dashboard() {
 
   const refresh = async () => { setActionError(null); const results = await Promise.allSettled([status.refetch(), authMonitor.refetch(), scenarios.refetch(), runsQuery.refetch(), historyQuery.refetch(), schedules.refetch(), acceptanceBatches.refetch()]); if (results.some((result) => result.status === "rejected" || result.value.isError)) setActionError("最新数据读取失败，请稍后重试。"); else setRefreshedAt(new Date().toLocaleTimeString("zh-CN", { hour12: false })); };
   const runScenario = (id: string) => { if (activeId || pendingScenarioId || runAllActive || createRun.isPending) return; setActionError(null); setPendingScenarioId(id); void createRun.mutateAsync({ scenario_id: id }).then((run) => { setSelectedRunSnapshot(run); setSelectedRunId(run.run_id); }).catch((error: unknown) => setActionError(error instanceof Error ? error.message : "创建运行失败，请稍后重试。")).finally(() => setPendingScenarioId(null)); };
+  const runQuickTest = async () => {
+    if (activeId || pendingScenarioId || runAllActive || createRun.isPending || quickTestState !== "idle" || quickTestCooldownSeconds > 0) return;
+    setActionError(null);
+    setQuickTestState("starting");
+    try {
+      const started = await blackboxApi.startQuickTest();
+      setQuickTestCooldownUntil(Date.now() + 5 * 60 * 1000);
+      setSelectedRunSnapshot(started);
+      setSelectedRunId(started.run_id);
+      setQuickTestState("running");
+      let current = started;
+      while (!isTerminalState(current.state)) {
+        await new Promise((resolve) => window.setTimeout(resolve, 800));
+        const refreshed = await blackboxApi.getRun(started.run_id);
+        if (!refreshed) throw new Error("一键测试结果暂时无法读取。");
+        current = refreshed;
+        setSelectedRunSnapshot(current);
+      }
+      if (normalizeState(current.state) !== "PASSED") {
+        setActionError(`一键测试已结束：${current.message || "本次完整检查需要关注。"}`);
+      }
+      try {
+        await blackboxApi.runAuthMonitor();
+      } catch (error: unknown) {
+        setActionError((message) => message || (error instanceof Error ? `完整检查已结束，但 SSO 登录认证检测未启动：${error.message}` : "完整检查已结束，但 SSO 登录认证检测未启动。"));
+      }
+    } catch (error: unknown) {
+      if (error instanceof ApiError && error.status === 429) {
+        const retryAfter = typeof error.payload?.retry_after_seconds === "number" ? error.payload.retry_after_seconds : 300;
+        setQuickTestCooldownUntil(Date.now() + Math.max(1, retryAfter) * 1000);
+      }
+      setActionError(error instanceof Error ? error.message : "一键测试启动失败，请稍后重试。");
+    } finally {
+      setQuickTestState("idle");
+      await Promise.all([runsQuery.refetch(), historyQuery.refetch(), status.refetch(), authMonitor.refetch(), scenarios.refetch(), acceptanceBatches.refetch()]);
+    }
+  };
   const runAllScenarios = async () => {
     if (activeId || pendingScenarioId || runAllActive || createRun.isPending || !suiteScenario) return;
     const includedIds = new Set(suiteScenario.included_scenario_ids || []);
@@ -213,7 +261,9 @@ function Dashboard() {
     window.scrollTo({ top: 0, behavior: "auto" });
   };
 
-  return <AppShell activeSection={activeSection} onNavigate={navigateSection} onRefresh={refresh} refreshing={status.isFetching || authMonitor.isFetching || scenarios.isFetching || runsQuery.isFetching || historyQuery.isFetching || schedules.isFetching || acceptanceBatches.isFetching} lastUpdated={refreshedAt ? `更新时间 ${refreshedAt}` : undefined}>
+  const quickTestLabel = quickTestState === "starting" ? "正在启动…" : quickTestState === "running" ? "一键测试进行中" : quickTestCooldownSeconds > 0 ? `冷却中（${quickTestCooldownSeconds} 秒）` : "运行一键测试";
+  const quickTestDisabled = Boolean(activeId || pendingScenarioId || runAllActive || createRun.isPending || quickTestState !== "idle" || quickTestCooldownSeconds > 0 || !suiteScenario);
+  return <AppShell activeSection={activeSection} onNavigate={navigateSection} onQuickTest={() => void runQuickTest()} quickTestDisabled={quickTestDisabled} quickTestBusy={quickTestState !== "idle"} quickTestLabel={quickTestLabel} onRefresh={refresh} refreshing={status.isFetching || authMonitor.isFetching || scenarios.isFetching || runsQuery.isFetching || historyQuery.isFetching || schedules.isFetching || acceptanceBatches.isFetching} lastUpdated={refreshedAt ? `更新时间 ${refreshedAt}` : undefined}>
     {actionError && <div className="inline-alert" role="alert"><CircleAlert size={16} /><span>{actionError}</span><button type="button" className="button-quiet" onClick={() => setActionError(null)}>关闭</button></div>}
     <div className="module-page" hidden={activeSection !== "overview"}>
     <section id="overview" className="page-intro"><div><span className="eyebrow">QUALITY OVERVIEW</span><h1>质量总览</h1></div></section>

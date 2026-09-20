@@ -1,6 +1,7 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
+import { blackboxApi } from "./api/blackboxApi";
 
 const hookMocks = vi.hoisted(() => ({
   status: vi.fn(),
@@ -306,5 +307,20 @@ describe("ProofBoard enhancement regressions", () => {
     expect(hookMocks.runHistory).toHaveBeenLastCalledWith(expect.objectContaining({
       started_to_utc: "2026-08-26T12:34:59.999Z",
     }));
+  });
+
+  it("starts the fixed full-check suite from the top-bar quick test action", async () => {
+    const suite = { id: "service.blackbox.full-check-suite.v1", title: "完整检查", is_suite: true, enabled: true, case_ids: [] };
+    const started = { run_id: "quick-run-1", scenario_id: suite.id, state: "PENDING", steps: [] } as const;
+    hookMocks.scenarios.mockReturnValue(queryResult([suite]));
+    const startQuickTest = vi.spyOn(blackboxApi, "startQuickTest").mockResolvedValue(started as never);
+    vi.spyOn(blackboxApi, "getRun").mockResolvedValue({ ...started, state: "PASSED" } as never);
+    vi.spyOn(blackboxApi, "runAuthMonitor").mockResolvedValue();
+
+    render(<App />);
+
+    fireEvent.click(screen.getByRole("button", { name: "运行一键测试" }));
+    await waitFor(() => expect(startQuickTest).toHaveBeenCalledOnce());
+    await waitFor(() => expect(screen.getByRole("button", { name: /冷却中/ })).toBeDisabled(), { timeout: 2_000 });
   });
 });

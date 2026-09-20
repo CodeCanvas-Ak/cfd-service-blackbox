@@ -15,6 +15,7 @@ public static class ApiContractCatalog
         Endpoint("DELETE", "/ai-credentials", true),
         Endpoint("GET", "/runs", false),
         Endpoint("POST", "/runs", true),
+        Endpoint("POST", "/quick-test", true),
         Endpoint("GET", "/runs/{runId}", false),
         Endpoint("POST", "/runs/{runId}/cancel", true),
         Endpoint("GET", "/schedules", false),

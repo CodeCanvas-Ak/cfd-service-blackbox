@@ -19,6 +19,7 @@ interface DayHistoryDialogProps {
   selectedCheckKey?: DayHistoryCheckKey | null;
   stale: boolean;
   onClose: () => void;
+  includeAi?: boolean;
 }
 
 export type DayHistoryCheckKey = CheckSummary["key"] | "sso-authentication";
@@ -31,7 +32,7 @@ interface DayCheckRow {
 }
 
 function dayRunSummary(day: StatusHistoryDay): string {
-  if (day.total_runs === 0) return "当天没有这项检查的有效记录。";
+  if (day.total_runs === 0) return "当日未测试。";
   const parts = [
     day.healthy_runs > 0 ? `正常 ${day.healthy_runs} 次` : null,
     day.attention_runs > 0 ? `需关注 ${day.attention_runs} 次` : null,
@@ -47,9 +48,11 @@ function buildRows(
   authenticatedBrowser: AuthenticatedBrowserStatus | null,
   stale: boolean,
   selectedCheckKey: DayHistoryCheckKey | null,
+  includeAi: boolean,
 ): DayCheckRow[] {
   const byKey = new Map(checks.map((check) => [check.key, check]));
-  const rows: DayCheckRow[] = CHECK_KEYS.map((key) => {
+  const keys = CHECK_KEYS.filter((key) => includeAi || key !== "ai-service-connectivity" || selectedCheckKey === key);
+  const rows: DayCheckRow[] = keys.map((key) => {
     const history = byKey.get(key)?.history_days?.find((item) => item.date === selectedDay.date);
     return {
       key,
@@ -76,16 +79,16 @@ function buildRows(
       ? "当前无法确认这一天的最新状态。"
       : authenticatedBrowser && authenticationMatchesDay
         ? authenticationSummary(authenticatedBrowser)
-        : "当天没有可用的 SSO 登录认证记录。",
+        : "当日未测试。",
   });
   return selectedCheckKey ? rows.filter((row) => row.key === selectedCheckKey) : rows;
 }
 
-export function DayHistoryDialog({ day, checks, authenticatedBrowser, selectedCheckKey = null, stale, onClose }: DayHistoryDialogProps) {
+export function DayHistoryDialog({ day, checks, authenticatedBrowser, selectedCheckKey = null, stale, onClose, includeAi = false }: DayHistoryDialogProps) {
   const closeButton = useRef<HTMLButtonElement>(null);
   const rows = useMemo(
-    () => buildRows(day, checks, authenticatedBrowser, stale, selectedCheckKey),
-    [authenticatedBrowser, checks, day, selectedCheckKey, stale],
+    () => buildRows(day, checks, authenticatedBrowser, stale, selectedCheckKey, includeAi),
+    [authenticatedBrowser, checks, day, includeAi, selectedCheckKey, stale],
   );
 
   useEffect(() => {
@@ -105,7 +108,8 @@ export function DayHistoryDialog({ day, checks, authenticatedBrowser, selectedCh
 
   const selectedRow = selectedCheckKey ? rows[0] : null;
   const visibleDayState: PublicState = stale ? "UNKNOWN" : selectedRow?.state ?? day.state;
-  const resultHeading = selectedRow ? `${selectedRow.name}检查结果` : "九项检查结果";
+  const isUntestedDay = !stale && (selectedRow ? selectedRow.summary === "当日未测试。" : day.total_runs === 0);
+  const resultHeading = selectedRow ? `${selectedRow.name}检查结果` : `${includeAi ? "九" : "八"}项检查结果`;
   const summary = stale
     ? selectedRow ? "当前无法确认这项检查在当天的状态。" : "当前数据不可用，以下分项均按未知显示。"
     : selectedRow?.summary ?? dayRunSummary(day);
@@ -135,7 +139,7 @@ export function DayHistoryDialog({ day, checks, authenticatedBrowser, selectedCh
 
         <div className="dialog-body">
           <div className="day-history-summary">
-            <StateMark state={visibleDayState} />
+            <StateMark state={visibleDayState} labelOverride={isUntestedDay ? "当日未测试" : undefined} />
             <p>{summary}</p>
           </div>
           <div className="day-history-results">
@@ -147,7 +151,7 @@ export function DayHistoryDialog({ day, checks, authenticatedBrowser, selectedCh
                     <strong>{row.name}</strong>
                     <p>{row.summary}</p>
                   </div>
-                  <StateMark state={row.state} compact />
+                  <StateMark state={row.state} compact labelOverride={!stale && row.summary === "当日未测试。" ? "当日未测试" : undefined} />
                 </li>
               ))}
             </ol>

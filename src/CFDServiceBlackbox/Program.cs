@@ -111,6 +111,7 @@ builder.Services.AddSingleton<BlackboxScenarioExecutor>();
 builder.Services.AddSingleton<IBlackboxRunManager, BlackboxRunManager>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<LocalWriteCapabilityService>();
+builder.Services.AddSingleton<QuickTestThrottle>();
 builder.Services.AddSingleton<OperationalMetrics>();
 builder.Services.AddSingleton<IRuntimeDiskProbe, RuntimeDiskProbe>();
 builder.Services.AddSingleton<OperationalHealthService>();
@@ -419,6 +420,70 @@ app.MapPost("/api/runs", async (
         })
     };
 }).WithName("CreateBlackboxRun");
+
+app.MapPost("/api/quick-test", async (
+    IBlackboxRunManager runs,
+    QuickTestThrottle throttle,
+    HttpResponse httpResponse,
+    CancellationToken cancellationToken) =>
+{
+    var admission = throttle.TryReserve();
+    if (!admission.Allowed)
+    {
+        httpResponse.Headers.RetryAfter = admission.RetryAfterSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var response = Results.Json(new
+        {
+            code = "QUICK_TEST_COOLDOWN",
+            error = "QUICK_TEST_COOLDOWN",
+            message = admission.RetryAfterSeconds <= 1
+                ? "已有一键测试正在启动，请稍后再试。"
+                : $"一键测试冷却中，请在 {admission.RetryAfterSeconds} 秒后再试。",
+            retry_after_seconds = admission.RetryAfterSeconds
+        }, statusCode: StatusCodes.Status429TooManyRequests);
+        return response;
+    }
+
+    try
+    {
+        var started = await runs.StartAsync(BlackboxScenarioIds.FullCheckSuite, BlackboxRunStartContext.Manual, cancellationToken).ConfigureAwait(false);
+        if (!started.Started)
+        {
+            throttle.Release();
+            return started.ErrorCode switch
+            {
+                "RUN_ALREADY_ACTIVE" => Results.Conflict(new
+                {
+                    code = started.ErrorCode,
+                    error = started.ErrorCode,
+                    message = started.ErrorMessage,
+                    active_run_id = runs.ActiveRunId,
+                    run = started.Run
+                }),
+                "AUTHENTICATED_BROWSER_SESSION_REQUIRED" => Results.Json(new
+                {
+                    code = started.ErrorCode,
+                    error = started.ErrorCode,
+                    message = started.ErrorMessage
+                }, statusCode: StatusCodes.Status403Forbidden),
+                _ => Results.BadRequest(new
+                {
+                    code = started.ErrorCode ?? "QUICK_TEST_CREATE_FAILED",
+                    error = started.ErrorCode ?? "QUICK_TEST_CREATE_FAILED",
+                    message = started.ErrorMessage ?? "无法创建一键测试。"
+                })
+            };
+        }
+
+        throttle.Commit();
+        var run = started.Run!;
+        return Results.Accepted($"/api/runs/{run.RunId}", run);
+    }
+    catch
+    {
+        throttle.Release();
+        throw;
+    }
+}).WithName("CreateQuickTest");
 
 app.MapGet("/api/runs", async (
     HttpRequest request,

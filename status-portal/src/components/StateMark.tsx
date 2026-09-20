@@ -12,15 +12,16 @@ const ICONS = {
 interface StateMarkProps {
   state: PublicState;
   compact?: boolean;
+  labelOverride?: string;
 }
 
-export function StateMark({ state, compact = false }: StateMarkProps) {
+export function StateMark({ state, compact = false, labelOverride }: StateMarkProps) {
   const presentation = STATE_PRESENTATION[state];
   const Icon = ICONS[state];
   return (
     <span className={`state-mark state-mark--${presentation.tone}`}>
       <Icon aria-hidden="true" size={compact ? 15 : 18} strokeWidth={2.2} />
-      {compact ? presentation.shortLabel : presentation.label}
+      {labelOverride ?? (compact ? presentation.shortLabel : presentation.label)}
     </span>
   );
 }

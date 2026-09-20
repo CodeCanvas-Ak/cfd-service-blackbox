@@ -375,6 +375,10 @@ a:focus-visible {
   border-right: 0;
 }
 
+.latest-check-list > :nth-child(8) {
+  border-right: 0;
+}
+
 .latest-check-list button {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
@@ -441,6 +445,63 @@ a:focus-visible {
 .latest-check-list button:hover .latest-check-chevron {
   transform: translateX(2px);
 }
+
+.ai-connectivity-summary {
+  display: grid;
+  gap: 0;
+}
+
+.ai-summary-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 21px 24px;
+  border: 1px solid #b7d9c4;
+  border-radius: 16px;
+  background: linear-gradient(110deg, #fbfefc, #f0f8f2);
+}
+
+.ai-summary-copy {
+  display: grid;
+  min-width: 0;
+  gap: 7px;
+}
+
+.ai-summary-copy strong { font-size: 15px; }
+.ai-summary-copy span { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+
+.text-link,
+.back-link {
+  color: var(--green);
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.text-link:hover,
+.back-link:hover { text-decoration: underline; }
+
+.back-link { display: inline-flex; width: fit-content; }
+
+.ai-status-page { gap: 28px; }
+.ai-status-page .status-hero { margin-top: 0; }
+
+.ai-history-section,
+.ai-status-note { display: grid; }
+
+.ai-history-panel { box-shadow: var(--shadow); }
+
+.ai-status-note {
+  gap: 8px;
+  padding: 22px 24px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.ai-status-note h2 { margin: 0; font-size: 16px; }
+.ai-status-note p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.7; }
 
 .status-history-section {
   margin-top: 30px;
