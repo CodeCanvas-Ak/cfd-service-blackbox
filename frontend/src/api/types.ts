@@ -203,6 +203,11 @@ export interface BlackboxRunRequest {
   scenario_id: string;
 }
 
+export interface QuickTestStatus {
+  available: boolean;
+  retry_after_seconds: number;
+}
+
 export interface BlackboxHistoryWarning {
   code?: string;
   run_id?: string;

@@ -16,6 +16,7 @@ public static class ApiContractCatalog
         Endpoint("GET", "/runs", false),
         Endpoint("POST", "/runs", true),
         Endpoint("POST", "/quick-test", true),
+        Endpoint("GET", "/quick-test/status", false),
         Endpoint("GET", "/runs/{runId}", false),
         Endpoint("POST", "/runs/{runId}/cancel", true),
         Endpoint("GET", "/schedules", false),

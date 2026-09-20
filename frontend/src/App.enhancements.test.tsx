@@ -20,6 +20,13 @@ const hookMocks = vi.hoisted(() => ({
   updateAcceptanceTrack: vi.fn(),
 }));
 
+const quickTestApiMocks = vi.hoisted(() => ({
+  getQuickTestStatus: vi.fn(),
+  startQuickTest: vi.fn(),
+  getRun: vi.fn(),
+  runAuthMonitor: vi.fn(),
+}));
+
 vi.mock("./hooks/useBlackboxStatus", () => ({ useBlackboxStatus: hookMocks.status }));
 vi.mock("./hooks/useAuthMonitorStatus", () => ({ useAuthMonitorStatus: hookMocks.authMonitor }));
 vi.mock("./hooks/useScenarios", () => ({ useScenarios: hookMocks.scenarios }));
@@ -27,6 +34,7 @@ vi.mock("./hooks/useRuns", () => ({ useRuns: hookMocks.runs, useRunHistory: hook
 vi.mock("./hooks/useActiveRunPolling", () => ({ useActiveRunPolling: hookMocks.activeRun }));
 vi.mock("./features/schedules/useSchedules", () => ({ useSchedules: hookMocks.schedules, useScheduleOccurrences: hookMocks.scheduleOccurrences, useUpdateSchedule: hookMocks.updateSchedule, useRevokeScheduleAuthorization: hookMocks.revokeScheduleAuthorization, useResumeSchedule: hookMocks.resumeSchedule }));
 vi.mock("./features/acceptance/useAcceptanceBatches", () => ({ useAcceptanceBatches: hookMocks.acceptanceBatches, useCreateAcceptanceBatch: hookMocks.createAcceptanceBatch, useUpdateAcceptanceTrack: hookMocks.updateAcceptanceTrack }));
+vi.mock("./api/blackboxApi", () => ({ blackboxApi: quickTestApiMocks }));
 
 const queryResult = (data: unknown) => ({
   data,
@@ -62,6 +70,7 @@ beforeEach(() => {
   hookMocks.acceptanceBatches.mockReturnValue(queryResult({ batches: [] }));
   hookMocks.createAcceptanceBatch.mockReturnValue({ mutateAsync: vi.fn() });
   hookMocks.updateAcceptanceTrack.mockReturnValue({ mutateAsync: vi.fn() });
+  quickTestApiMocks.getQuickTestStatus.mockResolvedValue({ available: true, retry_after_seconds: 0 });
 });
 
 afterEach(() => {
@@ -295,6 +304,17 @@ describe("ProofBoard enhancement regressions", () => {
     expect(pendingButton).toBeDisabled();
     fireEvent.click(pendingButton);
     expect(fetchNextPage).not.toHaveBeenCalled();
+  });
+
+  it("restores the server cooldown after a page refresh", async () => {
+    quickTestApiMocks.getQuickTestStatus.mockResolvedValue({ available: false, retry_after_seconds: 235 });
+    hookMocks.scenarios.mockReturnValue(queryResult([{ id: "service.blackbox.full-check-suite.v1", is_suite: true, enabled: true, included_scenario_ids: [] }]));
+
+    render(<App />);
+
+    const button = await screen.findByRole("button", { name: /冷却中（23\d 秒）/ });
+    expect(button).toBeDisabled();
+    expect(quickTestApiMocks.getQuickTestStatus).toHaveBeenCalledOnce();
   });
 
   it("submits the full selected UTC minute including its millisecond boundary", () => {
