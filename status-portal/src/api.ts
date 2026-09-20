@@ -83,6 +83,35 @@ export interface CheckSummary {
   history_days?: StatusHistoryDay[];
 }
 
+export interface QuickTestRun {
+  run_id: string;
+  scenario_id?: string;
+  state?: string;
+  started_at_utc?: string | null;
+  ended_at_utc?: string | null;
+  message?: string | null;
+  [key: string]: unknown;
+}
+
+export interface QuickTestStatus {
+  available: boolean;
+  retry_after_seconds: number;
+}
+
+export class QuickTestApiError extends Error {
+  readonly status: number;
+  readonly code: string | null;
+  readonly retryAfterSeconds: number | null;
+
+  constructor(status: number, message: string, code: string | null = null, retryAfterSeconds: number | null = null) {
+    super(message);
+    this.name = "QuickTestApiError";
+    this.status = status;
+    this.code = code;
+    this.retryAfterSeconds = retryAfterSeconds;
+  }
+}
+
 export interface ScheduledPlanStatus {
   state: PublicState;
   checked_at_utc: string | null;
@@ -143,6 +172,31 @@ function assertOk(response: Response): Response {
     throw new Error(`请求失败（${response.status}）`);
   }
   return response;
+}
+
+function parseQuickTestRun(value: unknown): QuickTestRun {
+  const candidate = isRecord(value) && isRecord(value.run) ? value.run : value;
+  if (!isRecord(candidate) || typeof candidate.run_id !== "string" || candidate.run_id.length === 0)
+    throw new Error("状态服务返回的一键测试摘要不完整。");
+  return candidate as QuickTestRun;
+}
+
+async function requestQuickTest<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(path, {
+    ...init,
+    credentials: "same-origin",
+    headers: { Accept: "application/json", ...init?.headers },
+  });
+  if (!response.ok) {
+    let payload: unknown = null;
+    try { payload = await response.json(); } catch { /* keep status-only message */ }
+    const record = isRecord(payload) ? payload : null;
+    const code = typeof record?.code === "string" ? record.code : null;
+    const retryAfter = typeof record?.retry_after_seconds === "number" ? record.retry_after_seconds : null;
+    const message = typeof record?.message === "string" ? record.message : `一键测试请求失败（${response.status}）`;
+    throw new QuickTestApiError(response.status, message, code, retryAfter);
+  }
+  return await response.json() as T;
 }
 
 const PUBLIC_STATES = new Set<PublicState>(["HEALTHY", "CHECKING", "ATTENTION", "UNKNOWN"]);
@@ -326,4 +380,21 @@ export async function getCheckDetail(key: CheckKey, signal?: AbortSignal): Promi
     }),
   );
   return parseCheckDetail(await response.json());
+}
+
+export async function getQuickTestStatus(): Promise<QuickTestStatus> {
+  const value = await requestQuickTest<unknown>("/api/quick-test/status");
+  if (!isRecord(value) || typeof value.available !== "boolean" ||
+      typeof value.retry_after_seconds !== "number" || !Number.isInteger(value.retry_after_seconds) || value.retry_after_seconds < 0) {
+    throw new Error("状态服务返回的一键测试状态不完整。");
+  }
+  return value as unknown as QuickTestStatus;
+}
+
+export async function startQuickTest(): Promise<QuickTestRun> {
+  return parseQuickTestRun(await requestQuickTest<unknown>("/api/quick-test", { method: "POST" }));
+}
+
+export async function getQuickTestRun(runId: string): Promise<QuickTestRun> {
+  return parseQuickTestRun(await requestQuickTest<unknown>(`/api/runs/${encodeURIComponent(runId)}`));
 }

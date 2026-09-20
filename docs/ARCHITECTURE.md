@@ -2,9 +2,9 @@
 
 ## 1. 形态与依赖方向
 
-本项目保持单机、单 Runner 的模块化结构：ASP.NET Core 本机控制面、固定场景 Runner、文件证据存储和 ProofBoard 共同发布；独立的 Status Portal 进程只提供内网只读投影。当前规模不引入数据库、Redis、Kafka、Kubernetes、多 Runner 协调或动态插件。
+本项目保持单机、单 Runner 的模块化结构：ASP.NET Core 本机控制面、固定场景 Runner、文件证据存储和 ProofBoard 共同发布；独立的 Status Portal 进程提供内网状态投影和固定的一键测试代理。当前规模不引入数据库、Redis、Kafka、Kubernetes、多 Runner 协调或动态插件。
 
-依赖方向固定为：控制面 API/后台服务调用应用服务；应用服务调用固定场景契约、Transport 和存储抽象；Transport 不反向依赖 API 或前端；ProofBoard 只消费控制面 API。Status Portal 仅通过 loopback GET 读取控制面的只读状态，生成固定字段的 30 秒缓存投影；公共 React 只消费该投影，不读取 runtime 或控制面 API。`runtime_root` 中的原始证据是现场事实来源，历史索引、趋势、指标和页面汇总都只是可重建派生视图。
+依赖方向固定为：控制面 API/后台服务调用应用服务；应用服务调用固定场景契约、Transport 和存储抽象；Transport 不反向依赖 API 或前端；ProofBoard 只消费控制面 API。Status Portal 通过 loopback 读取控制面的只读状态，并仅在固定一键测试路径上代理一次受控启动；公共 React 只消费门户投影，不读取 runtime 或控制面 API。`runtime_root` 中的原始证据是现场事实来源，历史索引、趋势、指标和页面汇总都只是可重建派生视图。
 
 ## 2. 核心模块
 
@@ -17,8 +17,8 @@
 | `Acceptance/` | 九条固定轨道、人工 Oracle 引用、受控归因与环境档案 | 把材料齐备写成 PASS、扩成 UI 自动化 |
 | `Observability/` | 本机健康、指标、脱敏结构化日志 | 输出秘密、把在线状态外推成现场通过 |
 | `Security/` | Host/Origin、写能力、单实例和脱敏 | URL 中能力值、共享生产 Credential |
-| `CFDServiceBlackbox.StatusPortal` | 43121 只读投影、固定七类映射、新鲜度和字段脱敏 | 执行测试、代理控制面、持久化第二份证据 |
-| `status-portal/` | 内网查看页、四态、最近五轮和脱敏详情 | mutation、能力 Cookie、技术 ID 和原始证据链接 |
+| `CFDServiceBlackbox.StatusPortal` | 43121 状态投影、固定七类映射、新鲜度、字段脱敏和一键测试代理 | 任意控制面代理、任意输入转发、持久化第二份证据 |
+| `status-portal/` | 内网查看页、四态、最近五轮、脱敏详情和固定一键测试按钮 | 任意 mutation、scenario/URL/Header/正文代理、技术 ID 和原始证据链接 |
 
 ## 3. 状态机与并发
 

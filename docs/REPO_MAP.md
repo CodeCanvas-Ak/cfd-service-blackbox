@@ -2,7 +2,7 @@
 
 ## 1. 项目定位
 
-`cfd-service-blackbox` 包含固定监听 `127.0.0.1:43120` 的 Windows/.NET 8 本机控制面，以及固定监听 `127.0.0.1:43121` 的独立只读状态门户。控制面把正式服务器切流方案中适合固定 HTTP 自动化的部分转成版本化场景并保存脱敏、不可变证据；门户只投影已有结果，不执行测试。
+`cfd-service-blackbox` 包含固定监听 `127.0.0.1:43120` 的 Windows/.NET 8 本机控制面，以及固定监听 `127.0.0.1:43121` 的独立状态门户。控制面把正式服务器切流方案中适合固定 HTTP 自动化的部分转成版本化场景并保存脱敏、不可变证据；门户投影已有结果，并只代理固定的一键测试启动/状态路径。
 
 当前唯一 canonical 正式审计目标是 `http://XZA000766616.lhwork.net/`（默认 HTTP 80）；短主机只存在于冻结历史证据，不用于当前客户端或监测。版本基线为 Revit 2019 / Executor 2.0.6。正式接口权威见唯一方案 [`reference/revit-executor-test-plan2.0.md`](./reference/revit-executor-test-plan2.0.md)。人工安装、代理、真实 Revit UI、WebSocket 认证、SSO/受保护浏览器会话、正常 AI 和独立业务 Oracle 不由无状态 HTTP Runner 单独完成；多设备已从当前单机 Revit 2019 验收范围退休。
 
@@ -46,8 +46,9 @@ cfd-service-blackbox/
 │  ├─ Security/                      本机 Host/写来源防护、路径和秘密脱敏
 │  └─ Storage/                       证据存储和公开路径策略
 ├─ src/CFDServiceBlackbox.StatusPortal/
-│  ├─ Program.cs                     43121、只读路由和安全响应头
-│  ├─ RunnerSnapshotSource.cs        仅从 43120 读取固定 GET
+│  ├─ Program.cs                     43121、固定门户路由和安全响应头
+│  ├─ QuickTestProxy.cs               固定一键测试代理和响应脱敏
+│  ├─ RunnerSnapshotSource.cs        从 43120 读取固定 GET
 │  └─ StatusSnapshotAggregator.cs    七类投影、四态、新鲜度和脱敏
 ├─ tests/CFDServiceBlackbox.Tests/   xUnit 离线测试
 ├─ tests/frontend/                   旧静态页面回归
@@ -117,19 +118,19 @@ Invoke-CFDBlackboxMonitor.ps1
 
 该摘要目录与 run 证据和 `runtime_root/schedules/` 分开，既不改写 `automated-suite-v1`，也不产生业务 PASS。WebSocket 探测器则直接使用两个固定 authority/path 的独立协议连接，不进入 HTTP Runner 的 `/api/runs` 生命周期。
 
-内网查看走完全独立的只读链路：
+内网查看和固定一键测试走完全独立的门户链路：
 
 ```text
 内网浏览器 -> 企业 HTTPS 反向代理 -> 127.0.0.1:43121
-  -> GET /api/v1/status-overview 或固定 checkKey 详情
+  -> GET /api/v1/status-overview、固定 checkKey 详情或一键测试状态
   -> 30 秒缓存的 StatusSnapshotAggregator
   -> loopback GET 读取 43120 的状态、指标、历史和计划
   -> 只返回业务名称、四态、时间、最近五轮和脱敏原因
 ```
 
-43121 不提供控制能力、运行创建、计划/验收写入或 runtime 文件；浏览器不直接访问 43120。完整发布约束见 [`operations/STATUS_PORTAL.md`](./operations/STATUS_PORTAL.md)。
+43121 只提供固定 `POST /api/quick-test`、`GET /api/quick-test/status` 和 GUID 运行详情代理，不提供通用控制能力、运行列表、计划/验收写入或 runtime 文件；浏览器不直接访问 43120。完整发布约束见 [`operations/STATUS_PORTAL.md`](./operations/STATUS_PORTAL.md)。
 
-IIS/ARR 示例位于 [`deploy/iis/CFDServiceBlackbox.StatusPortal.web.config.example`](../deploy/iis/CFDServiceBlackbox.StatusPortal.web.config.example)。它只登记唯一 loopback upstream、两个公共 API 形态、七个固定 `checkKey` 和构建静态资源；Host、网段和证书仍由企业部署面提供，未替换占位符时不得启用站点。
+IIS/ARR 示例位于 [`deploy/iis/CFDServiceBlackbox.StatusPortal.web.config.example`](../deploy/iis/CFDServiceBlackbox.StatusPortal.web.config.example)。它只登记唯一 loopback upstream、固定状态/一键测试 API 形态、七个固定 `checkKey` 和构建静态资源；Host、网段和证书仍由企业部署面提供，未替换占位符时不得启用站点。
 
 ## 4. 当前固定场景
 
