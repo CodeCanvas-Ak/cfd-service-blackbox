@@ -530,7 +530,10 @@ a:focus-visible {
 
 .back-link { display: inline-flex; width: fit-content; }
 
-.ai-status-page { gap: 28px; }
+.ai-status-page {
+  align-content: start;
+  gap: 28px;
+}
 
 .ai-history-section { display: grid; }
 
