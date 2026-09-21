@@ -17,7 +17,7 @@
 | `Acceptance/` | 九条固定轨道、人工 Oracle 引用、受控归因与环境档案 | 把材料齐备写成 PASS、扩成 UI 自动化 |
 | `Observability/` | 本机健康、指标、脱敏结构化日志 | 输出秘密、把在线状态外推成现场通过 |
 | `Security/` | Host/Origin、写能力、单实例和脱敏 | URL 中能力值、共享生产 Credential |
-| `CFDServiceBlackbox.StatusPortal` | 43121 状态投影、固定七类映射、新鲜度、字段脱敏和一键测试代理 | 任意控制面代理、任意输入转发、持久化第二份证据 |
+| `CFDServiceBlackbox.StatusPortal` | 43121 状态投影、固定八项映射、新鲜度、字段脱敏和一键测试代理 | 任意控制面代理、任意输入转发、持久化第二份证据 |
 | `status-portal/` | 内网查看页、四态、最近五轮、脱敏详情和固定一键测试按钮 | 任意 mutation、scenario/URL/Header/正文代理、技术 ID 和原始证据链接 |
 
 ## 3. 状态机与并发
