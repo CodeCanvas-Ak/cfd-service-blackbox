@@ -4,7 +4,9 @@
 
 > 当前客户端：Revit 2019 / Executor `2.0.6` / production
 >
-> 当前状态：真实安装、自注册、WebSocket Authority、DeviceSession、Command Registry、SSO 与 Floating 已通过；外部平台使用测试人员本人 SSO 身份的临时监测流程待执行
+> 状态更新时间：2026-09-21（Asia/Shanghai）
+>
+> 当前状态：本方案仍是正式接口、限制和切流标准；项目本机 Runner、证据服务和 43121 状态门户已实现并可验证。当前门户最近一批覆盖 8/8 项，但总体为 `ATTENTION`，AI 会话仍需关注。认证浏览器摘要最近一次观测为 `Pass`，但这只证明固定认证监测合同，不等于 Revit、业务 Oracle 或完整切流 PASS。真实服务器、Revit/Executor、WebSocket、只读 Command 和业务正确性仍须按本方案的独立轨道，以新的唯一证据记录确认。
 >
 
 ## 1. 目标与通过原则
@@ -697,7 +699,9 @@ Floating 看不到 Executor
 
 本次真实恢复仅 restart Entry。随后真实客户端自动重试，enrollment 返回 200，Executor WebSocket connected，Authority granted，DeviceSession 和 CommandCapabilities 恢复在线。
 
-## 11. 当前已完成的真实验收
+## 11. 历史真实验收基线（截至 2026-09-07）
+
+本节保留 2026-09-07 的现场记录，作为历史基线和方案背景；它不自动代表 2026-09-21 的当前状态，也不能替代新的唯一 `run_id`、认证摘要或现场验收证据。
 
 截至 2026-09-07 已确认：
 
@@ -800,6 +804,5 @@ P2/P3：
 最终结论：
 是否具备进入下一阶段的基础：是 / 否
 ```
-
 
 
