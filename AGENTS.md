@@ -34,7 +34,7 @@ if (Test-Path -LiteralPath .git) {
 ## 当前正式目标与版本
 
 - 当前唯一 canonical 正式入口是 `http://XZA000766616.lhwork.net/`，固定使用默认 HTTP 80。短主机、IP、旧 `:18000` 与 `http://10.30.1.106:8000/` 只属于历史部署或历史证据，不得进入当前客户端或正式监测配置。
-- 当前切流基线是 Autodesk Revit 2019、Executor 2.0.6、非生产项目或项目副本。
+- 正式服务器已完成当前版本切流；当前验证基线仍是 Autodesk Revit 2019、Executor 2.0.6，现场操作限定在批准的非生产项目或项目副本内。
 - [`docs/reference/revit-executor-test-plan2.0.md`](./docs/reference/revit-executor-test-plan2.0.md) 是当前正式服务器接口、限制和切流标准的唯一权威输入；它描述测试范围。项目所有者与当前 Agent 是本项目当前开发维护主体；所有者 2026-09-09 授予的持续执行授权及其边界记录在 [`docs/NEXT_SESSION_HANDOFF.md`](./docs/NEXT_SESSION_HANDOFF.md)，在所有者明确撤销或替代前持续有效。后续会话先读取该记录，不为同类安全动作重复请求确认，并把新的实际执行状态直接更新到交接文档。
 - `production-next` 只保留为兼容下载路径，不是服务器名称或正式主下载入口；正式 Setup 与 Update ZIP 使用方案登记的 canonical 路径。
 
@@ -42,7 +42,7 @@ if (Test-Path -LiteralPath .git) {
 
 - 本机 API 固定监听 `127.0.0.1:43120`。
 - 内网只读状态门户固定监听 `127.0.0.1:43121`，只能由同机企业反向代理发布；不得直接代理 43120、控制能力、runtime 或任何写接口。
-- 源码默认 `blackbox_enabled=false` 且目标地址为空。持续执行授权已覆盖方案登记的固定正式入口、公开只读合同、原持久浏览器 Profile 的认证监测、固定无工具文字 AI，以及已确认非生产测试环境中的固定只读 Command；仍须满足对应门禁并生成脱敏证据。任意新目标、身份、Prompt、接口、写操作或越出登记轨道的访问不在该授权内。
+- 源码默认 `blackbox_enabled=false` 且目标地址为空。持续执行授权已覆盖方案登记的固定正式入口、公开只读合同、原持久浏览器 Profile 的认证监测、固定无工具文字 AI，以及批准测试项目/副本中的固定只读 Command；仍须满足对应门禁并生成脱敏证据。任意新目标、身份、Prompt、接口、写操作或越出登记轨道的访问不在该授权内。
 - 外部 API 只接受登记过的 `scenario_id`，不得扩展成任意 URL、endpoint、Header、Command ID 或请求体代理。
 - 请求串行、无自动重试。未知结果时停止；产品按协议重连不等于测试编排可以重试。
 - 只读 Command、SSE 安全负例、SSO/受保护浏览器会话、WebSocket 入口或认证、客户端安装和 Revit 人工操作必须分轨、分门禁、分授权。某一轨道通过不能替代其他轨道。
@@ -51,9 +51,9 @@ if (Test-Path -LiteralPath .git) {
 - WebSocket 认证只使用安装包生成的专用测试身份或批准的一次性身份；不得手写、复制或复用生产 Credential、Token 或设备身份。
 - 不执行 Skill/Plugin 安装删除、会话删除、Provider 配置、任意真实 AI 或服务器/XZA/VMware 配置修改；方案登记的固定无工具文字 AI 仅按上述认证轨道执行。
 - `202 Accepted`、HTTP 200、服务在线、单个步骤成功或 `status=completed` 都不是完整业务 PASS。
-- 本地模拟、默认阻断、单个 Runner 场景或历史 PASS 不能写成正式服务器切流 PASS。
+- 本地模拟、默认阻断、单个 Runner 场景或历史 PASS 不能写成正式服务器切流后的完整业务验收 PASS。
 - 不记录或公开完整响应正文、完整设备身份、Prompt、Token、安装包完整 hash 或其他秘密。Provider/API Key 只允许通过本机 loopback 控制面配置，并由当前 Windows 用户 DPAPI 加密持久化在运行时目录；不得进入日志、仓库证据、API 响应或前端展示。仓库证据只保存设备别名或脱敏指纹；完整现场值只能留在批准的受控位置。
-- 状态门户只展示 `monitor-suite-v1` 已有结果和独立认证浏览器脱敏摘要，不得因浏览、刷新或启动门户而创建 run、访问正式目标或改变调度；认证摘要不计入七类总状态，数据缺失、过期或不可验证时必须显示 `UNKNOWN` 或未配置。
+- 状态门户只展示 `monitor-suite-v1` 已有结果和独立认证浏览器脱敏摘要，不得因浏览、刷新或启动门户而创建 run、访问正式目标或改变调度；认证摘要不计入八项总状态，数据缺失、过期或不可验证时必须显示 `UNKNOWN` 或未配置。
 
 ## 事实路由
 
@@ -69,7 +69,7 @@ if (Test-Path -LiteralPath .git) {
 | 测试分层、质量门和完整切流判定 | [`docs/TESTING.md`](./docs/TESTING.md) |
 | 代码入口、模块关系和调试路线 | [`docs/REPO_MAP.md`](./docs/REPO_MAP.md) |
 
-除 `docs/NEXT_SESSION_HANDOFF.md` 的“项目所有者持续执行授权”专节外，历史清单、普通配置和其他交接状态都不能单独构成本次现场执行授权；任何授权记录和单次结果也都不能直接构成正式切流 PASS。
+除 `docs/NEXT_SESSION_HANDOFF.md` 的“项目所有者持续执行授权”专节外，历史清单、普通配置和其他交接状态都不能单独构成本次现场执行授权；任何授权记录和单次结果也都不能直接构成切流后的完整业务验收 PASS。
 
 ## 验证底线
 

@@ -1,6 +1,6 @@
 # CFD Service Blackbox
 
-这是独立的 Windows/.NET 8 本机黑盒与证据服务。ProofBoard 控制面固定监听 `127.0.0.1:43120`；独立的内网状态门户固定监听 `127.0.0.1:43121`，只能由同机企业反向代理发布，并仅提供固定的一键测试代理。项目承担 Revit Executor 正式服务器切流验收中的固定 HTTP 自动化，但状态门户、客户端安装、真实 Revit UI、WebSocket 协议、断线恢复或独立业务 Oracle 都不能单独替代完整验收。当前正式范围为单机 Revit 2019，多设备已从必需验收轨道退休。
+这是独立的 Windows/.NET 8 本机黑盒与证据服务。当前被测正式服务器已完成本版本切流；ProofBoard 控制面固定监听 `127.0.0.1:43120`，独立的内网状态门户固定监听 `127.0.0.1:43121`，只能由同机企业反向代理发布，并仅提供固定的一键测试代理。项目现在承担正式服务器切流后的持续验收与固定 HTTP 自动化，但状态门户、客户端安装、真实 Revit UI、WebSocket 协议、断线恢复或独立业务 Oracle 都不能单独替代完整业务验收。当前正式范围为单机 Revit 2019，多设备已从必需验收轨道退休。
 
 当前唯一 canonical 正式入口是 `http://XZA000766616.lhwork.net/`，使用默认 HTTP 80；短主机、IP 和历史端口不进入当前客户端或监测配置。目标版本为 Autodesk Revit 2019、Executor 2.0.6。正式接口与总标准见唯一方案 [`docs/reference/revit-executor-test-plan2.0.md`](./docs/reference/revit-executor-test-plan2.0.md)，Runner 固定契约见 [`docs/BLACKBOX.md`](./docs/BLACKBOX.md)。无状态 HTTP Runner 仅覆盖公开入口/下载和本机固定契约，受保护 API 必须转到持久浏览器会话轨道；项目所有者的持续执行授权与仍保留的硬边界见 [`docs/NEXT_SESSION_HANDOFF.md`](./docs/NEXT_SESSION_HANDOFF.md)。
 
@@ -26,7 +26,7 @@
 
 旧 Foundation v1/v2、Executor/Command v2、SSE v1 与主线 suite v1 只保留在历史证据中，不再登记为新运行。历史结果不能外推为 2.0.6/default-80 契约 PASS。
 
-正式方案公开入口阶段的落地边界：PLAN2-7.1 已由 `foundation.v3` 固定 HTTP 场景覆盖，Setup/Update 与方法矩阵由 `release-contract.v1` 覆盖；两者都必须在配置批准目标和 release metadata 后才可形成现场证据。2.0.6 干净安装、首次 Revit 启动与 enrollment 不由本机 HTTP Runner 执行，`scripts/Test-CleanInstallFixture.ps1` 只验证脱敏离线清单，真实安装必须在 Revit 2019 + WebView2 隔离设备上人工复核。公开 Runner 的本地 `PASSED`、服务 `READY`、下载响应或离线 fixture 均不等于正式服务器切流 PASS。
+正式方案公开入口阶段的落地边界：PLAN2-7.1 已由 `foundation.v3` 固定 HTTP 场景覆盖，Setup/Update 与方法矩阵由 `release-contract.v1` 覆盖；两者都必须在配置批准目标和 release metadata 后才可形成现场证据。2.0.6 干净安装、首次 Revit 启动与 enrollment 不由本机 HTTP Runner 执行，`scripts/Test-CleanInstallFixture.ps1` 只验证脱敏离线清单，真实安装必须在 Revit 2019 + WebView2 隔离设备上人工复核。公开 Runner 的本地 `PASSED`、服务 `READY`、下载响应或离线 fixture 均不等于正式服务器切流后的完整业务验收 PASS。
 
 后续可离线验证的更新门禁位于 `scripts/Test-UpdateRollbackFixture.ps1`：它仅使用 `%TEMP%` 合成目录覆盖 2.0.6→2.0.7 的版本发现、摘要/大小、pending/partial/staging 生命周期和更新失败回滚，并确保缺失/额外 payload、路径安全、旧文件与用户数据保留。脚本输出 `field_acceptance=NOT_EXECUTED`；真实代理绕过、WebSocket、正常 AI SSE、退出恢复、安装器和正式部署仍不在本机 Runner 范围内。
 
@@ -79,7 +79,9 @@ Invoke-RestMethod http://127.0.0.1:43120/api/v1/contracts
 
 “证据索引”中的“人工验收材料”工作区汇总 7 条自动化轨道和 11 条独立人工/外部轨道（共 18 条），日常运行与回归不需要进入该工作区。自动化关联要求同场景终态、已校验最终证据、批次授权时间窗和冻结环境一致；读取批次时会重新验证已关联证据。人工检查可用 `scripts/New-ManualAcceptanceEvidence.ps1` 按轨道固定布尔 `Checklist` 写入已忽略的 `runtime/manual-evidence/<batch_id>/`；脚本只返回 `controlled-evidence:<slug>` 引用，不接收自由文本或秘密，也不自行判定 PASS。`release_deployment` 复核测试机可见的最终制品、已配置 metadata、安装结果和外部部署行为；现有 `executor_source_commit` / `release_commit` 只保留为提供方声明的 provenance，测试机未独立验证。`READY_FOR_OWNER_REVIEW` 只表示材料齐备、等待所有者复核，不是整体 PASS，也不是正式服务器切流授权。
 
-公开合同路径为 `/api/v1`，现有 `/api` 是兼容别名；OpenAPI、JSON Schema 和固定场景 Registry 可从本机合同端点读取。写操作还要求 10 分钟本机会话能力，浏览器首页自动取得 HttpOnly cookie；CLI 可先 GET `/api/control-capability` 并复用返回 cookie。能力不会进入 URL、证据或日志。历史接口支持稳定游标及场景、UTC 时间、终态筛选；前端分页显式加载后续结果。`/health/live`、`/health/ready` 和 `/api/metrics` 只说明本机运行条件，不证明正式目标通过。
+正式服务器已完成当前版本切流；“人工验收材料”仍只表示各独立轨道的记录状态，不把材料齐备或单轨结果自动解释为切流后的整体业务 PASS。
+
+公开合同路径为 `/api/v1`，现有 `/api` 是兼容别名；OpenAPI、JSON Schema 和固定场景 Registry 可从本机合同端点读取。写操作还要求 10 分钟本机会话能力，浏览器首页自动取得 HttpOnly cookie；CLI 可先 GET `/api/control-capability` 并复用返回 cookie。能力不会进入 URL、证据或日志。历史接口支持稳定游标及场景、UTC 时间、终态筛选；前端分页显式加载后续结果。`/health/live`、`/health/ready` 和 `/api/metrics` 只说明本机运行条件，不证明正式目标通过。正式服务器已完成当前版本切流，但这些本机健康接口仍不替代切流后的完整业务验收。
 
 ## 本机配置
 
