@@ -46,7 +46,7 @@ public sealed class PersistentAiApiKeyStoreTests
         {
             using (var store = new PersistentAiApiKeyStore(root))
             {
-                store.Set("secret-to-clear");
+                store.Set("fixture-value-to-clear");
                 store.Clear();
                 Assert.False(store.HasKey);
                 Assert.False(File.Exists(path));
@@ -72,14 +72,14 @@ public sealed class PersistentAiApiKeyStoreTests
             return;
 
         var root = Path.Combine(Path.GetTempPath(), "cfd-blackbox-api-key-tests", Guid.NewGuid().ToString("N"));
-        const string secret = "plain-text-must-not-land-on-disk";
+        const string fixtureValue = "plain-text-must-not-land-on-disk";
         try
         {
             using var store = new PersistentAiApiKeyStore(root);
-            store.Set(secret);
+            store.Set(fixtureValue);
             var bytes = File.ReadAllBytes(Path.Combine(root, "ai-credentials.dpapi"));
             var persisted = System.Text.Encoding.UTF8.GetString(bytes);
-            Assert.DoesNotContain(secret, persisted, StringComparison.Ordinal);
+            Assert.DoesNotContain(fixtureValue, persisted, StringComparison.Ordinal);
         }
         finally
         {
