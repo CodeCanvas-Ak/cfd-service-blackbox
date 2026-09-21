@@ -33,20 +33,11 @@ public static class BlackboxScheduleCadences
     }
 }
 
-public sealed class BlackboxScheduleAuthorizationRequest
-{
-    [JsonPropertyName("authorization_reference")] public string? AuthorizationReference { get; init; }
-    [JsonPropertyName("authorized_from_utc")] public DateTimeOffset? AuthorizedFromUtc { get; init; }
-    [JsonPropertyName("authorized_until_utc")] public DateTimeOffset? AuthorizedUntilUtc { get; init; }
-    [JsonExtensionData] public Dictionary<string, JsonElement>? AdditionalFields { get; init; }
-}
-
 public sealed class BlackboxScheduleUpdateRequest
 {
     [JsonPropertyName("enabled")] public bool? Enabled { get; init; }
     [JsonPropertyName("cadence")] public string? Cadence { get; init; }
     [JsonPropertyName("time_local")] public string? TimeLocal { get; init; }
-    [JsonPropertyName("authorization")] public BlackboxScheduleAuthorizationRequest? Authorization { get; init; }
     // Compatibility-only: presence is rejected because the v3 plan is fixed.
     [JsonPropertyName("scenario_id")] public string? ScenarioId { get; init; }
     [JsonPropertyName("weekdays")] public List<int>? Weekdays { get; init; }

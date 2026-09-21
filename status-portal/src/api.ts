@@ -57,6 +57,19 @@ export interface StatusHistoryDay {
   unknown_runs: number;
 }
 
+export interface StatusHistoryRunCheck {
+  key: CheckKey;
+  name: string;
+  state: PublicState;
+}
+
+export interface StatusHistoryRun {
+  started_at_utc: string | null;
+  ended_at_utc: string | null;
+  state: PublicState;
+  checks: StatusHistoryRunCheck[];
+}
+
 export interface StatusCheckAssertion {
   label: string;
   state: PublicState;
@@ -135,6 +148,7 @@ export interface StatusOverview {
   environment_ready: boolean;
   evidence_healthy: boolean;
   recent_rounds: RecentRound[];
+  history_runs?: StatusHistoryRun[];
   checks: CheckSummary[];
   history_days?: StatusHistoryDay[];
   authenticated_browser: AuthenticatedBrowserStatus | null;
@@ -272,6 +286,20 @@ function parseHistoryDays(value: unknown): StatusHistoryDay[] {
   return value as StatusHistoryDay[];
 }
 
+function parseHistoryRuns(value: unknown): StatusHistoryRun[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) throw new Error("状态接口返回格式无效");
+  if (!value.every((run) => isRecord(run) &&
+      (run.started_at_utc === null || typeof run.started_at_utc === "string") &&
+      (run.ended_at_utc === null || typeof run.ended_at_utc === "string") &&
+      isPublicState(run.state) && Array.isArray(run.checks) &&
+      run.checks.every((check) => isRecord(check) && typeof check.key === "string" && CHECK_KEY_SET.has(check.key) &&
+        typeof check.name === "string" && isPublicState(check.state)))) {
+    throw new Error("状态接口返回格式无效");
+  }
+  return value as StatusHistoryRun[];
+}
+
 function parseAssertions(value: unknown): StatusCheckAssertion[] {
   if (value === undefined) return [];
   if (!Array.isArray(value) || !value.every((assertion) => isRecord(assertion) &&
@@ -333,6 +361,7 @@ function parseOverview(value: unknown): StatusOverview {
     ...value,
     checks: value.checks.map(parseCheckSummary),
     history_days: parseHistoryDays(value.history_days),
+    history_runs: parseHistoryRuns(value.history_runs),
     authenticated_browser: parseAuthenticatedBrowserStatus(value.authenticated_browser),
     scheduled_plan: parseScheduledPlan(value.scheduled_plan),
   } as unknown as StatusOverview;
@@ -396,5 +425,8 @@ export async function startQuickTest(): Promise<QuickTestRun> {
 }
 
 export async function getQuickTestRun(runId: string): Promise<QuickTestRun> {
+  if (!/^[A-Za-z0-9._:-]{1,128}$/.test(runId)) {
+    throw new Error("无效的一键测试 run_id");
+  }
   return parseQuickTestRun(await requestQuickTest<unknown>(`/api/runs/${encodeURIComponent(runId)}`));
 }

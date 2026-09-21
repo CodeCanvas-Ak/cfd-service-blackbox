@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
 import {
   CHECK_KEYS,
@@ -6,8 +6,9 @@ import {
   type CheckSummary,
   type PublicState,
   type StatusHistoryDay,
+  type StatusHistoryRun,
 } from "../api";
-import { CHECK_NAMES, toShanghaiDateKey } from "../statusPresentation";
+import { CHECK_NAMES, formatDateTime, toShanghaiDateKey } from "../statusPresentation";
 import { authenticationSummary, loginState } from "./AuthenticatedBrowserStatus";
 import { formatHistoryDay } from "./HistoryBar";
 import { StateMark } from "./StateMark";
@@ -20,6 +21,7 @@ interface DayHistoryDialogProps {
   stale: boolean;
   onClose: () => void;
   includeAi?: boolean;
+  historyRuns?: StatusHistoryRun[];
 }
 
 export type DayHistoryCheckKey = CheckSummary["key"] | "sso-authentication";
@@ -29,7 +31,10 @@ interface DayCheckRow {
   name: string;
   state: PublicState;
   summary: string;
+  history: StatusHistoryDay;
 }
+
+type DayHistoryFilter = "ALL" | "HEALTHY" | "ATTENTION";
 
 function dayRunSummary(day: StatusHistoryDay): string {
   if (day.total_runs === 0) return "当日未测试。";
@@ -67,6 +72,15 @@ function buildRows(
         checking_runs: 0,
         unknown_runs: 0,
       }),
+      history: history ?? {
+        date: selectedDay.date,
+        state: "UNKNOWN",
+        total_runs: 0,
+        healthy_runs: 0,
+        attention_runs: 0,
+        checking_runs: 0,
+        unknown_runs: 0,
+      },
     };
   });
 
@@ -80,12 +94,22 @@ function buildRows(
       : authenticatedBrowser && authenticationMatchesDay
         ? authenticationSummary(authenticatedBrowser)
         : "当日未测试。",
+    history: {
+      date: selectedDay.date,
+      state: stale || !authenticatedBrowser || !authenticationMatchesDay ? "UNKNOWN" : loginState(authenticatedBrowser),
+      total_runs: authenticationMatchesDay && authenticatedBrowser ? 1 : 0,
+      healthy_runs: authenticationMatchesDay && authenticatedBrowser && loginState(authenticatedBrowser) === "HEALTHY" ? 1 : 0,
+      attention_runs: authenticationMatchesDay && authenticatedBrowser && loginState(authenticatedBrowser) === "ATTENTION" ? 1 : 0,
+      checking_runs: 0,
+      unknown_runs: stale || !authenticatedBrowser || !authenticationMatchesDay || loginState(authenticatedBrowser) === "UNKNOWN" ? (authenticationMatchesDay && authenticatedBrowser ? 1 : 0) : 0,
+    },
   });
   return selectedCheckKey ? rows.filter((row) => row.key === selectedCheckKey) : rows;
 }
 
-export function DayHistoryDialog({ day, checks, authenticatedBrowser, selectedCheckKey = null, stale, onClose, includeAi = false }: DayHistoryDialogProps) {
+export function DayHistoryDialog({ day, checks, authenticatedBrowser, selectedCheckKey = null, stale, onClose, includeAi = false, historyRuns = [] }: DayHistoryDialogProps) {
   const closeButton = useRef<HTMLButtonElement>(null);
+  const [filter, setFilter] = useState<DayHistoryFilter>("ALL");
   const rows = useMemo(
     () => buildRows(day, checks, authenticatedBrowser, stale, selectedCheckKey, includeAi),
     [authenticatedBrowser, checks, day, includeAi, selectedCheckKey, stale],
@@ -107,6 +131,18 @@ export function DayHistoryDialog({ day, checks, authenticatedBrowser, selectedCh
   }, [onClose]);
 
   const selectedRow = selectedCheckKey ? rows[0] : null;
+  const filterCounts = {
+    all: rows.length,
+    healthy: rows.filter((row) => row.history.healthy_runs > 0).length,
+    attention: rows.filter((row) => row.history.attention_runs > 0).length,
+  };
+  const filteredRows = selectedCheckKey || filter === "ALL"
+    ? rows
+    : rows.filter((row) => filter === "HEALTHY" ? row.history.healthy_runs > 0 : row.history.attention_runs > 0);
+  const dayRuns = historyRuns
+    .filter((run) => toShanghaiDateKey(run.ended_at_utc ?? run.started_at_utc) === day.date)
+    .filter((run) => !selectedCheckKey || run.checks.some((check) => check.key === selectedCheckKey))
+    .sort((left, right) => (right.ended_at_utc ?? right.started_at_utc ?? "").localeCompare(left.ended_at_utc ?? left.started_at_utc ?? ""));
   const visibleDayState: PublicState = stale ? "UNKNOWN" : selectedRow?.state ?? day.state;
   const isUntestedDay = !stale && (selectedRow ? selectedRow.summary === "当日未测试。" : day.total_runs === 0);
   const resultHeading = selectedRow ? `${selectedRow.name}检查结果` : `${includeAi ? "九" : "八"}项检查结果`;
@@ -142,10 +178,51 @@ export function DayHistoryDialog({ day, checks, authenticatedBrowser, selectedCh
             <StateMark state={visibleDayState} labelOverride={isUntestedDay ? "当日未测试" : undefined} />
             <p>{summary}</p>
           </div>
+          {!stale && dayRuns.length > 0 ? (
+            <div className="day-history-runs">
+              <div className="day-history-runs-heading">
+                <h3>按运行时间查看</h3>
+                <span>{dayRuns.length} 次运行</span>
+              </div>
+              <div className="day-history-run-list">
+                {dayRuns.map((run, index) => {
+                  const runChecks = selectedCheckKey
+                    ? run.checks.filter((check) => check.key === selectedCheckKey)
+                    : run.checks;
+                  return (
+                    <details className="day-history-run" key={`${run.ended_at_utc ?? run.started_at_utc ?? "unknown"}-${index}`}>
+                      <summary>
+                        <span className="day-history-run-time">{formatDateTime(run.ended_at_utc ?? run.started_at_utc)}</span>
+                        <span className="day-history-run-count">{runChecks.length} 项检查</span>
+                        <StateMark state={run.state} compact />
+                      </summary>
+                      <div className="day-history-run-checks">
+                        {runChecks.length > 0 ? runChecks.map((check) => (
+                          <div className="day-history-run-check" key={check.key}>
+                            <span>{check.name}</span>
+                            <StateMark state={check.state} compact />
+                          </div>
+                        )) : <p>这次运行没有可展示的分项结果。</p>}
+                      </div>
+                    </details>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
           <div className="day-history-results">
-            <h3>{resultHeading}</h3>
-            <ol className="day-history-list">
-              {rows.map((row) => (
+            <div className="day-history-results-heading">
+              <h3>{resultHeading}</h3>
+              {!selectedCheckKey ? (
+                <div className="day-history-filters" role="group" aria-label="按检查结果筛选">
+                  <button type="button" className={filter === "ALL" ? "is-selected" : ""} aria-pressed={filter === "ALL"} onClick={() => setFilter("ALL")}>全部 <span>{filterCounts.all}</span></button>
+                  <button type="button" className={filter === "HEALTHY" ? "is-selected" : ""} aria-pressed={filter === "HEALTHY"} onClick={() => setFilter("HEALTHY")}>正常 <span>{filterCounts.healthy}</span></button>
+                  <button type="button" className={filter === "ATTENTION" ? "is-selected" : ""} aria-pressed={filter === "ATTENTION"} onClick={() => setFilter("ATTENTION")}>需关注 <span>{filterCounts.attention}</span></button>
+                </div>
+              ) : null}
+            </div>
+            {filteredRows.length > 0 ? <ol className="day-history-list">
+              {filteredRows.map((row) => (
                 <li key={row.key}>
                   <div>
                     <strong>{row.name}</strong>
@@ -154,7 +231,7 @@ export function DayHistoryDialog({ day, checks, authenticatedBrowser, selectedCh
                   <StateMark state={row.state} compact labelOverride={!stale && row.summary === "当日未测试。" ? "当日未测试" : undefined} />
                 </li>
               ))}
-            </ol>
+            </ol> : <p className="day-history-filter-empty">当天没有符合条件的检查。</p>}
           </div>
         </div>
       </section>

@@ -8,6 +8,7 @@ public sealed class PersistentAiApiKeyStore : IAiApiKeyStore, IDisposable
 {
     private readonly string _path;
     private readonly InMemoryAiApiKeyStore _memory = new();
+    private readonly object _fileGate = new();
     public PersistentAiApiKeyStore(string runtimeRoot)
     {
         _path = Path.Combine(runtimeRoot, "ai-credentials.dpapi");
@@ -15,8 +16,55 @@ public sealed class PersistentAiApiKeyStore : IAiApiKeyStore, IDisposable
     }
     public bool HasKey => _memory.HasKey;
     public bool TryGet(out string key) => _memory.TryGet(out key);
-    public void Set(string key) { _memory.Set(key); Directory.CreateDirectory(Path.GetDirectoryName(_path)!); File.WriteAllBytes(_path, ProtectedData.Protect(Encoding.UTF8.GetBytes(key), null, DataProtectionScope.CurrentUser)); }
-    public void Clear() { _memory.Clear(); try { if (File.Exists(_path)) File.Delete(_path); } catch { } }
+    public void Set(string key)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+        var normalized = key.Trim();
+        var protectedValue = ProtectedData.Protect(Encoding.UTF8.GetBytes(normalized), null, DataProtectionScope.CurrentUser);
+        lock (_fileGate)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_path) ?? ".");
+            var temporaryPath = _path + ".tmp-" + Guid.NewGuid().ToString("N");
+            try
+            {
+                using (var stream = new FileStream(
+                    temporaryPath,
+                    FileMode.CreateNew,
+                    FileAccess.Write,
+                    FileShare.None,
+                    bufferSize: 4096,
+                    options: FileOptions.WriteThrough))
+                {
+                    stream.Write(protectedValue, 0, protectedValue.Length);
+                    stream.Flush(flushToDisk: true);
+                }
+
+                if (!OperatingSystem.IsWindows())
+                    throw new PlatformNotSupportedException("DPAPI API Key persistence requires Windows.");
+
+                if (File.Exists(_path))
+                    File.Replace(temporaryPath, _path, destinationBackupFileName: null, ignoreMetadataErrors: true);
+                else
+                    File.Move(temporaryPath, _path);
+
+                // Expose the key in memory only after the durable update has
+                // succeeded, so callers can safely retry after an I/O error.
+                _memory.Set(normalized);
+            }
+            finally
+            {
+                try { if (File.Exists(temporaryPath)) File.Delete(temporaryPath); } catch { }
+            }
+        }
+    }
+    public void Clear()
+    {
+        lock (_fileGate)
+        {
+            _memory.Clear();
+            try { if (File.Exists(_path)) File.Delete(_path); } catch { }
+        }
+    }
     public void Dispose() { _memory.Dispose(); }
 }
 

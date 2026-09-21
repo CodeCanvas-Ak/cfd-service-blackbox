@@ -10,7 +10,7 @@ import {
   RotateCcw,
   ShieldCheck,
 } from "lucide-react";
-import { CHECK_KEYS, getQuickTestRun, getQuickTestStatus, QuickTestApiError, startQuickTest, type CheckKey, type CheckSummary, type StatusHistoryDay, type StatusOverview } from "./api";
+import { CHECK_KEYS, getQuickTestRun, getQuickTestStatus, QuickTestApiError, startQuickTest, type CheckKey, type CheckSummary, type StatusHistoryDay, type StatusHistoryRun, type StatusOverview } from "./api";
 import { CheckDetailDialog } from "./components/CheckDetailDialog";
 import {
   AuthenticationDetailDialog,
@@ -137,7 +137,7 @@ function AiConnectivitySummary({ check, stale }: { check: CheckSummary; stale: b
   );
 }
 
-function AiStatusPage({ check, stale, onRefresh, refreshing, onQuickTest, quickTestDisabled, quickTestBusy, quickTestLabel }: {
+function AiStatusPage({ check, stale, onRefresh, refreshing, onQuickTest, quickTestDisabled, quickTestBusy, quickTestLabel, historyRuns }: {
   check: CheckSummary;
   stale: boolean;
   onRefresh: () => void;
@@ -146,6 +146,7 @@ function AiStatusPage({ check, stale, onRefresh, refreshing, onQuickTest, quickT
   quickTestDisabled: boolean;
   quickTestBusy: boolean;
   quickTestLabel: string;
+  historyRuns?: StatusHistoryRun[];
 }) {
   const [selectedDay, setSelectedDay] = useState<StatusHistoryDay | null>(null);
   const state = stale ? "UNKNOWN" : check.state;
@@ -193,10 +194,6 @@ function AiStatusPage({ check, stale, onRefresh, refreshing, onQuickTest, quickT
             <HistoryBar days={days} stale={stale} label="AI 服务连通性" onDayClick={setSelectedDay} />
           </div>
         </section>
-        <section className="ai-status-note" aria-label="AI 状态说明">
-          <h2>关于这项检查</h2>
-          <p>这项检查只验证登记的 AI 服务是否能够返回可验证的文字结果，不代表其他 AI 功能或外部服务的整体可用性。</p>
-        </section>
       </main>
       {selectedDay ? (
         <DayHistoryDialog
@@ -206,6 +203,7 @@ function AiStatusPage({ check, stale, onRefresh, refreshing, onQuickTest, quickT
           selectedCheckKey="ai-service-connectivity"
           stale={stale}
           includeAi
+          historyRuns={historyRuns}
           onClose={closeDay}
         />
       ) : null}
@@ -436,6 +434,7 @@ export function App() {
         quickTestDisabled={quickTestDisabled}
         quickTestBusy={quickTestState !== "idle"}
         quickTestLabel={quickTestLabel}
+        historyRuns={data.history_runs}
       />
     );
   }
@@ -607,6 +606,7 @@ export function App() {
           stale={stale}
           onClose={closeHistoryDay}
           includeAi={false}
+          historyRuns={data.history_runs}
         />
       ) : null}
     </div>

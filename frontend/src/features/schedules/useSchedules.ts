@@ -36,22 +36,3 @@ export function useUpdateSchedule() {
     onSuccess: (updated) => publishSchedule(queryClient, updated),
   });
 }
-
-export function useRevokeScheduleAuthorization() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (scheduleId: string) => blackboxApi.revokeScheduleAuthorization(scheduleId),
-    onSuccess: (updated) => publishSchedule(queryClient, updated),
-  });
-}
-
-export function useResumeSchedule() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (scheduleId: string) => blackboxApi.resumeSchedule(scheduleId),
-    onSuccess: (updated) => {
-      publishSchedule(queryClient, updated);
-      void queryClient.invalidateQueries({ queryKey: [...schedulesQueryKey, updated.schedule_id, "occurrences"] });
-    },
-  });
-}

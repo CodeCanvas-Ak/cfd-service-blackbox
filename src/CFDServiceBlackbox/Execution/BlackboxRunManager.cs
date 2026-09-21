@@ -37,6 +37,7 @@ public sealed class BlackboxRunManager : IBlackboxRunManager, IAsyncDisposable
     private readonly IReadOnlyDictionary<string, BlackboxScenarioDefinition> _scenarios;
     private readonly ConcurrentDictionary<string, RunHandle> _runs = new(StringComparer.OrdinalIgnoreCase);
     private readonly SemaphoreSlim _startGate = new(1, 1);
+    private readonly SemaphoreSlim _initializeGate = new(1, 1);
     private string? _activeRunId;
     private int _initialized;
 
@@ -63,8 +64,24 @@ public sealed class BlackboxRunManager : IBlackboxRunManager, IAsyncDisposable
 
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
-        if (Interlocked.Exchange(ref _initialized, 1) == 0)
+        if (Volatile.Read(ref _initialized) != 0)
+            return;
+
+        await _initializeGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (Volatile.Read(ref _initialized) != 0)
+                return;
+
+            // Mark the manager initialized only after the store has completed
+            // successfully. A failed startup must remain retryable.
             await _evidence.InitializeAsync(cancellationToken).ConfigureAwait(false);
+            Volatile.Write(ref _initialized, 1);
+        }
+        finally
+        {
+            _initializeGate.Release();
+        }
     }
 
     public Task<BlackboxStartRunResult> StartAsync(string? scenarioId, CancellationToken cancellationToken = default) =>
@@ -401,10 +418,25 @@ public sealed class BlackboxRunManager : IBlackboxRunManager, IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        foreach (var handle in _runs.Values)
-            handle.Cancellation.Dispose();
+        var activeTasks = _runs.Values
+            .Select(async handle =>
+            {
+                try { handle.Cancellation.Cancel(); }
+                catch (ObjectDisposedException) { }
+
+                if (handle.Task is { } task)
+                {
+                    try { await task.ConfigureAwait(false); }
+                    catch { /* lifecycle records its own failure where possible */ }
+                }
+
+                handle.Cancellation.Dispose();
+            })
+            .ToArray();
+        await Task.WhenAll(activeTasks).ConfigureAwait(false);
+
+        _initializeGate.Dispose();
         _startGate.Dispose();
-        await Task.CompletedTask;
     }
 
     private sealed class RunHandle

@@ -832,6 +832,33 @@ public sealed class StatusSnapshotAggregatorTests
     }
 
     [Fact]
+    public void History_runs_expose_each_monitor_round_time_and_safe_check_states()
+    {
+        var healthy = Round("mon_66666666666666666666666666666666", "PASSED", "VERIFIED")
+            .Select(run => run with { StartedAtUtc = Now, EndedAtUtc = Now.AddSeconds(1) });
+        var attention = Round("mon_77777777777777777777777777777777", "PASSED", "VERIFIED")
+            .Select((run, index) => run with
+            {
+                StartedAtUtc = Now.AddDays(-1),
+                EndedAtUtc = Now.AddDays(-1).AddSeconds(1),
+                State = index == 0 ? "FAILED" : "PASSED",
+                EvidenceIntegrity = index == 0 ? "FAILED" : "VERIFIED"
+            });
+
+        var history = Aggregate(Source(healthy.Concat(attention))).HistoryRuns;
+
+        Assert.Equal(2, history.Count);
+        Assert.Equal(Now.AddSeconds(1), history[0].EndedAtUtc);
+        Assert.Equal(PublicStatusState.HEALTHY, history[0].State);
+        Assert.Equal(PublicCheckCatalog.All.Count, history[0].Checks.Count);
+        Assert.All(history[0].Checks, check => Assert.Equal(PublicStatusState.HEALTHY, check.State));
+        Assert.Equal(Now.AddDays(-1).AddSeconds(1), history[1].EndedAtUtc);
+        Assert.Equal(PublicStatusState.ATTENTION, history[1].State);
+        Assert.Equal(PublicStatusState.ATTENTION, history[1].Checks.Single(check => check.Key == "service-entry").State);
+        Assert.Equal(PublicStatusState.HEALTHY, history[1].Checks.Single(check => check.Key == "install-update").State);
+    }
+
+    [Fact]
     public void Safe_step_assertions_are_mapped_without_exposing_internal_names()
     {
         var runs = Round("mon_88888888888888888888888888888888", "PASSED", "VERIFIED").ToList();

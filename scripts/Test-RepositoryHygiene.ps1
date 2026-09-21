@@ -95,9 +95,12 @@ foreach ($handlerBoundary in @('AllowAutoRedirect = false', 'UseCookies = false'
 $statusPortalSourceFiles = Get-ChildItem -LiteralPath (Join-Path $repoRoot 'status-portal/src') -Recurse -File |
     Where-Object { $_.Extension -in @('.ts', '.tsx') }
 $forbiddenStatusPortalImports = [System.Collections.Generic.List[string]]::new()
+# The portal owns the fixed quick-test proxy, including its sanitized
+# /api/runs/{run_id} detail lookup; that route is intentionally not the
+# frontend's general run/schedule control API.
 foreach ($sourceFile in $statusPortalSourceFiles) {
     $sourceContent = Get-Content -LiteralPath $sourceFile.FullName -Raw
-    if ($sourceContent -match '(?i)(?:frontend[/\\]src|blackboxApi|useSchedules|useAcceptanceBatches|useRuns|api/control-capability|api/runs|api/schedules|api/acceptance-batches)') {
+    if ($sourceContent -match '(?i)(?:frontend[/\\]src|blackboxApi|useSchedules|useAcceptanceBatches|useRuns|api/control-capability|api/schedules|api/acceptance-batches)') {
         $forbiddenStatusPortalImports.Add($sourceFile.FullName.Substring($repoRoot.Length + 1))
     }
 }
@@ -250,7 +253,7 @@ $scheduleUpdateRequest = [regex]::Match(
 if ([string]::IsNullOrWhiteSpace($scheduleUpdateRequest)) {
     Fail 'controlled schedule update request body could not be isolated'
 }
-foreach ($field in @('enabled', 'cadence', 'time_local', 'authorization')) {
+foreach ($field in @('enabled', 'cadence', 'time_local')) {
     Assert-Contains $scheduleUpdateRequest ('\[JsonPropertyName\("' + [regex]::Escape($field) + '"\)\]') "schedule update field is missing: $field"
 }
 Assert-Contains $scheduleModels 'ScheduleId = "automated-suite-v1"' 'current fixed schedule id is missing'

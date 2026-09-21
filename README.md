@@ -30,6 +30,8 @@
 
 后续可离线验证的更新门禁位于 `scripts/Test-UpdateRollbackFixture.ps1`：它仅使用 `%TEMP%` 合成目录覆盖 2.0.6→2.0.7 的版本发现、摘要/大小、pending/partial/staging 生命周期和更新失败回滚，并确保缺失/额外 payload、路径安全、旧文件与用户数据保留。脚本输出 `field_acceptance=NOT_EXECUTED`；真实代理绕过、WebSocket、正常 AI SSE、退出恢复、安装器和正式部署仍不在本机 Runner 范围内。
 
+Youngala API Key 只能通过本机 loopback 控制面配置，由当前 Windows 用户 DPAPI 加密保存在运行时目录并在同一用户重启后恢复。Key 不进入日志、运行证据、API 响应或普通前端；删除凭据时同时清理内存值和持久化文件。详细边界见 [`docs/BLACKBOX.md`](./docs/BLACKBOX.md)。
+
 ## 固定外部监测与 WebSocket 探测
 
 `GET /api/monitor-profiles` 只公开一个代码登记 profile：`monitor-suite-v1`。`scripts/Invoke-CFDBlackboxMonitor.ps1` 按 Foundation → Release 下载合同 → Agent/Command surface → Executor/Registry → Command concurrency → AI 编排 → 技能包共七个场景严格串行运行；遇到第一个非 `PASSED` 或证据不完整即停止，提交重试为 0，也不接受任意场景数组、Cron、间隔或立即执行参数。脚本先逐字段校验服务端 profile，随后用固定 Header 将子 run 标为 `MONITOR` 并关联本次 profile/请求编号。文本和 JSON 都只含“监测名称、结果、UTC 时间、请求编号、失败阶段、脱敏摘要”六个字段；摘要原子写入已忽略的 `runtime/monitor-summaries/`，与 `runtime/blackbox-runs/` 分开。该请求编号不是可用于替代现场证据的 `run_id`；监测摘要也不是业务 PASS。
@@ -38,44 +40,21 @@
 
 ## 离线构建与测试
 
-从项目根目录执行：
-
-```powershell
-Set-Location 'C:\Users\w_ankaieryasen\Desktop\cfd-service-blackbox'
-
-npm ci --prefix .\frontend
-npm run typecheck --prefix .\frontend
-npm run lint --prefix .\frontend
-npm run test --prefix .\frontend
-npm run build --prefix .\frontend
-npm run test:e2e --prefix .\frontend
-
-npm ci --prefix .\status-portal
-npm run typecheck --prefix .\status-portal
-npm run lint --prefix .\status-portal
-npm run test --prefix .\status-portal
-npm run build --prefix .\status-portal
-
-dotnet restore .\CFDServiceBlackbox.sln
-dotnet build .\CFDServiceBlackbox.sln -c Release --no-restore
-dotnet test .\CFDServiceBlackbox.sln -c Release --no-build --no-restore
-
-& .\scripts\Test-CFDBlackboxMonitor.ps1
-& .\scripts\Test-CFDAuthenticatedMonitor.ps1
-& .\scripts\Test-CFDWebSocketProbe.ps1
-```
+完整的离线质量门命令、脚本顺序和跳过条件集中维护在 [`docs/TESTING.md`](./docs/TESTING.md)；请从仓库根目录按该文档执行，避免 README 与 CI 产生两套清单。
 
 认证浏览器监测默认关闭。准备好测试人员本人持久 Profile 后，可在 `frontend/` 下设置 `CFD_FORMAL_AUTH_MONITOR_ENABLED=1`、`CFD_FORMAL_AUTH_MONITOR_DECISION=AUTHORIZED` 和绝对路径 `CFD_MONITOR_PROFILE_DIR`，再运行 `npm run monitor:auth`；未启用返回 `Not configured`，决策为 `NOT_AUTHORIZED` 或 `DEFERRED_BY_DESIGN` 时分别返回对应结论，三者均不会访问目标。命令固定使用不继承系统代理的内网直连浏览器上下文，在真实 Floating UI 中检查完整未登录门禁、认证后主界面、固定文字输入/回复渲染并从 UI 历史恢复会话，再以原子方式更新 `runtime/auth-monitor/status.json` 的严格脱敏摘要；本机只读 API、ProofBoard 和 43121 状态门户只读取该摘要，不会从页面启动监测。两套页面均显示未登录门禁、认证后 Floating、Profile/Session、脱敏 `/api/me`、固定文字 AI/SSE、工具调用、无需用户输入 Provider/Model/API key 和会话恢复结果，不显示 Cookie、Token、Prompt、回复或 conversation ID。
 
 前端源码位于 `frontend/`，使用 React、TypeScript 和 Vite。ProofBoard 按桌面网页端工作台组织，左侧栏依次通过 `#overview`、`#scenarios`、`#schedules`、`#runs`、`#comparison`、`#evidence` 切换模块；一次只显示一个模块，刷新和浏览器前进/后退会恢复当前模块。旧 `#acceptance` 书签会转到“证据索引”；人工验收材料作为按需展开的证据工作区，不再单独占用主导航。生产构建输出 `frontend/dist/`，由 ASP.NET Core 项目复制到输出目录的 `wwwroot/`；`node_modules/`、`dist/`、`bin/`、`obj/` 均不得提交。
 
-这些命令只做离线质量验证，不启动服务、不创建 run、不访问正式入口，也不构成现场 PASS。
+上述质量门只做离线验证，不启动服务、不创建 run、不访问正式入口，也不构成现场 PASS。
 
 `status-portal/` 是独立的 React 构建，`src/CFDServiceBlackbox.StatusPortal/` 是独立的 43121 状态投影进程。它从同一份后台运行历史投影最近一次 `automated-suite-v1` 定时验收结果，并按登记映射回填七类细分状态；`monitor-suite-v1` 优先，未覆盖的细分再补充后台最近可验证场景结果，认证浏览器脱敏摘要仍以独立面板显示。页面只提供固定的一键测试，不接受任意场景、地址、Header 或正文；刷新只恢复状态和冷却，不会重复启动。`scripts/Publish-CFDStatusPortal.ps1` 生成不含控制面 apphost 的独立候选/正式包，`scripts/Test-CFDStatusPortalDeployment.ps1` 从本机或批准的内网机器验证公共 DTO、固定一键测试路径、其他写方法拒绝、敏感字段和端口隔离。部署、反向代理白名单和状态口径见 [`docs/operations/STATUS_PORTAL.md`](./docs/operations/STATUS_PORTAL.md)。
 
 ## 默认安全态启动
 
 日常从根目录运行统一启动器，它会依次启动或安全复用 `43120` 后台和 `43121` 状态门户。启动前先检查两个端口；已有监听时必须核对 PID、可执行路径和命令行，未知进程不得终止，本项目已有健康进程不得重复启动。需要仅调试后台时，才单独运行 `Start-CFDServiceBlackboxBackend.ps1`。
+
+不想每次打开终端时，可直接双击根目录的 [`启动CFD服务.cmd`](./启动CFD服务.cmd)。它调用同一套统一启动器，启动成功后自动打开本机状态门户；失败时会保留窗口显示错误信息。
 
 如果要运行受保护的认证浏览器场景，请在启动后台时显式传入与认证监测相同的绝对 Profile 路径：
 
@@ -124,7 +103,7 @@ Copy-Item .\blackbox.config.example.json .\blackbox.config.local.json
 - `allow_ai_command_orchestration`、`ai_orchestration_second_command_id`：固定 AI 两 Command 编排门禁与第二个已批准只读 Command；
 - `skill_package_path`、`expected_skill_package_*`：必须登记 canonical 路径、固定文件名/类型/20160 字节和受控 SHA-256；
 - `expected_revit_version`、`expected_executor_version`：当前版本断言；
-- `schedule_time_local`、`schedule_window_start_local`、`schedule_window_end_local`：v3 计划首次初始时间、小时 cadence 的分钟锚点和原有 cadence 的固定工作窗口；计划开关、cadence 和独立授权由固定 API 写入独立 v3 状态；
+- `schedule_time_local`、`schedule_window_start_local`、`schedule_window_end_local`：v3 计划首次初始时间、小时 cadence 的分钟锚点和原有 cadence 的固定工作窗口；计划 API 只写入 `enabled`、`cadence` 和 `time_local`；
 - `local_availability_monitor_enabled`、`local_availability_monitor_interval_seconds`：默认关闭的本机可用性观察。
 
 ## 受控定时计划
@@ -135,12 +114,12 @@ Copy-Item .\blackbox.config.example.json .\blackbox.config.local.json
 
 - 计划 ID、cadence 和北京时间合法；`DAILY`、`WEEKDAYS`、`HOURLY_WEEKDAYS` 还要求 `09:00–18:00` 窗口合法；
 - 正式目标、专用设备身份、release metadata、Executor 只读观察和 Command 门禁已满足；
-- 独立授权引用非空，UTC 起始早于结束，区间最长不超过 7 天；这是上限，不是默认授权时长；
-- 当前 occurrence 位于 UTC 授权有效期内；原有三种 cadence 还必须位于固定工作窗口内。
+- 认证浏览器 Session 门禁可用，且完整 suite 的固定目标、设备和版本门禁满足；
+- 当前 occurrence 位于固定 cadence 的合法工作窗口内（`HOURLY` 全天运行，其余三种 cadence 受 `09:00–18:00` 约束）。
 
-计划只提供 `DAILY`、`WEEKDAYS`、`HOURLY_WEEKDAYS` 和 `HOURLY` 四种固定 cadence。新增 `HOURLY` 在周末和工作日均全天执行，以 `time_local` 的分钟位为锚点每 60 分钟形成一次 occurrence，不受 `09:00–18:00` 工作窗口限制；它不是任意 interval。固定计划串行、自动重试为 0。已有活动 run 时本次 occurrence 直接跳过，不排队；服务停机期间错过的 occurrence 不补跑。任一被调度运行不是 `PASSED`，或其最终证据缺失、校验失败，计划都会暂停等待人工复核。调度触发状态（例如已启动、跳过或暂停）与 `PASSED / FAILED / BLOCKED / INCONCLUSIVE / ERROR` 运行状态分离，跳过不等于运行失败。
+计划只提供 `DAILY`、`WEEKDAYS`、`HOURLY_WEEKDAYS` 和 `HOURLY` 四种固定 cadence。新增 `HOURLY` 在周末和工作日均全天执行，以 `time_local` 的分钟位为锚点每 60 分钟形成一次 occurrence，不受 `09:00–18:00` 工作窗口限制；它不是任意 interval。固定计划串行、自动重试为 0。已有活动 run 时本次 occurrence 直接跳过，不排队；服务停机期间错过的 occurrence 不补跑。任一被调度运行不是 `PASSED`，或其最终证据缺失、校验失败，都会记录为本次 occurrence 的失败，但不会暂停计划；下一 cadence 仍可继续。调度触发状态与 `PASSED / FAILED / BLOCKED / INCONCLUSIVE / ERROR` 运行状态分离，跳过不等于运行失败。
 
-调度配置、游标、最后触发摘要和防重复台账保存在 `runtime_root/schedules/`，与每个 run 的证据目录分开且默认不提交。ProofBoard 可显式保存启停、cadence、北京时间和最长 7 天独立授权；保存不会立即执行、补跑已到时 occurrence 或写运行台账。`GET /api/schedules/{scheduleId}/occurrences?limit=20` 默认返回最近 20 条、最大 100 条 trigger/run 脱敏摘要；`DELETE /api/schedules/{scheduleId}/authorization` 会关闭计划并撤销未来调度授权，但不默认取消已启动 run；`POST /api/schedules/{scheduleId}/resume` 只在授权有效、无活动 run 且最近 run 已有提交终态证据时解除暂停，不立即运行或补跑；后续 occurrence 仍会重新检查全部执行门禁。接口不接受任意 Cron、自定义间隔、URL、Header、正文、Command ID、场景 ID/数组或授权材料正文，也不提供“立即运行”。
+调度配置、游标、最后触发摘要和防重复台账保存在 `runtime_root/schedules/`，与每个 run 的证据目录分开且默认不提交。ProofBoard 只保存启停、cadence 和北京时间；保存不会立即执行、补跑已到时 occurrence 或写运行台账。`GET /api/schedules/{scheduleId}/occurrences?limit=20` 默认返回最近 20 条、最大 100 条 trigger/run 脱敏摘要；旧的授权撤销/恢复入口若保留，仅返回不支持的兼容错误，不改变 v3 状态。接口不接受任意 Cron、自定义间隔、URL、Header、正文、Command ID、场景 ID/数组或授权材料正文，也不提供“立即运行”。
 
 本机可用性监控是另一条独立的本地观察链路。`local_availability_monitor_enabled=false` 默认关闭；启用后默认每 `900` 秒（15 分钟）读取本机 liveness/readiness/status，并把脱敏摘要写入 `runtime/availability-monitor/`（与 `runtime/blackbox-runs/` 并列）。它不访问正式目标、不创建黑盒 run、不写入 `PASSED` 或切流证据。需要更高频率时只能在 `60–86400` 秒范围内配置，并仍应由负责人确认本机资源和告警策略。
 

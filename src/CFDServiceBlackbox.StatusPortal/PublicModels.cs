@@ -75,6 +75,22 @@ public sealed record StatusHistoryDay(
     [property: JsonPropertyName("checking_runs")] int CheckingRuns,
     [property: JsonPropertyName("unknown_runs")] int UnknownRuns);
 
+/// <summary>
+/// A safe, read-only projection of one concrete execution shown in a day
+/// history dialog.  It intentionally contains only public check names and
+/// states; run ids, scenario ids, and backend evidence are not exposed.
+/// </summary>
+public sealed record StatusHistoryRunCheck(
+    [property: JsonPropertyName("key")] string Key,
+    [property: JsonPropertyName("name")] string Name,
+    [property: JsonPropertyName("state")] PublicStatusState State);
+
+public sealed record StatusHistoryRun(
+    [property: JsonPropertyName("started_at_utc")] DateTimeOffset? StartedAtUtc,
+    [property: JsonPropertyName("ended_at_utc")] DateTimeOffset? EndedAtUtc,
+    [property: JsonPropertyName("state")] PublicStatusState State,
+    [property: JsonPropertyName("checks")] IReadOnlyList<StatusHistoryRunCheck> Checks);
+
 public sealed record StatusCheckSummary(
     [property: JsonPropertyName("key")] string Key,
     [property: JsonPropertyName("name")] string Name,
@@ -114,6 +130,7 @@ public sealed record StatusOverview(
     [property: JsonPropertyName("checks")] IReadOnlyList<StatusCheckSummary> Checks)
 {
     [JsonPropertyName("history_days")] public IReadOnlyList<StatusHistoryDay> HistoryDays { get; init; } = [];
+    [JsonPropertyName("history_runs")] public IReadOnlyList<StatusHistoryRun> HistoryRuns { get; init; } = [];
     [JsonPropertyName("authenticated_browser")] public PublicAuthenticatedBrowserStatus? AuthenticatedBrowser { get; init; }
     [JsonPropertyName("scheduled_plan")] public PublicScheduledPlanStatus? ScheduledPlan { get; init; }
 }

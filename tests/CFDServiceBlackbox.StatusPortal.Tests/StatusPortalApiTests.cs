@@ -28,6 +28,12 @@ public sealed class StatusPortalApiTests
         using var document = JsonDocument.Parse(json);
         Assert.Equal(14, document.RootElement.GetProperty("history_days").GetArrayLength());
         Assert.Equal(14, document.RootElement.GetProperty("checks")[0].GetProperty("history_days").GetArrayLength());
+        var historyRuns = document.RootElement.GetProperty("history_runs");
+        Assert.NotEmpty(historyRuns.EnumerateArray());
+        var firstHistoryRun = historyRuns[0];
+        Assert.True(firstHistoryRun.TryGetProperty("ended_at_utc", out _));
+        Assert.True(firstHistoryRun.TryGetProperty("checks", out var historyChecks));
+        Assert.NotEmpty(historyChecks.EnumerateArray());
         Assert.DoesNotContain("run_id", json, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("scenario_id", json, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("monitor_request_id", json, StringComparison.OrdinalIgnoreCase);

@@ -13,8 +13,6 @@ const hookMocks = vi.hoisted(() => ({
   schedules: vi.fn(),
   scheduleOccurrences: vi.fn(),
   updateSchedule: vi.fn(),
-  revokeScheduleAuthorization: vi.fn(),
-  resumeSchedule: vi.fn(),
   acceptanceBatches: vi.fn(),
   createAcceptanceBatch: vi.fn(),
   updateAcceptanceTrack: vi.fn(),
@@ -32,7 +30,7 @@ vi.mock("./hooks/useAuthMonitorStatus", () => ({ useAuthMonitorStatus: hookMocks
 vi.mock("./hooks/useScenarios", () => ({ useScenarios: hookMocks.scenarios }));
 vi.mock("./hooks/useRuns", () => ({ useRuns: hookMocks.runs, useRunHistory: hookMocks.runHistory, useCreateRun: hookMocks.createRun }));
 vi.mock("./hooks/useActiveRunPolling", () => ({ useActiveRunPolling: hookMocks.activeRun }));
-vi.mock("./features/schedules/useSchedules", () => ({ useSchedules: hookMocks.schedules, useScheduleOccurrences: hookMocks.scheduleOccurrences, useUpdateSchedule: hookMocks.updateSchedule, useRevokeScheduleAuthorization: hookMocks.revokeScheduleAuthorization, useResumeSchedule: hookMocks.resumeSchedule }));
+vi.mock("./features/schedules/useSchedules", () => ({ useSchedules: hookMocks.schedules, useScheduleOccurrences: hookMocks.scheduleOccurrences, useUpdateSchedule: hookMocks.updateSchedule }));
 vi.mock("./features/acceptance/useAcceptanceBatches", () => ({ useAcceptanceBatches: hookMocks.acceptanceBatches, useCreateAcceptanceBatch: hookMocks.createAcceptanceBatch, useUpdateAcceptanceTrack: hookMocks.updateAcceptanceTrack }));
 vi.mock("./api/blackboxApi", () => ({ blackboxApi: quickTestApiMocks }));
 
@@ -65,8 +63,6 @@ beforeEach(() => {
   hookMocks.schedules.mockReturnValue(queryResult({ schedules: [] }));
   hookMocks.scheduleOccurrences.mockReturnValue(queryResult({ occurrences: [] }));
   hookMocks.updateSchedule.mockReturnValue({ isPending: false, variables: undefined, mutateAsync: vi.fn() });
-  hookMocks.revokeScheduleAuthorization.mockReturnValue({ isPending: false, variables: undefined, mutateAsync: vi.fn() });
-  hookMocks.resumeSchedule.mockReturnValue({ isPending: false, variables: undefined, mutateAsync: vi.fn() });
   hookMocks.acceptanceBatches.mockReturnValue(queryResult({ batches: [] }));
   hookMocks.createAcceptanceBatch.mockReturnValue({ mutateAsync: vi.fn() });
   hookMocks.updateAcceptanceTrack.mockReturnValue({ mutateAsync: vi.fn() });

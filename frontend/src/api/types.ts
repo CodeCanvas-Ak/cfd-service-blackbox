@@ -283,7 +283,8 @@ export interface BlackboxSchedule {
   weekdays: number[];
   retry_count: number;
   stop_on_non_passed: boolean;
-  authorization_configured: boolean;
+  /** Legacy read-only metadata; v3 updates never accept authorization fields. */
+  authorization_configured?: boolean;
   authorization_valid_from_utc?: string | null;
   authorization_valid_until_utc?: string | null;
   next_scheduled_for_utc?: string | null;
@@ -301,13 +302,6 @@ export interface BlackboxScheduleUpdateRequest {
   enabled: boolean;
   cadence: BlackboxScheduleCadence;
   time_local: string;
-  authorization?: BlackboxScheduleAuthorizationRequest;
-}
-
-export interface BlackboxScheduleAuthorizationRequest {
-  authorization_reference: string;
-  authorized_from_utc: string;
-  authorized_until_utc: string;
 }
 
 export interface BlackboxScheduleOccurrence {

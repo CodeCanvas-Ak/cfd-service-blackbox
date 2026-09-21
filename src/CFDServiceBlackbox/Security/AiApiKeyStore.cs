@@ -1,9 +1,9 @@
 namespace CFDServiceBlackbox.Security;
 
 /// <summary>
-/// Holds the Youngala API key only for the lifetime of this process. The key
-/// is supplied through the local control plane and is never persisted, logged,
-/// or included in black-box evidence.
+/// Holds the Youngala API key behind the local control plane. The configured
+/// production implementation persists it encrypted with the current Windows
+/// user's DPAPI; the key is never logged or included in black-box evidence.
 /// </summary>
 public interface IAiApiKeyStore
 {

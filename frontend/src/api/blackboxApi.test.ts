@@ -7,6 +7,24 @@ const requestJsonMock = vi.hoisted(() => vi.fn());
 
 vi.mock("./client", () => ({ requestJson: requestJsonMock }));
 
+describe("blackboxApi quick-test", () => {
+  beforeEach(() => requestJsonMock.mockReset());
+
+  it("preserves a cooldown response from the start endpoint", async () => {
+    requestJsonMock.mockRejectedValueOnce(Object.assign(new Error("冷却中"), { status: 429, payload: { code: "QUICK_TEST_COOLDOWN", retry_after_seconds: 42 } }));
+    await expect(blackboxApi.startQuickTest()).rejects.toMatchObject({ status: 429, payload: { retry_after_seconds: 42 } });
+  });
+
+  it("rejects malformed start and run summaries", async () => {
+    requestJsonMock.mockResolvedValueOnce({ available: true, retry_after_seconds: -1 });
+    await expect(blackboxApi.getQuickTestStatus()).rejects.toThrow("一键测试状态不完整");
+    requestJsonMock.mockResolvedValueOnce({ run: { state: "RUNNING" } });
+    await expect(blackboxApi.startQuickTest()).rejects.toThrow("一键测试摘要不完整");
+    requestJsonMock.mockResolvedValueOnce({ run_id: "run-1", scenario_id: "service.blackbox.foundation.v3" });
+    await expect(blackboxApi.getRun("run-1")).resolves.toMatchObject({ run_id: "run-1" });
+  });
+});
+
 describe("blackboxApi.getRuns", () => {
   beforeEach(() => requestJsonMock.mockReset());
 
@@ -149,11 +167,6 @@ describe("blackboxApi.getSchedules", () => {
       enabled: true,
       cadence: "HOURLY",
       time_local: "10:30",
-      authorization: {
-        authorization_reference: "secret-ticket",
-        authorized_from_utc: "2026-09-02T01:00:00Z",
-        authorized_until_utc: "2026-09-09T01:00:00Z",
-      },
     })).resolves.toBe(updated);
     expect(requestJsonMock).toHaveBeenCalledWith("/api/schedules/automated-suite-v1", {
       method: "PUT",
@@ -161,11 +174,6 @@ describe("blackboxApi.getSchedules", () => {
         enabled: true,
         cadence: "HOURLY",
         time_local: "10:30",
-        authorization: {
-          authorization_reference: "secret-ticket",
-          authorized_from_utc: "2026-09-02T01:00:00Z",
-          authorized_until_utc: "2026-09-09T01:00:00Z",
-        },
       }),
     });
   });
@@ -193,23 +201,7 @@ describe("blackboxApi.getSchedules", () => {
     await expect(blackboxApi.getSchedules()).rejects.toThrow("服务返回的定时计划列表不完整。");
   });
 
-  it("revokes authorization, resumes, and reads validated occurrences", async () => {
-    const schedule = {
-      contract_id: "revit-executor-formal-2.0.6", legacy: false, read_only: false,
-      schedule_id: "automated-suite-v1", plan_id: "automated-suite.v1",
-      scenario_ids: ["service.blackbox.acceptance-suite.v2"], allowed_scenario_ids: ["service.blackbox.acceptance-suite.v2"],
-      enabled: false, state: "DISABLED", cadence: "DAILY", timezone: "Asia/Shanghai", time_local: "10:00",
-      window_start_local: "09:00", window_end_local: "18:00", weekdays: [1, 2, 3, 4, 5, 6, 7],
-      retry_count: 0, stop_on_non_passed: true, authorization_configured: false,
-    };
-    requestJsonMock.mockResolvedValueOnce({ schedule });
-    await expect(blackboxApi.revokeScheduleAuthorization("automated-suite-v1")).resolves.toBe(schedule);
-    expect(requestJsonMock).toHaveBeenLastCalledWith("/api/schedules/automated-suite-v1/authorization", { method: "DELETE" });
-
-    requestJsonMock.mockResolvedValueOnce({ schedule });
-    await expect(blackboxApi.resumeSchedule("automated-suite-v1")).resolves.toBe(schedule);
-    expect(requestJsonMock).toHaveBeenLastCalledWith("/api/schedules/automated-suite-v1/resume", { method: "POST" });
-
+  it("reads validated occurrence history", async () => {
     const occurrences = [{ scheduled_for_utc: "2026-09-02T02:00:00Z", scheduled_for_local: "2026-09-02T10:00:00+08:00", status: "COMPLETED", recorded_at_utc: "2026-09-02T02:02:00Z", run_id: "run-1", run_terminal_state: "PASSED", evidence_integrity: "COMMITTED", reason: null }];
     requestJsonMock.mockResolvedValueOnce({ occurrences });
     await expect(blackboxApi.getScheduleOccurrences("automated-suite-v1")).resolves.toEqual({ occurrences });

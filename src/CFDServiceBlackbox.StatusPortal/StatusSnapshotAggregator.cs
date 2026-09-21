@@ -149,6 +149,7 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
         var historyDays = state == PublicStatusState.UNKNOWN && !hasHistoryEvidence
             ? BuildUnknownHistoryDays(now)
             : BuildHistoryDays(historyEntries, now, preferKnownState: hasHistoryEvidence);
+        var historyRuns = BuildHistoryRuns(allRounds, source.Runs, now);
 
         return new StatusOverview(
             state,
@@ -171,6 +172,7 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             checkSummaries)
         {
             HistoryDays = historyDays,
+            HistoryRuns = historyRuns,
             AuthenticatedBrowser = BuildAuthenticatedBrowser(source.AuthenticatedBrowser, LatestFullCheckRun(source.Runs)),
             ScheduledPlan = scheduledPlan
         };
@@ -221,6 +223,7 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             checks)
         {
             HistoryDays = BuildUnknownHistoryDays(now),
+            HistoryRuns = [],
             AuthenticatedBrowser = previous?.AuthenticatedBrowser,
             ScheduledPlan = previous?.ScheduledPlan
         };
@@ -762,6 +765,88 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
                 ? day
                 : UnknownHistoryDay(start.AddDays(offset)))
             .ToArray();
+    }
+
+    private static IReadOnlyList<StatusHistoryRun> BuildHistoryRuns(
+        IReadOnlyList<MonitorRound> monitorRounds,
+        IReadOnlyList<RunnerRunSource> sourceRuns,
+        DateTimeOffset now)
+    {
+        var timeZone = ResolveChinaTimeZone();
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, timeZone).DateTime);
+        var start = today.AddDays(-13);
+        var entries = new List<(DateTimeOffset SortTime, StatusHistoryRun Run)>();
+
+        foreach (var round in monitorRounds)
+        {
+            var checks = PublicCheckCatalog.All
+                .Select(definition =>
+                {
+                    var run = round.RunFor(definition.ScenarioId);
+                    var state = NormalizeCheckState(
+                        definition,
+                        run is null ? StateFor(null, round) : StateFor(run, round));
+                    return new StatusHistoryRunCheck(definition.Key, definition.BusinessName, state);
+                })
+                .ToArray();
+            var started = round.SelectedRuns
+                .Select(run => (DateTimeOffset?)run.StartedAtUtc)
+                .OrderBy(value => value)
+                .FirstOrDefault();
+            var ended = round.SelectedRuns
+                .Select(run => run.EndedAtUtc)
+                .Where(value => value.HasValue)
+                .OrderByDescending(value => value)
+                .FirstOrDefault();
+            AddHistoryRun(entries, round.SortTime, start, today, new StatusHistoryRun(
+                started,
+                ended,
+                round.State,
+                checks));
+        }
+
+        // Scheduled batches and independent/manual checks do not participate
+        // in MonitorRound grouping, so retain each concrete execution as its
+        // own timestamped entry.  Only public, mapped checks are projected.
+        foreach (var run in sourceRuns.Where(item => IsCurrentScheduledRun(item) || IsIndependentPublicRun(item)))
+        {
+            var checks = PublicCheckCatalog.All
+                .Where(definition => IsAcceptanceSuite(run)
+                    ? StateForScheduled(definition, run) != PublicStatusState.UNKNOWN
+                    : IsRunForDefinition(definition, run))
+                .Select(definition =>
+                {
+                    var state = IsAcceptanceSuite(run)
+                        ? StateForScheduled(definition, run)
+                        : NormalizeCheckState(definition, StateForPublic(definition, run, null));
+                    return new StatusHistoryRunCheck(definition.Key, definition.BusinessName, state);
+                })
+                .ToArray();
+            if (checks.Length == 0) continue;
+            AddHistoryRun(entries, RunTime(run), start, today, new StatusHistoryRun(
+                run.StartedAtUtc,
+                run.EndedAtUtc,
+                StateFor(run, null),
+                checks));
+        }
+
+        return entries
+            .OrderByDescending(item => item.SortTime)
+            .Select(item => item.Run)
+            .ToArray();
+    }
+
+    private static void AddHistoryRun(
+        ICollection<(DateTimeOffset SortTime, StatusHistoryRun Run)> entries,
+        DateTimeOffset sortTime,
+        DateOnly start,
+        DateOnly today,
+        StatusHistoryRun run)
+    {
+        var timeZone = ResolveChinaTimeZone();
+        var date = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(sortTime, timeZone).DateTime);
+        if (date >= start && date <= today)
+            entries.Add((sortTime, run));
     }
 
     private static StatusHistoryDay BuildHistoryDay(DateOnly date, IEnumerable<PublicStatusState> states, bool preferKnownState = false)
