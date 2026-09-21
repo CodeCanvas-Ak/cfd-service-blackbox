@@ -50,3 +50,6 @@ id_rsa.*
 .playwright-cli/
 Thumbs.db
 .DS_Store
+
+# Local convenience launcher (machine-specific, not part of the repository)
+启动CFD服务.cmd
