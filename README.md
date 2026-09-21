@@ -48,7 +48,7 @@ Youngala API Key 只能通过本机 loopback 控制面配置，由当前 Windows
 
 上述质量门只做离线验证，不启动服务、不创建 run、不访问正式入口，也不构成现场 PASS。
 
-`status-portal/` 是独立的 React 构建，`src/CFDServiceBlackbox.StatusPortal/` 是独立的 43121 状态投影进程。它从同一份后台运行历史投影最近一次 `automated-suite-v1` 定时验收结果，并按登记映射回填七类细分状态；`monitor-suite-v1` 优先，未覆盖的细分再补充后台最近可验证场景结果，认证浏览器脱敏摘要仍以独立面板显示。页面只提供固定的一键测试，不接受任意场景、地址、Header 或正文；刷新只恢复状态和冷却，不会重复启动。`scripts/Publish-CFDStatusPortal.ps1` 生成不含控制面 apphost 的独立候选/正式包，`scripts/Test-CFDStatusPortalDeployment.ps1` 从本机或批准的内网机器验证公共 DTO、固定一键测试路径、其他写方法拒绝、敏感字段和端口隔离。部署、反向代理白名单和状态口径见 [`docs/operations/STATUS_PORTAL.md`](./docs/operations/STATUS_PORTAL.md)。
+`status-portal/` 是独立的 React 构建，`src/CFDServiceBlackbox.StatusPortal/` 是独立的 43121 状态投影进程。它从同一份后台运行历史投影最近一次 `automated-suite-v1` 定时验收结果，并按登记映射回填八项细分状态；`monitor-suite-v1` 优先，未覆盖的细分再补充后台最近可验证场景结果，认证浏览器脱敏摘要仍以独立面板显示。页面只提供固定的一键测试，不接受任意场景、地址、Header 或正文；刷新只恢复状态和冷却，不会重复启动。`scripts/Publish-CFDStatusPortal.ps1` 生成不含控制面 apphost 的独立候选/正式包，`scripts/Test-CFDStatusPortalDeployment.ps1` 从本机或批准的内网机器验证公共 DTO、固定一键测试路径、其他写方法拒绝、敏感字段和端口隔离。部署、反向代理白名单和状态口径见 [`docs/operations/STATUS_PORTAL.md`](./docs/operations/STATUS_PORTAL.md)。
 
 ## 默认安全态启动
 

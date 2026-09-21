@@ -105,9 +105,9 @@ dotnet restore .\src\CFDServiceBlackbox.StatusPortal\CFDServiceBlackbox.StatusPo
 
 有效期按照后台固定计划的 cadence 和北京时间计算到下一预期检查时点，再宽限 30 分钟。`HOURLY` 的下一时点按 `time_local` 分钟锚点、每天全天每 60 分钟计算，不受工作日或 `09:00–18:00` 窗口限制。计划不可用、结果缺失、证据不可验证、后台不可达或数据过期时 fail-closed 为 `UNKNOWN`；明确失败或运行条件异常为 `ATTENTION`；新一轮执行中为 `CHECKING`。
 
-cadence 在一期只作为“预期复核周期”；即使该计划保持禁用，合法的 cadence 和时间点仍可计算有效期。这不会启用计划、创建 run 或暗示七类主线会自动执行。`HOURLY` 是第四种固定 cadence，不代表接受任意 Cron 或 interval；缺少合法 cadence 时仍为 `UNKNOWN`。
+cadence 在一期只作为“预期复核周期”；即使该计划保持禁用，合法的 cadence 和时间点仍可计算有效期。这不会启用计划、创建 run 或暗示八项主线会自动执行。`HOURLY` 是第四种固定 cadence，不代表接受任意 Cron 或 interval；缺少合法 cadence 时仍为 `UNKNOWN`。
 
-一期不新增完整七类主线的自动调度。维护人员可通过页面固定的一键测试入口产生一次完整检查；门户刷新只读取状态和冷却信息，不会触发测试。
+一期不新增完整八项主线的自动调度。维护人员可通过页面固定的一键测试入口产生一次完整检查；门户刷新只读取状态和冷却信息，不会触发测试。
 
 ## 5. 发布前验收
 

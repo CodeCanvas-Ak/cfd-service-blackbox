@@ -49,7 +49,7 @@ cfd-service-blackbox/
 │  ├─ Program.cs                     43121、固定门户路由和安全响应头
 │  ├─ QuickTestProxy.cs               固定一键测试代理和响应脱敏
 │  ├─ RunnerSnapshotSource.cs        从 43120 读取固定 GET
-│  └─ StatusSnapshotAggregator.cs    七类投影、四态、新鲜度和脱敏
+│  └─ StatusSnapshotAggregator.cs    八项投影、四态、新鲜度和脱敏
 ├─ tests/CFDServiceBlackbox.Tests/   xUnit 离线测试
 ├─ tests/frontend/                   旧静态页面回归
 ├─ scripts/                          卫生、发布/runtime、受控证据、固定监测与 WebSocket 探测工具
@@ -130,7 +130,7 @@ Invoke-CFDBlackboxMonitor.ps1
 
 43121 只提供固定 `POST /api/quick-test`、`GET /api/quick-test/status` 和 GUID 运行详情代理，不提供通用控制能力、运行列表、计划/验收写入或 runtime 文件；浏览器不直接访问 43120。完整发布约束见 [`operations/STATUS_PORTAL.md`](./operations/STATUS_PORTAL.md)。
 
-IIS/ARR 示例位于 [`deploy/iis/CFDServiceBlackbox.StatusPortal.web.config.example`](../deploy/iis/CFDServiceBlackbox.StatusPortal.web.config.example)。它只登记唯一 loopback upstream、固定状态/一键测试 API 形态、七个固定 `checkKey` 和构建静态资源；Host、网段和证书仍由企业部署面提供，未替换占位符时不得启用站点。
+IIS/ARR 示例位于 [`deploy/iis/CFDServiceBlackbox.StatusPortal.web.config.example`](../deploy/iis/CFDServiceBlackbox.StatusPortal.web.config.example)。它只登记唯一 loopback upstream、固定状态/一键测试 API 形态、八个固定 `checkKey` 和构建静态资源；Host、网段和证书仍由企业部署面提供，未替换占位符时不得启用站点。
 
 ## 4. 当前固定场景
 
@@ -170,7 +170,7 @@ Registry 共 12 个场景。`acceptance-suite.v2` 与 schema v2 验收批次保�
 | `scripts/Set-LocalTestDeviceIdentity.ps1` | 从批准的 per-user Revit 2019 身份文件同步本地测试身份；固定路径、原子写、stdout 不回显身份 | 已忽略的 `blackbox.config.local.json` |
 | `scripts/Test-ManualAcceptanceEvidence.ps1` | 用唯一测试批次验证 11 条人工轨道及 fail-closed 分支 | 结束时只删除自己创建的忽略目录，不碰既有现场证据 |
 | `frontend/` | 动态读取场景、状态和历史；展示并编辑受控计划，展示固定主线 suite、按轨道结果和每场景最近结果；不构造目标请求 | `src/api/`、`src/features/schedules/`、`src/features/scenarios/`、`src/features/runs/` |
-| `CFDServiceBlackbox.StatusPortal/` | 固定读取控制面 GET，聚合七类历史结果并附带认证浏览器脱敏投影 | `/api/v1/status-overview`、`/api/v1/checks/{checkKey}` |
+| `CFDServiceBlackbox.StatusPortal/` | 固定读取控制面 GET，聚合八项历史结果并附带认证浏览器脱敏投影 | `/api/v1/status-overview`、`/api/v1/checks/{checkKey}` |
 | `status-portal/` | 只读总览、认证浏览器状态、最近五轮和脱敏步骤详情；无 mutation | `src/api.ts`、`src/App.tsx` |
 
 ## 6. 配置
