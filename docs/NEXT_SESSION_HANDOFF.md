@@ -10,7 +10,7 @@
 - 授权范围包含方案登记的固定正式入口、公开只读合同、原持久浏览器 Profile 的认证监测、固定无工具文字 AI，以及已确认测试环境中 Registry 标记为 `online + registered + non-destructive` 的固定只读 Command。
 - 不读取、导出或持久化 Cookie、Token、Credential、Prompt、完整响应、Provider/API Key 或完整设备身份；密码/MFA 由项目所有者在原 Profile 中完成。
 - 授权不包含破坏性 Command、生产业务写入、服务器/虚拟机配置修改、关闭安全控制、公共服务上传、替换 remote、force-push 或删除远端内容。
-- 授权和现场事实不能替代唯一 `run_id` 证据，也不能单独构成正式切流 PASS。
+- 正式服务器已完成当前版本切流；授权和现场事实仍不能替代唯一 `run_id` 证据，也不能单独构成切流后的完整业务验收 PASS。
 
 ## 2. 当前代码与本机运行态
 
@@ -22,7 +22,7 @@
 
 ## 3. 正式基线与权威入口
 
-- 当前 canonical 正式目标、版本和切流标准以 [`docs/reference/revit-executor-test-plan2.0.md`](./reference/revit-executor-test-plan2.0.md) 为准：Revit 2019、Executor 2.0.6、canonical HTTP 入口 `http://XZA000766616.lhwork.net/`。
+- 当前 canonical 正式目标、版本和切流后复核标准以 [`docs/reference/revit-executor-test-plan2.0.md`](./reference/revit-executor-test-plan2.0.md) 为准：正式服务器已完成当前版本切流，客户端基线为 Revit 2019、Executor 2.0.6，canonical HTTP 入口为 `http://XZA000766616.lhwork.net/`。
 - Runner 自动化契约见 [`docs/BLACKBOX.md`](./BLACKBOX.md)；测试分层和切流门禁见 [`docs/TESTING.md`](./TESTING.md)；代码入口见 [`docs/REPO_MAP.md`](./REPO_MAP.md)。
 - 状态门户运行、IIS/ARR 白名单和公共 DTO 口径见 [`docs/operations/STATUS_PORTAL.md`](./operations/STATUS_PORTAL.md)。
 - 43120 是本机控制面，43121 是只读状态门户；公网/内网代理不得直接发布 43120、runtime 或通用控制能力。
@@ -38,7 +38,7 @@
 ## 5. 最新事实与未闭环
 
 - 公开状态门户当前可读取 8 项检查；AI 会话结果仍可能为 `ATTENTION`，必须以最新终态证据解释，不能把入口修复写成 AI 或业务 PASS。
-- 完整检查、认证浏览器、AI 编排、WebSocket、Revit/Executor、只读 Command、业务 Oracle 和正式切流仍按各自门禁分轨；一条轨道通过不能替代其他轨道。
+- 完整检查、认证浏览器、AI 编排、WebSocket、Revit/Executor、只读 Command、业务 Oracle 和切流后持续验收仍按各自门禁分轨；一条轨道通过不能替代其他轨道。
 - 任何新的正式检查都必须使用唯一 `run_id`，串行、零自动重试、未知即停止；不得用历史 run 覆盖当前现场。
 - 认证 Profile、目标访问、Prompt/响应、设备身份和凭据继续按固定脱敏合同处理；需要密码或 MFA 时由项目所有者接管。
 

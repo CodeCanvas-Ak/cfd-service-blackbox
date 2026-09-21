@@ -10,7 +10,7 @@
 | --- | --- |
 | 正式审计入口 | `http://XZA000766616.lhwork.net/`，默认 HTTP 80 |
 | 历史短主机入口 | 仅兼容读取冻结的旧 suite 证据，不属于当前客户端或正式监测目标 |
-| 服务拓扑 | XZA 内网入口/NAT → 建设与测试阶段的 Ubuntu 正式服务器 |
+| 服务拓扑 | XZA 内网入口/NAT → 已完成当前版本切流的 Ubuntu 正式服务器 |
 | 客户端 | Autodesk Revit 2019、Executor 2.0.6 |
 | 测试模型 | 非生产项目或项目副本 |
 | canonical Setup | `/downloads/revit/2.0.6/CopilotForDesign-Setup.exe` |
@@ -25,11 +25,11 @@
 
 | 阶段 | 方案编号 | 本仓库状态 | 结论边界 |
 | --- | --- | --- | --- |
-| 公开入口和健康 | PLAN2-7.1 | `service.blackbox.foundation.v3` 已实现 | 仅在配置批准目标后执行固定 HTTP 只读请求；本机测试和 `PASSED` 只代表 Runner 场景，不代表正式服务器 PASS |
+| 公开入口和健康 | PLAN2-7.1 | `service.blackbox.foundation.v3` 已实现 | 在已切流正式服务器上执行固定 HTTP 只读请求；本机测试和单场景 `PASSED` 只代表该 Runner 场景，不代表切流后的完整业务验收 PASS |
 | 第二阶段：下载与发布契约 | P0-06～P0-09 | `service.blackbox.release-contract.v1` 已实现 | 需要未跟踪的批准 release metadata；缺失时 fail-closed 且目标请求数为零。自动轨道核验最终制品字节与 metadata；安装结果和外部部署行为仍由 `release_deployment` 人工轨道复核，两个提交号只保留为提供方声明的 provenance |
 | 第三阶段：2.0.6 干净安装 | 安装、首次启动、enrollment | `scripts/Test-CleanInstallFixture.ps1` 仅验证脱敏离线清单；HTTP Runner 不执行真实安装 | 必须在 Revit 2019 + WebView2 隔离设备上人工/安装器轨道验证；离线 fixture、下载成功或健康检查均不能替代现场证据 |
 
-因此，前三阶段中的前两阶段已完成本机实现，但尚未形成正式服务器现场结论；第三阶段仍是外部设备验收，不应伪装为已完成的自动化阶段。该拆分与正式方案的授权、证据和切流门禁保持一致。
+正式服务器已完成当前版本切流；前三阶段仍按“可自动化契约”和“必须现场复核”分开记录。第三阶段以及安装、WebSocket、Command、AI 编排和业务正确性仍须由各自外部/人工轨道提供独立证据，不能把切流事实或单个自动化 PASS 写成完整业务验收 PASS。该拆分与正式方案的授权、证据和切流后复核门禁保持一致。
 
 2026-08-28 所有者将本轮发布与现场验收范围明确固定为 Revit 2019。通用落地页中的更宽版本营销文案不再阻断页面可达性检查，也不能作为 Revit 2020–2024 已获得发布支持或现场验收 PASS 的证据；实际版本仍由 release metadata、安装轨道和 Executor 状态分别验证。
 

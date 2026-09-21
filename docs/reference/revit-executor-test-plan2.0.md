@@ -1,4 +1,4 @@
-# Revit Executor 系统测试与切流前验收方案
+# Revit Executor 系统测试与切流后验收方案
 
 
 
@@ -697,7 +697,7 @@ Floating 看不到 Executor
 - 不主动提交模拟 enrollment；
 - 只要 recreate 任一 Entry upstream，upstream 稳定后必须 reload/restart Entry。
 
-本次真实恢复仅 restart Entry。随后真实客户端自动重试，enrollment 返回 200，Executor WebSocket connected，Authority granted，DeviceSession 和 CommandCapabilities 恢复在线。
+该次（2026-09-07）真实恢复仅 restart Entry。随后真实客户端按其连接恢复机制重新建立连接，enrollment 返回 200，Executor WebSocket connected，Authority granted，DeviceSession 和 CommandCapabilities 恢复在线。
 
 ## 11. 历史真实验收基线（截至 2026-09-07）
 
@@ -746,9 +746,11 @@ Floating 看不到 Executor
 
 未配置 Revit 环境时，第 6～10 项标记 `Not configured`，不影响对 SSO、Floating 和文字 AI 的独立结论。
 
-## 13. 切流前通过标准
+## 13. 切流与切流后复核通过标准
 
-切流前至少满足：
+当前版本正式服务器已完成切流。本节标准保留用于切流后的完整业务验收，以及后续版本或重大变更的切流复核。
+
+切流或切流后完整复核至少满足：
 
 - 新用户可以从 canonical 入口完成下载、安装、登录、启动和连接；
 - 未登录门禁和受保护接口认证符合预期；
@@ -804,5 +806,4 @@ P2/P3：
 最终结论：
 是否具备进入下一阶段的基础：是 / 否
 ```
-
 

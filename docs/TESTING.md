@@ -112,7 +112,7 @@ git diff --check
 - `/api/status` 和 `/api/scenarios` 与预期门禁、版本化场景一致；
 - 上一阶段没有未解决 Sev-0/Sev-1，也没有未归属的未知结果。
 
-用户已确认新入口可用于迁移测试，只确定 allowlist；这不自动授权安装、Command、WebSocket 认证或正式切流。
+用户已确认新入口用于正式服务器切流后的持续复核，只确定 allowlist；这不自动授权安装、Command、WebSocket 认证或其他未登记写操作。
 
 ## 6. 分阶段执行顺序
 
@@ -122,9 +122,9 @@ git diff --check
 4. **异常可恢复**：错误输入、Executor 离线、断线、重连、再次启动。
 5. **环境一致性**：当前单机 Revit 2019 范围内，专用测试身份、设备别名、模型副本和冻结版本在同一验收批次中不串换。
 6. **外部接口可用**：HTTP、WebSocket、SSE 安全负例、结果持久化。
-7. **切流前复核**：问题关闭、证据归档和直接切流授权。
+7. **切流后复核**：问题关闭、证据归档和持续验收授权。
 
-对应正式方案公开入口阶段时，PLAN2-7.1 使用 `foundation.v3`，下载/发布部分使用 `release-contract.v1`；2.0.6 干净安装、首次 Revit 启动与 enrollment 属于人工/安装器轨道，不由 HTTP Runner 代执行。公开 Runner 场景即使 `PASSED`，也不能跳过现场轨道或形成正式切流 PASS。
+对应正式方案公开入口阶段时，PLAN2-7.1 使用 `foundation.v3`，下载/发布部分使用 `release-contract.v1`；2.0.6 干净安装、首次 Revit 启动与 enrollment 属于人工/安装器轨道，不由 HTTP Runner 代执行。正式服务器已完成切流，但公开 Runner 场景即使 `PASSED`，也不能跳过切流后的现场轨道或形成完整业务验收 PASS。
 
 后续阶段中可离线执行的更新安全部分由 `scripts/Test-UpdateRollbackFixture.ps1` 覆盖：脚本在 `%TEMP%` 合成 2.0.6→2.0.7 的更新生命周期，并验证五个提交阶段故障、八个 payload/路径/摘要/运行状态变异、transient 清理及旧文件和用户数据保留。输出固定标记 `field_acceptance=NOT_EXECUTED`，不能替代真实代理、安装器、Revit、WebSocket 或正式服务器验收。
 
@@ -246,9 +246,9 @@ runtime/blackbox-runs/runs/<run_id>/
 - **Sev-2（方案 P2）**：非核心功能失败，主要流程可继续；
 - **Sev-3（方案 P3）**：文案、界面或体验问题。
 
-## 10. 完整切流 PASS
+## 10. 切流后完整业务验收 PASS
 
-只有以下条件全部满足，才能写“具备切入正式流量的基础”：
+以下条件全部满足时，才能写“切流后完整业务验收通过”；这些条件也继续适用于后续版本或重大变更的切流复核：
 
 - 新用户独立完成下载、安装、首次启动和连接；
 - 至少一个批准的只读操作完成、结果正确、可重新读取且模型未修改；
@@ -259,7 +259,7 @@ runtime/blackbox-runs/runs/<run_id>/
 - 破坏性操作保持 fail-closed；
 - 没有未解决 Sev-0/Sev-1；
 - 自动化和人工证据完整；
-- 已取得直接切流授权。
+- 已取得本次切流后验收或后续变更的明确授权。
 
 推荐结论模板：
 
