@@ -6,7 +6,7 @@
 
 - 项目所有者已明确确认：其与当前 Agent 是本项目当前开发维护主体；后续完成本项目任务时，对范围内、非破坏、可审计的开发、构建、启动、正式入口访问和受控测试具有持续执行授权，不必逐轮重复申请。
 - 持续授权包含：访问方案登记的固定正式入口、运行公开只读合同、在原持久浏览器 Profile 中执行认证监测、发送方案固定的无工具文字 AI 请求，以及在已确认测试环境和非生产项目中执行 Registry 标记为 `online + registered + non-destructive` 的固定只读 Command。
-- 需要密码、MFA 或本人身份确认时，由项目所有者在原 Profile 中完成。Agent 不读取、导出、复制或持久化 Cookie、Token、Credential、`storageState`、Provider Key 或其他登录秘密，也不切换账号。
+- 需要密码、MFA 或本人身份确认时，由项目所有者在原 Profile 中完成。Agent 不读取、导出、复制或持久化 Cookie、Token、Credential、`storageState` 或其他登录秘密；Youngala API Key 只通过本机 loopback 控制面配置，并由当前 Windows 用户 DPAPI 加密持久化，Agent 不读取或回显其明文。
 - 授权不包含破坏性 Command、生产业务数据写入、服务器或虚拟机配置变更、关闭安全控制、向公共服务上传、替换批准 remote、force-push 或删除远端内容。
 - 授权变化、实际执行状态和证据结论直接更新到本文件。授权本身不是执行证据，也不改变任何验收结论。
 

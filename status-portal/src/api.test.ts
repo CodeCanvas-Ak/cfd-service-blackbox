@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { getCheckDetail, getStatusOverview } from "./api";
+import { getCheckDetail, getQuickTestRun, getQuickTestStatus, getStatusOverview, startQuickTest } from "./api";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -124,6 +124,49 @@ describe("public API client", () => {
     } as Response);
 
     await expect(getStatusOverview()).resolves.toMatchObject({ authenticated_browser: null });
+  });
+});
+
+describe("quick-test API client", () => {
+  it("preserves the server cooldown details for a rate-limited start", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: false,
+      status: 429,
+      json: async () => ({ code: "QUICK_TEST_COOLDOWN", message: "请稍后再试。", retry_after_seconds: 37 }),
+    } as Response);
+
+    await expect(startQuickTest()).rejects.toMatchObject({
+      status: 429,
+      code: "QUICK_TEST_COOLDOWN",
+      retryAfterSeconds: 37,
+      message: "请稍后再试。",
+    });
+  });
+
+  it("rejects malformed status and run payloads instead of exposing partial data", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true, status: 200, json: async () => ({ available: true }) } as Response);
+    await expect(getQuickTestStatus()).rejects.toThrow("一键测试状态不完整");
+
+    vi.restoreAllMocks();
+    vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true, status: 200, json: async () => ({ run: { state: "RUNNING" } }) } as Response);
+    await expect(startQuickTest()).rejects.toThrow("一键测试摘要不完整");
+  });
+
+  it("fails closed on an invalid run id before issuing a request", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch");
+    await expect(getQuickTestRun("../secret")).rejects.toThrow("无效的一键测试 run_id");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("encodes a validated run id and parses the run summary", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ run_id: "run-2026.09:1", state: "PASSED" }),
+    } as Response);
+
+    await expect(getQuickTestRun("run-2026.09:1")).resolves.toMatchObject({ run_id: "run-2026.09:1", state: "PASSED" });
+    expect(fetchMock).toHaveBeenCalledWith("/api/runs/run-2026.09%3A1", expect.objectContaining({ credentials: "same-origin" }));
   });
 });
 

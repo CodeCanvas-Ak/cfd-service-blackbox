@@ -97,6 +97,7 @@ $serverJob = Start-Job -ArgumentList $port -ScriptBlock {
         recent_rounds = @()
         checks = $checks
         history_days = $historyDays
+        history_runs = @()
     }
     $listener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, $Port)
     $listener.Start()

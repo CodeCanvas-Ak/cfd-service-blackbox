@@ -87,11 +87,10 @@
 | GET | `/api/auth-monitor/status` | 读取认证浏览器轨道的严格脱敏摘要；缺失或非法文件返回 `Not configured`，不访问目标、不读取 Profile |
 | GET | `/api/scenarios` | 当前代码登记的固定场景和阻断原因 |
 | GET | `/api/monitor-profiles` | 读取唯一固定 `monitor-suite-v1` 的场景顺序、失败阶段、零重试和禁止任意调度能力；不触发运行 |
-| GET | `/api/schedules` | 读取固定计划、授权、下次 occurrence、最后触发和暂停摘要；不触发执行 |
-| PUT | `/api/schedules/{scheduleId}` | 为已登记计划一次性保存 `enabled`、固定 cadence、`time_local` 和可选的最长 7 天独立授权；不立即执行 |
+| GET | `/api/schedules` | 读取固定计划、下次 occurrence、最后触发和认证门禁摘要；不触发执行 |
+| PUT | `/api/schedules/{scheduleId}` | 为已登记计划一次性保存 `enabled`、固定 cadence、`time_local`；不立即执行 |
 | GET | `/api/schedules/{scheduleId}/occurrences?limit=20` | 倒序读取该计划最近 occurrence；默认 20，最大 100，不读取完整响应正文 |
-| DELETE | `/api/schedules/{scheduleId}/authorization` | 显式撤销定时授权并阻止后续触发；不默认取消已创建的 run |
-| POST | `/api/schedules/{scheduleId}/resume` | 在暂停原因已复核、授权有效、无活动 run 且最近 run 已提交终态证据时恢复未来触发；不立即运行或补跑 |
+| DELETE/POST | `/api/schedules/{scheduleId}/authorization`、`/resume` | 旧授权/恢复入口仅保留兼容路由并返回不支持；不改变 v3 计划状态 |
 | POST | `/api/runs` | 请求体只接受一个登记的 `scenario_id` |
 | GET | `/api/runs/{run_id}` | 读取脱敏运行和步骤摘要 |
 | GET | `/api/runs` | 读取已提交历史；旧 v1 记录保持原 ID |
@@ -137,19 +136,19 @@ ProofBoard 的回归趋势和基线对比是 `/api/runs` 已提交历史的派�
 | cadence | `DAILY`（每日）、`WEEKDAYS`（工作日）、`HOURLY_WEEKDAYS`（工作日窗口内每小时）或 `HOURLY`（每天全天每小时） |
 | 默认 cadence / 触发时间 | `HOURLY` / `10:00`；两种小时 cadence 都以 `time_local` 的分钟为锚点，每 60 分钟一次；`10:00` 对 `HOURLY` 表示每个整点触发 |
 | 固定工作窗口 | `09:00–18:00`；继续约束 `DAILY`、`WEEKDAYS` 和 `HOURLY_WEEKDAYS`，不约束 `HOURLY` |
-| 授权 | 独立授权引用 + UTC 起止，起止必须有效且区间最长不超过 7 天 |
+| 配置字段 | 仅 `enabled`、`cadence`、`time_local`；旧授权字段仅作历史兼容读取，不进入 v3 状态 |
 | 自动重试 | `0` |
-| 非 PASS 策略 | 暂停并等待人工复核 |
+| 非 PASS 策略 | 记录本次 occurrence 的失败，下一 cadence 仍可继续 |
 
-新 v3 计划持久状态默认 `enabled=false`；旧配置中的 plan、weekdays、开关和授权不流入 v3，因此配置示例只保留初始北京时间和固定工作窗口。计划 API 接收授权引用后立即转为 `sha256:` 脱敏指纹，原引用不返回、不持久化。原有三种 cadence、时间窗、授权与去重合同继续兼容；新增 `HOURLY` 只解除星期和 `09:00–18:00` 窗口限制，仍按 `time_local` 的分钟位形成每小时 occurrence，并继续受授权有效期和全部 suite 门禁约束。固定 suite 现要求真实浏览器 Session；认证摘要不可用时生产 `StartAsync` 会在创建 `run_id` 前返回 `AUTHENTICATED_BROWSER_SESSION_REQUIRED`，可用时由执行器将受保护 API 请求交给 Session bridge。Bridge 不复制或导出 Session，不接受任意 interval/cron、URL、Header、正文、Command ID 或场景数组。
+新 v3 计划持久状态默认 `enabled=false`；旧配置中的 plan、weekdays、开关和授权不流入 v3，因此配置示例只保留初始北京时间和固定工作窗口。旧授权字段只为历史状态兼容读取，当前 PUT 不接受授权内容，也不会把授权写回 v3 状态。原有三种 cadence 的时间窗和去重合同继续兼容；新增 `HOURLY` 只解除星期和 `09:00–18:00` 窗口限制，仍按 `time_local` 的分钟位形成每小时 occurrence。固定 suite 现要求真实浏览器 Session；认证摘要不可用时生产 `StartAsync` 会在创建 `run_id` 前返回 `AUTHENTICATED_BROWSER_SESSION_REQUIRED`，可用时由执行器将受保护 API 请求交给 Session bridge。Bridge 不复制或导出 Session，不接受任意 interval/cron、URL、Header、正文、Command ID 或场景数组。
 
 调度器维持单活动 run：若手工或其他受控入口已有活动运行，本次 occurrence 标记为跳过，不进入队列；停机期间错过的时间点不在重启后补跑；一次 run 的状态轮询不算重试。`schedule_id + scheduled_for_utc` 形成 occurrence key，持久台账阻止进程重启后重复触发。
 
-调度触发状态与黑盒运行终态是两个契约。触发摘要可表达 `STARTED`、`SKIPPED_ACTIVE_RUN`、授权窗口外跳过或 `MISSED_DOWNTIME`；复核状态由独立的 `SUSPENDED` 和暂停原因表达，不得把这些值映射成某个场景的 `BLOCKED`。只有 `STARTED` 才关联新 `run_id`；关联运行不是 `PASSED`、`final.commit` 不完整或证据校验异常时，计划必须暂停，不能重新发送请求。
+调度触发状态与黑盒运行终态是两个契约。触发摘要可表达 `STARTED`、`SKIPPED_ACTIVE_RUN` 或 `MISSED_DOWNTIME`；不得把这些值映射成某个场景的 `BLOCKED`。只有 `STARTED` 才关联新 `run_id`；关联运行不是 `PASSED`、`final.commit` 不完整或证据校验异常时，只记录本次 occurrence 为失败并清理跟踪状态，下一 cadence 可继续。
 
-调度配置、状态和追加台账位于 `runtime_root/schedules/`，与 `runtime_root/runs/<run_id>/` 分开。新 v3 状态和台账不覆盖旧 `weekday-foundation-v2`、`hourly-foundation-v1` 或更早 `weekday-foundation-v1` 文件；旧计划均以 `HISTORICAL_READ_ONLY` 只读返回，不继承开关或授权。保存计划、撤销授权和恢复暂停都不会立即创建 `run_id`、claim occurrence 或补跑。
+调度配置、状态和追加台账位于 `runtime_root/schedules/`，与 `runtime_root/runs/<run_id>/` 分开。新 v3 状态和台账不覆盖旧 `weekday-foundation-v2`、`hourly-foundation-v1` 或更早 `weekday-foundation-v1` 文件；旧计划均以 `HISTORICAL_READ_ONLY` 只读返回，不继承开关或授权。保存计划不会立即创建 `run_id`、claim occurrence 或补跑；旧撤销/恢复入口若存在，仅返回不支持的兼容结果。
 
-`GET /api/schedules/{scheduleId}/occurrences` 只读返回最近的计划时点、trigger 状态、关联 `run_id`、run 终态、证据完整性和脱敏原因；默认 20 条、最大 100 条。撤销授权会同时关闭计划并阻止未来触发，已启动 run 仍按它自身契约收敛，如需取消必须使用独立 run 取消入口。恢复只解除已复核的暂停；它要求有效授权、无活动 run 和最近 run 的已提交终态证据，不会立即执行。后续 occurrence 仍会重新检查全部执行门禁。
+`GET /api/schedules/{scheduleId}/occurrences` 只读返回最近的计划时点、trigger 状态、关联 `run_id`、run 终态、证据完整性和脱敏原因；默认 20 条、最大 100 条。后续 occurrence 仍会重新检查认证浏览器 Session 和其他执行门禁，但不会检查授权窗口或暂停状态。
 
 本机可用性监控不属于调度计划。启用 `local_availability_monitor_enabled` 后，独立 worker 默认每 `900` 秒读取本机健康摘要并写入与 `runtime_root` 并列的 `runtime/availability-monitor/snapshots.jsonl`；该文件不属于黑盒 run 证据，摘要固定标记 `target_accessed=false`、`run_created=false`、`business_pass_written=false`。
 
@@ -168,8 +167,7 @@ ProofBoard 的回归趋势和基线对比是 `/api/runs` 已提交历史的派�
 除正式服务器场景外，`service.blackbox.ai-service-connectivity.v1` 登记了 Youngala
 `https://sub.youngala.com/v1/responses` 的只读连通性探测。探测固定使用
 `gpt-5.2` 与短文本“回复 OK”，禁用工具、联网、文件、图像和存储，超时 15 秒。
-API Key 仅可通过本机 loopback 控制面临时注入内存，既不写入配置/运行证据，也不记录
-完整响应或 Prompt；结果通过既有运行状态映射为 `HEALTHY`、`ATTENTION` 或 `UNKNOWN`。
+API Key 仅可通过本机 loopback 控制面配置，使用当前 Windows 用户 DPAPI 加密持久化在运行时目录，重启后由同一用户恢复；既不写入配置/运行证据，也不记录完整响应或 Prompt。清除接口同时清除内存值和持久化文件；无法解密或文件损坏时按未配置处理，结果通过既有运行状态映射为 `HEALTHY`、`ATTENTION` 或 `UNKNOWN`。
 
 当前 Registry 共 12 个场景。suite 保留 46 项冻结兼容形状，仅用于历史证据读取、轨道展示和离线验证器；公开 Foundation 则按 2.0 方案独立为 4 项。增量统一映射到唯一 2.0 方案的 `PLAN2-*` requirement，并在 evidence v2 中保存 `requirement_id`。客户端不能创建 case、修改方法或替换路径。
 

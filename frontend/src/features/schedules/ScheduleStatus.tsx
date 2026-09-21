@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { AlertTriangle, CalendarClock, CheckCircle2, Clock3, History, PauseCircle } from "lucide-react";
-import { AutomatedSuiteScheduleId, type BlackboxScenario, type BlackboxSchedule, type BlackboxScheduleCadence, type BlackboxScheduleOccurrence, type BlackboxScheduleUpdateRequest } from "../../api/types";
+import { AutomatedSuiteScheduleId, type BlackboxSchedule, type BlackboxScheduleCadence, type BlackboxScheduleOccurrence, type BlackboxScheduleUpdateRequest } from "../../api/types";
 import { EmptyState } from "../../components/EmptyState";
 import { ErrorState } from "../../components/ErrorState";
 import { LoadingState } from "../../components/LoadingState";
@@ -8,7 +8,6 @@ import "./ScheduleStatus.css";
 
 interface ScheduleStatusProps {
   schedules?: BlackboxSchedule[];
-  scenarios?: BlackboxScenario[];
   occurrences?: BlackboxScheduleOccurrence[];
   occurrencesLoading?: boolean;
   occurrencesError?: unknown;
@@ -18,15 +17,11 @@ interface ScheduleStatusProps {
   onRetry: () => void;
   onRetryOccurrences?: () => void;
   savingScheduleId?: string | null;
-  revokingScheduleId?: string | null;
-  resumingScheduleId?: string | null;
   onSave: (scheduleId: string, request: BlackboxScheduleUpdateRequest) => Promise<BlackboxSchedule>;
-  onRevokeAuthorization?: (scheduleId: string) => Promise<BlackboxSchedule>;
-  onResume?: (scheduleId: string) => Promise<BlackboxSchedule>;
   onViewRun?: (runId: string) => void;
 }
 
-type SurfaceState = "disabled" | "authorization" | "ready" | "running" | "suspended" | "expiring" | "expired";
+type SurfaceState = "disabled" | "ready" | "running" | "suspended";
 
 const cadenceOptions: ReadonlyArray<{ value: BlackboxScheduleCadence; label: string; detail: string }> = [
   { value: "HOURLY", label: "每天每小时", detail: "全天运行，所选时间的分钟作为每小时触发锚点" },
@@ -38,9 +33,8 @@ const cadenceOptions: ReadonlyArray<{ value: BlackboxScheduleCadence; label: str
 const statusLabels: Record<string, string> = {
   STARTED: "已创建运行",
   COMPLETED: "自动检查已完成",
-  FAILED: "检查失败，计划已暂停",
+  FAILED: "检查失败，已记录并继续后续计划",
   SKIPPED_ACTIVE_RUN: "上一轮仍在运行，本次已跳过",
-  RESUMED: "计划已恢复",
 };
 
 const reasonLabels: Record<string, string> = {
@@ -72,9 +66,6 @@ function reasonLabel(reason?: string | null) {
 
 function getSurfaceState(schedule: BlackboxSchedule): SurfaceState {
   const state = schedule.state.toUpperCase();
-  if (state === "AUTHORIZATION_EXPIRED") return "expired";
-  if (state === "AUTHORIZATION_REQUIRED") return "authorization";
-  if (state === "AUTHORIZATION_EXPIRING") return "expiring";
   if (state === "RUNNING") return "running";
   if (state === "SUSPENDED" || schedule.suspended_reason || state.includes("INVALID")) return "suspended";
   if (!schedule.enabled || state === "DISABLED") return "disabled";
@@ -84,11 +75,8 @@ function getSurfaceState(schedule: BlackboxSchedule): SurfaceState {
 function statePresentation(state: SurfaceState) {
   switch (state) {
     case "disabled": return { label: "未启用", detail: "保存配置不会立即执行，也不会补跑过去的时点。", icon: <PauseCircle size={16} /> };
-    case "authorization": return { label: "等待执行", detail: "按配置时间创建完整自动检查。", icon: <CheckCircle2 size={16} /> };
     case "running": return { label: "运行中", detail: "本轮完整自动检查已创建，最终结果以该 run_id 的终态证据为准。", icon: <Clock3 size={16} /> };
     case "suspended": return { label: "运行记录异常", detail: "最近运行未完整通过，但不会暂停后续定时检查。", icon: <AlertTriangle size={16} /> };
-    case "expiring": return { label: "等待执行", detail: "按配置时间创建完整自动检查。", icon: <CheckCircle2 size={16} /> };
-    case "expired": return { label: "等待执行", detail: "按配置时间创建完整自动检查。", icon: <CheckCircle2 size={16} /> };
     default: return { label: "等待执行", detail: "仅在固定工作窗口和门禁满足时创建一个完整自动检查 run。", icon: <CheckCircle2 size={16} /> };
   }
 }
@@ -144,14 +132,13 @@ function OccurrenceList({ occurrences, loading, error, onRetry, onViewRun }: { o
 function CurrentScheduleCard({ schedule, occurrences, occurrencesLoading, occurrencesError, saving, onSave, onRetryOccurrences, onViewRun }: { schedule: BlackboxSchedule; occurrences?: BlackboxScheduleOccurrence[]; occurrencesLoading?: boolean; occurrencesError?: unknown; saving: boolean; onSave: (request: BlackboxScheduleUpdateRequest) => Promise<BlackboxSchedule>; onRetryOccurrences?: () => void; onViewRun?: (runId: string) => void }) {
   const [editing, setEditing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
   const surface = getSurfaceState(schedule);
   const copy = statePresentation(surface);
   const unavailable = reasonLabel(schedule.unavailable_reason || schedule.suspended_reason);
   const last = schedule.last_trigger;
-  return <article className={`schedule-card schedule-${surface}`}><div className="schedule-card-head"><div><span className="eyebrow">完整自动检查</span><h3>完整自动检查定时运行</h3></div><div className="schedule-card-actions"><span className={`schedule-state schedule-state-${surface}`}>{copy.icon}{copy.label}</span>{!editing ? <button type="button" className="button-quiet" onClick={() => { setNotice(null); setActionError(null); setEditing(true); }}>配置计划</button> : null}</div></div><p className="schedule-state-detail">{copy.detail}</p>{unavailable ? <p className="schedule-unavailable"><strong>当前不可执行原因</strong><span>{unavailable}</span></p> : null}
+  return <article className={`schedule-card schedule-${surface}`}><div className="schedule-card-head"><div><span className="eyebrow">完整自动检查</span><h3>完整自动检查定时运行</h3></div><div className="schedule-card-actions"><span className={`schedule-state schedule-state-${surface}`}>{copy.icon}{copy.label}</span>{!editing ? <button type="button" className="button-quiet" onClick={() => { setNotice(null); setEditing(true); }}>配置计划</button> : null}</div></div><p className="schedule-state-detail">{copy.detail}</p>{unavailable ? <p className="schedule-unavailable"><strong>当前不可执行原因</strong><span>{unavailable}</span></p> : null}
     {editing ? <ScheduleEditor schedule={schedule} saving={saving} onCancel={() => setEditing(false)} onSave={async (request) => { await onSave(request); setEditing(false); setNotice("计划已保存，未立即运行。"); }} /> : <><dl className="schedule-facts"><div><dt><CalendarClock size={14} />频率</dt><dd>{cadenceLabel(schedule.cadence)} · {schedule.time_local}</dd></div><div><dt><Clock3 size={14} />下次实际可执行</dt><dd>{schedule.next_scheduled_for_local || schedule.next_scheduled_for_utc ? formatBeijingDateTime(schedule.next_scheduled_for_local || schedule.next_scheduled_for_utc) : unavailable ?? "尚未安排"}</dd></div><div><dt><History size={14} />最近结果</dt><dd>{last ? `${statusLabels[last.status?.toUpperCase() ?? ""] ?? last.status ?? "已记录"}${last.run_terminal_state ? ` · ${last.run_terminal_state}` : ""}` : "尚无定时记录"}</dd></div></dl><p className="schedule-policy">固定完整自动检查 · 北京时间 {schedule.window_start_local}–{schedule.window_end_local} · 零重试 · 不排队 · 不补跑 · 失败记录后继续下一次</p></>}
-    {notice ? <p className="schedule-save-notice" role="status">{notice}</p> : null}{actionError ? <p className="schedule-save-error" role="alert">{actionError}</p> : null}
+    {notice ? <p className="schedule-save-notice" role="status">{notice}</p> : null}
     <OccurrenceList occurrences={occurrences} loading={occurrencesLoading} error={occurrencesError} onRetry={onRetryOccurrences} onViewRun={onViewRun} /><details className="schedule-technical-details"><summary>技术信息</summary><dl><div><dt>计划编号</dt><dd className="monospace">{schedule.schedule_id}</dd></div><div><dt>策略编号</dt><dd className="monospace">{schedule.plan_id}</dd></div><div><dt>固定场景</dt><dd className="monospace">{schedule.scenario_id || schedule.scenario_ids.join("、")}</dd></div>{last?.run_id ? <div><dt>最近 run_id</dt><dd className="monospace">{last.run_id}</dd></div> : null}{schedule.suspended_reason ? <div><dt>暂停代码</dt><dd className="monospace">{schedule.suspended_reason}</dd></div> : null}</dl></details></article>;
 }
 

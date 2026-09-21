@@ -259,8 +259,9 @@ app.MapPost("/api/auth-monitor/run", async (
         : Results.Conflict(new { code = "AUTH_MONITOR_ALREADY_RUNNING", error = "AUTH_MONITOR_ALREADY_RUNNING", message = "认证监测正在执行或当前入口不可用。" });
 });
 
-// The key is accepted only over the loopback control plane and retained in
-// memory. Responses never echo it and no evidence/logging path receives it.
+// The key is accepted only over the loopback control plane and persisted by
+// the current-user DPAPI store. Responses never echo it and no evidence or
+// logging path receives it.
 app.MapGet("/api/ai-credentials/status", (IAiApiKeyStore keys) =>
     Results.Ok(new { configured = keys.HasKey }));
 

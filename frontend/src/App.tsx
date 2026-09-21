@@ -16,7 +16,7 @@ import { ScenarioRunSummary } from "./features/runs/ScenarioRunSummary";
 import { RunComparisonPanel } from "./features/runs/RunComparisonPanel";
 import { StepResult } from "./features/runs/StepResult";
 import { ScheduleStatus } from "./features/schedules/ScheduleStatus";
-import { useResumeSchedule, useRevokeScheduleAuthorization, useScheduleOccurrences, useSchedules, useUpdateSchedule } from "./features/schedules/useSchedules";
+import { useScheduleOccurrences, useSchedules, useUpdateSchedule } from "./features/schedules/useSchedules";
 import { AcceptanceBatchesPage } from "./features/acceptance/AcceptanceBatchesPage";
 import { useAcceptanceBatches, useCreateAcceptanceBatch, useUpdateAcceptanceTrack } from "./features/acceptance/useAcceptanceBatches";
 import { useBlackboxStatus } from "./hooks/useBlackboxStatus";
@@ -58,8 +58,6 @@ function Dashboard() {
   const createAcceptanceBatch = useCreateAcceptanceBatch();
   const updateAcceptanceTrack = useUpdateAcceptanceTrack();
   const updateSchedule = useUpdateSchedule();
-  const revokeScheduleAuthorization = useRevokeScheduleAuthorization();
-  const resumeSchedule = useResumeSchedule();
   const createRun = useCreateRun();
   const queryClient = useQueryClient();
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
@@ -174,11 +172,12 @@ function Dashboard() {
       setSelectedRunId(started.run_id);
       setQuickTestState("running");
       let current = started;
-      while (!isTerminalState(current.state)) {
-        await new Promise((resolve) => window.setTimeout(resolve, 800));
+      for (let attempt = 0; attempt < 180 && !isTerminalState(current.state); attempt += 1) {
+        await new Promise((resolve) => window.setTimeout(resolve, 1000));
         current = await blackboxApi.getRun(started.run_id);
         setSelectedRunSnapshot(current);
       }
+      if (!isTerminalState(current.state)) throw new Error("一键测试超过 3 分钟仍未形成终态，请查看运行历史确认结果。");
       if (normalizeState(current.state) !== "PASSED") setActionError(`一键测试已结束：${current.message || "本次完整检查需要关注。"}`);
       try {
         await blackboxApi.runAuthMonitor();
@@ -193,7 +192,7 @@ function Dashboard() {
       setActionError(error instanceof Error ? error.message : "一键测试启动失败，请稍后重试。");
     } finally {
       setQuickTestState("idle");
-      await Promise.all([runsQuery.refetch(), historyQuery.refetch(), status.refetch(), authMonitor.refetch(), scenarios.refetch(), acceptanceBatches.refetch()]);
+      await Promise.all([runsQuery.refetch(), historyQuery.refetch(), status.refetch(), authMonitor.refetch(), scenarios.refetch(), schedules.refetch(), acceptanceBatches.refetch()]);
     }
   };
   const runAllScenarios = async () => {
@@ -287,7 +286,7 @@ function Dashboard() {
     <RunComparisonPanel runs={runs} scenarios={scenarioItems} loading={runsQuery.isLoading && !runsQuery.data} refreshing={runsQuery.isFetching && Boolean(runsQuery.data)} error={runsQuery.error} onRetry={() => void runsQuery.refetch()} />
     </div>
     <div className="module-page" hidden={activeSection !== "schedules"}>
-    <ScheduleStatus schedules={schedules.data?.schedules} scenarios={scenarioItems} occurrences={scheduleOccurrences.data?.occurrences} occurrencesLoading={scheduleOccurrences.isLoading} occurrencesError={scheduleOccurrences.error} loading={schedules.isLoading} error={schedules.error} visible={activeSection === "schedules"} onRetry={() => void schedules.refetch()} onRetryOccurrences={() => void scheduleOccurrences.refetch()} savingScheduleId={updateSchedule.isPending ? updateSchedule.variables?.scheduleId : null} revokingScheduleId={revokeScheduleAuthorization.isPending ? revokeScheduleAuthorization.variables : null} resumingScheduleId={resumeSchedule.isPending ? resumeSchedule.variables : null} onSave={(scheduleId, request) => updateSchedule.mutateAsync({ scheduleId, request })} onRevokeAuthorization={(scheduleId) => revokeScheduleAuthorization.mutateAsync(scheduleId)} onResume={(scheduleId) => resumeSchedule.mutateAsync(scheduleId)} onViewRun={viewRun} />
+    <ScheduleStatus schedules={schedules.data?.schedules} occurrences={scheduleOccurrences.data?.occurrences} occurrencesLoading={scheduleOccurrences.isLoading} occurrencesError={scheduleOccurrences.error} loading={schedules.isLoading} error={schedules.error} visible={activeSection === "schedules"} onRetry={() => void schedules.refetch()} onRetryOccurrences={() => void scheduleOccurrences.refetch()} savingScheduleId={updateSchedule.isPending ? updateSchedule.variables?.scheduleId : null} onSave={(scheduleId, request) => updateSchedule.mutateAsync({ scheduleId, request })} onViewRun={viewRun} />
     </div>
     <div className="module-page" hidden={activeSection !== "scenarios"}>
     <section id="scenarios"><div className="section-heading section-heading-spaced"><div><span className="eyebrow">TEST CATALOG</span><h2>检查场景</h2></div></div>{scenarios.isLoading && !scenarios.data ? <LoadingState message="正在读取检查范围…" /> : scenarios.error && !scenarios.data ? <ErrorState message="检查场景读取失败。" onRetry={() => void scenarios.refetch()} /> : <>{scenarios.error && <div className="query-stale-warning" role="status">检查场景刷新失败，仍显示上次读取结果。<button type="button" className="button-quiet" onClick={() => void scenarios.refetch()}>重新读取</button></div>}{suiteScenario ? <AcceptanceSuitePanel scenario={suiteScenario} scenarios={scenarioItems} latestByScenario={latestByScenario} activeRun={activeRun} activeRunId={activeId} latest={latestByScenario.get(suiteScenario.id)} pendingScenarioId={pendingScenarioId} runAllActive={runAllActive} authenticatedBrowserSessionReady={authenticatedBrowserSessionReady} onRun={runScenario} onRunAll={() => void runAllScenarios()} onViewRun={setSelectedRunId} /> : null}<div className="scenario-list">{individualScenarioItems.map((scenario) => <ScenarioCard key={scenario.id} scenario={scenario} activeRunId={activeId || (runAllActive ? "run-all" : null)} activeScenarioId={activeRun?.scenario_id} latest={latestByScenario.get(scenario.id)} recentRuns={recentRunsByScenario.get(scenario.id)} onRun={runScenario} pendingScenarioId={pendingScenarioId} onViewActive={() => activeId && setSelectedRunId(activeId)} onViewLatest={setSelectedRunId} authenticatedBrowserSessionReady={authenticatedBrowserSessionReady} />)}</div></>}</section>

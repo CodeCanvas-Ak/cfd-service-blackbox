@@ -24,7 +24,14 @@ import type {
 
 export const blackboxApi = {
   getStatus: () => requestJson<BlackboxStatus>("/api/status"),
-  getQuickTestStatus: () => requestJson<QuickTestStatus>("/api/quick-test/status"),
+  getQuickTestStatus: async (): Promise<QuickTestStatus> => {
+    const payload = await requestJson<unknown>("/api/quick-test/status");
+    if (!isRecord(payload) || typeof payload.available !== "boolean" ||
+        typeof payload.retry_after_seconds !== "number" || !Number.isInteger(payload.retry_after_seconds) || payload.retry_after_seconds < 0) {
+      throw new Error("服务返回的一键测试状态不完整。");
+    }
+    return payload as unknown as QuickTestStatus;
+  },
   getAuthMonitorStatus: async (): Promise<AuthMonitorStatus> => {
     const payload = await requestJson<unknown>("/api/auth-monitor/status");
     if (!isAuthMonitorStatus(payload)) throw new Error("服务返回的认证监测摘要不完整。");
@@ -66,14 +73,6 @@ export const blackboxApi = {
       throw new Error("服务返回的定时计划摘要不完整。");
     }
     return schedule;
-  },
-  revokeScheduleAuthorization: async (scheduleId: string): Promise<BlackboxSchedule> => {
-    const payload = await requestJson<unknown>(`/api/schedules/${encodeURIComponent(scheduleId)}/authorization`, { method: "DELETE" });
-    return readSchedulePayload(payload);
-  },
-  resumeSchedule: async (scheduleId: string): Promise<BlackboxSchedule> => {
-    const payload = await requestJson<unknown>(`/api/schedules/${encodeURIComponent(scheduleId)}/resume`, { method: "POST" });
-    return readSchedulePayload(payload);
   },
   getScheduleOccurrences: async (scheduleId: string, limit = 20): Promise<BlackboxScheduleOccurrencesResult> => {
     const payload = await requestJson<unknown>(`/api/schedules/${encodeURIComponent(scheduleId)}/occurrences?limit=${limit}`);
@@ -243,13 +242,7 @@ function isBlackboxSchedule(value: unknown): value is BlackboxSchedule {
     && value.weekdays.every((item) => typeof item === "number")
     && typeof value.retry_count === "number"
     && typeof value.stop_on_non_passed === "boolean"
-    && typeof value.authorization_configured === "boolean";
-}
-
-function readSchedulePayload(payload: unknown): BlackboxSchedule {
-  const schedule = isRecord(payload) && isRecord(payload.schedule) ? payload.schedule : payload;
-  if (!isBlackboxSchedule(schedule)) throw new Error("服务返回的定时计划摘要不完整。");
-  return schedule;
+    && (value.authorization_configured === undefined || typeof value.authorization_configured === "boolean");
 }
 
 function isBlackboxScheduleOccurrence(value: unknown): value is BlackboxScheduleOccurrence {

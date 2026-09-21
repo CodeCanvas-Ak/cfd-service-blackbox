@@ -47,7 +47,7 @@ try {
         return
     }
     if (-not $configured.configured) {
-        $secureKey = Read-Host '输入 Youngala API Key（仅保存在本机服务内存，重启服务后需重新输入）' -AsSecureString
+        $secureKey = Read-Host '输入 Youngala API Key（由本机服务使用当前 Windows 用户 DPAPI 加密保存）' -AsSecureString
         $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureKey)
         $plainKey = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr)
         if ([string]::IsNullOrWhiteSpace($plainKey)) { throw 'API Key 不能为空。' }

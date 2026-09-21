@@ -128,7 +128,7 @@ try {
         'state', 'headline', 'summary', 'source_available', 'generated_at_utc', 'source_data_at_utc',
         'valid_until_utc', 'last_complete_check_at_utc', 'covered_checks', 'total_checks',
         'recent_passed_rounds', 'recent_round_count', 'environment_ready', 'evidence_healthy',
-        'recent_rounds', 'checks', 'history_days'
+        'recent_rounds', 'checks', 'history_days', 'history_runs'
     ) 'status overview'
     Assert-Condition ($validStates -ccontains [string]$overview.state) 'status overview returned an invalid state'
     Assert-Condition ([int]$overview.total_checks -eq 8) 'status overview total_checks is not 8'
@@ -136,6 +136,15 @@ try {
     foreach ($day in @($overview.history_days)) {
         Assert-ExactProperties $day @('date', 'state', 'total_runs', 'healthy_runs', 'attention_runs', 'checking_runs', 'unknown_runs') 'status overview history day'
         Assert-Condition ($validStates -ccontains [string]$day.state) 'status overview history day returned an invalid state'
+    }
+    foreach ($run in @($overview.history_runs)) {
+        Assert-ExactProperties $run @('started_at_utc', 'ended_at_utc', 'state', 'checks') 'status overview history run'
+        Assert-Condition ($validStates -ccontains [string]$run.state) 'status overview history run returned an invalid state'
+        foreach ($check in @($run.checks)) {
+            Assert-ExactProperties $check @('key', 'name', 'state') 'status overview history run check'
+            Assert-Condition ($fixedCheckKeys -ccontains [string]$check.key) 'status overview history run check returned an unknown key'
+            Assert-Condition ($validStates -ccontains [string]$check.state) 'status overview history run check returned an invalid state'
+        }
     }
     Assert-Condition (@($overview.checks).Count -eq 8) 'status overview does not contain exactly eight checks'
     $overviewKeys = @($overview.checks | ForEach-Object { [string]$_.key })

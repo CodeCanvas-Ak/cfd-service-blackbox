@@ -71,6 +71,38 @@ const authenticatedBrowser: AuthenticatedBrowserStatus = {
 afterEach(cleanup);
 
 describe("DayHistoryDialog", () => {
+  it("shows individual run times and their check states for the selected day", () => {
+    render(<DayHistoryDialog
+      day={selectedDay}
+      checks={checks}
+      authenticatedBrowser={null}
+      historyRuns={[
+        {
+          started_at_utc: "2026-09-07T01:00:00Z",
+          ended_at_utc: "2026-09-07T01:05:00Z",
+          state: "HEALTHY",
+          checks: [{ key: "service-entry", name: "服务入口", state: "HEALTHY" }],
+        },
+        {
+          started_at_utc: "2026-09-07T07:00:00Z",
+          ended_at_utc: "2026-09-07T07:05:00Z",
+          state: "ATTENTION",
+          checks: [{ key: "service-entry", name: "服务入口", state: "ATTENTION" }],
+        },
+      ]}
+      stale={false}
+      onClose={() => undefined}
+    />);
+
+    expect(screen.getByRole("heading", { name: "按运行时间查看" })).toBeInTheDocument();
+    expect(screen.getByText("2 次运行")).toBeInTheDocument();
+    expect(screen.getAllByText(/09:05|15:05/)).toHaveLength(2);
+    const runs = document.querySelectorAll(".day-history-run");
+    expect(runs).toHaveLength(2);
+    fireEvent.click((runs[0] as HTMLElement).querySelector("summary") as HTMLElement);
+    expect(within(runs[0] as HTMLElement).getAllByText("需关注")).toHaveLength(2);
+  });
+
   it("shows the eight fixed checks and the SSO login result for the selected day", () => {
     render(<DayHistoryDialog
       day={selectedDay}

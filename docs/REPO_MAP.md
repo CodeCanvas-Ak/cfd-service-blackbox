@@ -38,7 +38,7 @@ cfd-service-blackbox/
 │  ├─ Scheduling/
 │  │  ├─ BlackboxScheduleModels.cs   固定计划、受限配置、摘要和触发/台账模型
 │  │  ├─ BlackboxScheduleStore.cs    occurrence 去重、追加台账与原子状态
-│  │  └─ BlackboxScheduleService.cs  可控时钟、授权/窗口门禁和运行跟踪
+│  │  └─ BlackboxScheduleService.cs  可控时钟、窗口门禁和运行跟踪
 │  ├─ Observability/
 │  │  └─ BlackboxMonitorProfiles.cs  唯一 monitor-suite-v1 场景顺序和零重试合同
 │  ├─ Models/BlackboxModels.cs       场景 ID、状态、provenance、运行与证据 DTO
@@ -95,15 +95,15 @@ BackgroundService
   -> 固定 automated-suite.v1 / service.blackbox.full-check-suite.v1（完整 62 项公开检查批次，认证浏览器门禁）
   -> DAILY / WEEKDAYS / HOURLY_WEEKDAYS / HOURLY 四种固定 cadence
   -> HOURLY 按 time_local 分钟锚点每天全天执行；其余 cadence 继续检查 09:00–18:00 窗口
-  -> 检查最长 7 天独立 UTC 授权和 suite 全部门禁
+  -> 检查认证浏览器 Session 和 suite 全部门禁
   -> occurrence 台账声明，防止重启后重复触发
   -> 已有 active run 则跳过，不排队
   -> BlackboxRunManager 创建唯一 run_id
   -> 跟踪同一 run 的终态和 final.commit
-  -> 非 PASSED 或证据异常则暂停人工复核
+  -> 非 PASSED 或证据异常记录本次失败，下一 cadence 可继续
 ```
 
-停机错过的 occurrence 不补跑，自动重试为 0。调度 trigger 与 run 终态分别建模，调度跳过不等于场景 `BLOCKED`。旧 `weekday.foundation.v2`、`hourly.foundation.v1` 和 `weekday.foundation.v1` 文件只读冻结，不迁移、不覆盖、不继承授权。
+停机错过的 occurrence 不补跑，自动重试为 0。调度 trigger 与 run 终态分别建模，调度跳过不等于场景 `BLOCKED`。旧 `weekday.foundation.v2`、`hourly.foundation.v1` 和 `weekday.foundation.v1` 文件只读冻结，不迁移、不覆盖；旧授权字段仅作历史兼容读取。
 
 固定外部监测不经过调度状态机：
 
@@ -161,7 +161,7 @@ Registry 共 12 个场景。`acceptance-suite.v2` 与 schema v2 验收批次保�
 | `BlackboxTransport.cs` | 新目标 allowlist、Header、限时/限流、正文丢弃 | `TryBuildUri`、`SendAsync` |
 | `BlackboxRunManager.cs` | 单活动运行、取消、历史读取与最终提交 | `StartAsync`、`GetAsync` |
 | `BlackboxEvidenceStore.cs` | 追加事件、结果、SHA 绑定和提交后不可写 | `CommitAsync`、读取隔离 |
-| `Scheduling/` | 完整 62 项 suite、四种固定 cadence、授权与台账；认证 Session 门禁下零 run | `/api/schedules`、`runtime_root/schedules/` |
+| `Scheduling/` | 完整 62 项 suite、四种固定 cadence、配置与 occurrence 台账；认证 Session 门禁下零 run | `/api/schedules`、`runtime_root/schedules/` |
 | `Observability/BlackboxMonitorProfiles.cs` | 只登记 `monitor-suite-v1`、七场景顺序、失败阶段、零重试/首错停止 | `/api/monitor-profiles` |
 | `scripts/Invoke-CFDBlackboxMonitor.ps1` | 固定 profile 的本机公开/无状态 Runner 编排与六字段脱敏摘要；受保护场景在目标 run 前返回 `Not configured` | `runtime/monitor-summaries/` |
 | `scripts/Invoke-CFDAuthenticatedMonitor.mjs` | 固定正式 authority 的 Playwright persistent-context SSO/Session 与无工具文字 AI 监测；真实操作 Floating UI 的门禁、输入、回复和会话历史；未启用、未授权或明确延期时零目标请求 | `Test-CFDAuthenticatedMonitor.ps1` 离线 fail-closed UI fixture 自测 |
@@ -193,7 +193,7 @@ Registry 共 12 个场景。`acceptance-suite.v2` 与 schema v2 验收批次保�
 - `max_response_bytes`；
 - `runtime_root`：只能位于仓库内容根内。
 - `schedule_time_local`、`schedule_window_start_local`、`schedule_window_end_local`：默认 `10:00`、`09:00`、`18:00`，时区固定 `Asia/Shanghai`；前者只是首次初始化时间，也是小时 cadence 的分钟锚点；工作窗口继续约束 `DAILY`、`WEEKDAYS` 和 `HOURLY_WEEKDAYS`，不约束 `HOURLY`。
-- v3 计划首次初始化为 `cadence=HOURLY`、`enabled=false`；cadence、开关和独立授权由固定计划 API 保存到 `state-v3.json`；授权引用立即指纹化，原文不返回、不持久化；旧配置中的 plan、weekdays、开关和授权不流入 v3。
+- v3 计划首次初始化为 `cadence=HOURLY`、`enabled=false`；固定计划 API 只保存 `enabled`、cadence 和 `time_local` 到 `state-v3.json`；旧配置中的 plan、weekdays、开关和授权不流入 v3，旧授权字段仅作历史兼容读取。
 - `local_availability_monitor_enabled`：默认 false；启用后只记录本机健康摘要，不创建 run 或访问正式目标；
 - `local_availability_monitor_interval_seconds`：默认 900（15 分钟），限制在 60～86400 秒。
 
@@ -207,11 +207,10 @@ Registry 共 12 个场景。`acceptance-suite.v2` 与 schema v2 验收批次保�
 | `GET /api/auth-monitor/status` | 严格读取 `runtime/auth-monitor/status.json` 并返回认证浏览器轨道脱敏投影；不读取 Profile、不触发监测或目标请求 |
 | `GET /api/scenarios` | 动态读取当前目录和阻断原因 |
 | `GET /api/monitor-profiles` | 只读唯一 `monitor-suite-v1`、固定场景/失败阶段和禁止任意调度声明；不创建 run |
-| `GET /api/schedules` | 只读固定计划、授权有效期、下次 occurrence、最后 trigger 和暂停原因；不访问目标 |
-| `PUT /api/schedules/{scheduleId}` | 只保存已登记计划的启停、cadence、北京时间和可选的最长 7 天独立授权；不立即执行或补跑 |
+| `GET /api/schedules` | 只读固定计划、下次 occurrence、最后 trigger 和认证门禁摘要；不访问目标 |
+| `PUT /api/schedules/{scheduleId}` | 只保存已登记计划的启停、cadence、北京时间；不立即执行或补跑 |
 | `GET /api/schedules/{scheduleId}/occurrences?limit=20` | 倒序读取最近 occurrence，默认 20、最大 100；关联脱敏 trigger/run 摘要 |
-| `DELETE /api/schedules/{scheduleId}/authorization` | 撤销独立调度授权，阻止未来触发；不删台账、不默认取消已启动 run |
-| `POST /api/schedules/{scheduleId}/resume` | 有效授权、无活动 run 且最近 run 已有提交终态证据时解除暂停；不立即运行或补跑 |
+| `DELETE /api/schedules/{scheduleId}/authorization`、`POST /api/schedules/{scheduleId}/resume` | 旧兼容入口仅返回不支持，不改变 v3 计划状态 |
 | `POST /api/runs` | 仅登记 `scenario_id`；单活动运行 |
 | `GET /api/runs` | 读取已提交历史并隔离坏证据 |
 | `GET /api/runs/{run_id}` | 读取单次脱敏证据 |
@@ -232,28 +231,7 @@ ProofBoard 使用同源相对路径和动态场景，不需要为新场景硬编
 
 ## 8. 构建和测试
 
-```powershell
-npm ci --prefix .\frontend
-npm run typecheck --prefix .\frontend
-npm run lint --prefix .\frontend
-npm run test --prefix .\frontend
-npm run build --prefix .\frontend
-npm run test:e2e --prefix .\frontend
-
-dotnet restore .\CFDServiceBlackbox.sln
-dotnet build .\CFDServiceBlackbox.sln -c Release --no-restore
-dotnet test .\CFDServiceBlackbox.sln -c Release --no-build --no-restore
-
-& .\scripts\Test-RepositoryHygiene.ps1
-& .\scripts\Test-CleanInstallFixture.ps1
-& .\scripts\Test-UpdateRollbackFixture.ps1
-& .\scripts\Test-CFDBlackboxMonitor.ps1
-& .\scripts\Test-CFDAuthenticatedMonitor.ps1
-& .\scripts\Test-CFDWebSocketProbe.ps1
-git diff --check
-```
-
-这些命令不启动本机服务、不访问正式目标。具体变更矩阵见 [`TESTING.md`](./TESTING.md)。
+完整质量门命令、脚本顺序、跳过条件和变更矩阵统一维护在 [`TESTING.md`](./TESTING.md)。本文件只描述代码入口和调试路线，避免与质量门清单重复；该质量门不启动本机服务、不访问正式目标。
 
 ## 9. 启动和调试
 

@@ -213,6 +213,7 @@ describe("status portal", () => {
     expect(await screen.findByRole("heading", { name: "最近 14 天 AI 服务状态" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "最近检查未发现异常" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "八项基础检查结果" })).not.toBeInTheDocument();
+    expect(screen.queryByText("这项检查只验证登记的 AI 服务是否能够返回可验证的文字结果，不代表其他 AI 功能或外部服务的整体可用性。")).not.toBeInTheDocument();
     const history = screen.getByRole("list", { name: "AI 服务连通性，最近 14 天" });
     expect(history.querySelectorAll(".history-bar-day")).toHaveLength(14);
     fireEvent.click(within(history).getByRole("button", { name: /9月13日/ }));

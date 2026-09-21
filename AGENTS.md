@@ -52,7 +52,7 @@ if (Test-Path -LiteralPath .git) {
 - 不执行 Skill/Plugin 安装删除、会话删除、Provider 配置、任意真实 AI 或服务器/XZA/VMware 配置修改；方案登记的固定无工具文字 AI 仅按上述认证轨道执行。
 - `202 Accepted`、HTTP 200、服务在线、单个步骤成功或 `status=completed` 都不是完整业务 PASS。
 - 本地模拟、默认阻断、单个 Runner 场景或历史 PASS 不能写成正式服务器切流 PASS。
-- 不记录或公开完整响应正文、完整设备身份、Prompt、Token、Provider Key、安装包完整 hash 或其他秘密。仓库证据只保存设备别名或脱敏指纹；完整现场值只能留在批准的受控位置。
+- 不记录或公开完整响应正文、完整设备身份、Prompt、Token、安装包完整 hash 或其他秘密。Provider/API Key 只允许通过本机 loopback 控制面配置，并由当前 Windows 用户 DPAPI 加密持久化在运行时目录；不得进入日志、仓库证据、API 响应或前端展示。仓库证据只保存设备别名或脱敏指纹；完整现场值只能留在批准的受控位置。
 - 状态门户只展示 `monitor-suite-v1` 已有结果和独立认证浏览器脱敏摘要，不得因浏览、刷新或启动门户而创建 run、访问正式目标或改变调度；认证摘要不计入七类总状态，数据缺失、过期或不可验证时必须显示 `UNKNOWN` 或未配置。
 
 ## 事实路由

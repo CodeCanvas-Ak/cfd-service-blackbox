@@ -1,6 +1,4 @@
 using System.Globalization;
-using System.Security.Cryptography;
-using System.Text;
 using CFDServiceBlackbox.Configuration;
 using CFDServiceBlackbox.Execution;
 using CFDServiceBlackbox.Models;
@@ -27,7 +25,6 @@ public interface IBlackboxScheduleService
 public sealed class BlackboxScheduleService : IBlackboxScheduleService
 {
     private static readonly TimeSpan PollAllowance = TimeSpan.FromMinutes(2);
-    private static readonly TimeSpan MaximumAuthorization = TimeSpan.FromDays(7);
     private readonly BlackboxOptions _options;
     private readonly IBlackboxRunManager _runs;
     private readonly TimeProvider _clock;
@@ -216,7 +213,7 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
             if (!string.IsNullOrWhiteSpace(_store.State.TrackedRunId) &&
                 string.Equals(_runs.ActiveRunId, _store.State.TrackedRunId, StringComparison.OrdinalIgnoreCase))
                 return UpdateError("SCHEDULE_RUN_ACTIVE", "该计划已有运行正在执行；请等待运行形成终态后再修改配置。");
-            if (request.AdditionalFields is { Count: > 0 } || request.Authorization?.AdditionalFields is { Count: > 0 } || request.ScenarioId is not null || request.Weekdays is not null)
+            if (request.AdditionalFields is { Count: > 0 } || request.ScenarioId is not null || request.Weekdays is not null)
                 return UpdateError("SCHEDULE_UPDATE_FIELDS_NOT_ALLOWED", "计划只允许配置 enabled、cadence 和 time_local。");
             if (!request.Enabled.HasValue || request.Cadence is null || request.TimeLocal is null)
                 return UpdateError("SCHEDULE_UPDATE_INCOMPLETE", "计划更新必须提供 enabled、cadence 和 time_local。");
@@ -239,58 +236,6 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
                 throw;
             }
             return new BlackboxScheduleUpdateResult(true, BuildSnapshot(_clock.GetUtcNow()));
-        }
-        finally { _gate.Release(); }
-    }
-
-    public async Task<BlackboxScheduleActionResult> RevokeAuthorizationAsync(string scheduleId, CancellationToken cancellationToken = default)
-    {
-        await InitializeAsync(cancellationToken).ConfigureAwait(false);
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            if (!IsCurrentSchedule(scheduleId)) return ActionError(IsHistoricalSchedule(scheduleId) ? "SCHEDULE_LEGACY_READ_ONLY" : "SCHEDULE_NOT_FOUND", "找不到可修改的固定计划。");
-            var configuration = CurrentConfiguration();
-            var previousEnabled = configuration.Enabled;
-            var previousConfiguredAt = configuration.ConfiguredAtUtc;
-            var previousAuthorization = _store.State.Authorization;
-            configuration.Enabled = false;
-            configuration.ConfiguredAtUtc = _clock.GetUtcNow();
-            _store.State.Authorization = null;
-            try { await _store.SaveStateAsync(cancellationToken).ConfigureAwait(false); }
-            catch
-            {
-                configuration.Enabled = previousEnabled;
-                configuration.ConfiguredAtUtc = previousConfiguredAt;
-                _store.State.Authorization = previousAuthorization;
-                throw;
-            }
-            return new BlackboxScheduleActionResult(true, BuildSnapshot(_clock.GetUtcNow()));
-        }
-        finally { _gate.Release(); }
-    }
-
-    public async Task<BlackboxScheduleActionResult> ResumeAsync(string scheduleId, CancellationToken cancellationToken = default)
-    {
-        await InitializeAsync(cancellationToken).ConfigureAwait(false);
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            if (!IsCurrentSchedule(scheduleId)) return ActionError(IsHistoricalSchedule(scheduleId) ? "SCHEDULE_LEGACY_READ_ONLY" : "SCHEDULE_NOT_FOUND", "找不到可恢复的固定计划。");
-            if (string.IsNullOrWhiteSpace(_store.State.SuspendedReason)) return ActionError("SCHEDULE_NOT_SUSPENDED", "计划当前没有暂停。");
-            if (_runs.ActiveRunId is not null) return ActionError("SCHEDULE_RUN_ACTIVE", "存在活动运行，不能恢复计划。");
-            var now = _clock.GetUtcNow();
-            var runId = _store.State.LastTrigger?.RunId ?? _store.State.TrackedRunId;
-            if (string.IsNullOrWhiteSpace(runId)) return ActionError("SCHEDULE_TERMINAL_EVIDENCE_REQUIRED", "最近运行没有可复核的终态证据。");
-            var run = await _runs.GetAsync(runId, cancellationToken).ConfigureAwait(false);
-            if (run is null || !run.State.IsTerminal() || string.IsNullOrWhiteSpace(run.FinalCommitId)) return ActionError("SCHEDULE_TERMINAL_EVIDENCE_REQUIRED", "最近运行尚未形成终态证据。");
-            var key = $"{BlackboxScheduleConstants.ScheduleId}|resume|{now.UtcDateTime:yyyy-MM-dd'T'HH:mm:ss.fffffff'Z'}";
-            await _store.AppendAsync(new BlackboxScheduleLedgerEntry { OccurrenceKey = key, ScheduleId = BlackboxScheduleConstants.ScheduleId, Status = "RESUMED", ScheduledForUtc = now, RecordedAtUtc = now, RunId = runId, RunTerminalState = run.State.ToString(), EvidenceIntegrity = run.EvidenceIntegrity }, cancellationToken).ConfigureAwait(false);
-            _store.State.SuspendedReason = null;
-            _store.State.TrackedRunId = null;
-            _store.State.TrackedOccurrenceKey = null;
-            await _store.SaveStateAsync(cancellationToken).ConfigureAwait(false);
-            return new BlackboxScheduleActionResult(true, BuildSnapshot(now));
         }
         finally { _gate.Release(); }
     }
@@ -392,12 +337,6 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
         await _store.SaveStateAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task SuspendAsync(string reason, CancellationToken cancellationToken)
-    {
-        _store.State.SuspendedReason = reason;
-        await _store.SaveStateAsync(cancellationToken).ConfigureAwait(false);
-    }
-
     private BlackboxScheduleSnapshot BuildSnapshot(DateTimeOffset now)
     {
         var configuration = CurrentConfiguration();
@@ -494,31 +433,6 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
             (await _authenticatedMonitor.ReadAsync(cancellationToken).ConfigureAwait(false)).IsAuthenticatedSessionUsable;
     }
 
-    private bool TryBuildAuthorization(BlackboxScheduleAuthorizationRequest? request, out BlackboxScheduleAuthorization? authorization, out BlackboxScheduleUpdateResult? error)
-    {
-        authorization = null;
-        error = null;
-        if (request is null) return true;
-        if (string.IsNullOrWhiteSpace(request.AuthorizationReference) || request.AuthorizationReference.Length > 256 || request.AuthorizationReference.Any(char.IsControl) || !request.AuthorizedFromUtc.HasValue || !request.AuthorizedUntilUtc.HasValue)
-        {
-            error = UpdateError("SCHEDULE_AUTHORIZATION_INVALID", "authorization 必须包含安全的引用和完整 UTC 起止时间。");
-            return false;
-        }
-        var from = request.AuthorizedFromUtc.Value.ToUniversalTime();
-        var until = request.AuthorizedUntilUtc.Value.ToUniversalTime();
-        if (from >= until || until - from > MaximumAuthorization)
-        {
-            error = UpdateError("SCHEDULE_AUTHORIZATION_WINDOW_INVALID", "授权区间必须前后有效且最长为 7 天。");
-            return false;
-        }
-        authorization = new BlackboxScheduleAuthorization { ReferenceFingerprint = Fingerprint(request.AuthorizationReference), AuthorizedFromUtc = from, AuthorizedUntilUtc = until };
-        return true;
-    }
-
-    private static string Fingerprint(string value) => $"sha256:{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value.Trim()))).ToLowerInvariant()[..16]}";
-    private static bool IsAuthorizationValid(BlackboxScheduleAuthorization? authorization, DateTimeOffset scheduled, DateTimeOffset now) => authorization is not null && scheduled >= authorization.AuthorizedFromUtc && scheduled <= authorization.AuthorizedUntilUtc && now >= authorization.AuthorizedFromUtc && now <= authorization.AuthorizedUntilUtc;
-    private bool IsAuthorizationValid(DateTimeOffset scheduled, DateTimeOffset now) => IsAuthorizationValid(_store.State.Authorization, scheduled, now);
-
     private bool NormalizePersistedConfiguration(BlackboxScheduleConfiguration configuration)
     {
         if (!configuration.Valid || !BlackboxScheduleCadences.TryNormalize(configuration.Cadence, out var cadence) || !TryNormalizeScheduleTime(configuration.TimeLocal, cadence, out var time)) return false;
@@ -528,8 +442,6 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
         configuration.HistoricalWeekdays = null;
         return true;
     }
-
-    private static bool NormalizePersistedAuthorization(BlackboxScheduleAuthorization? authorization) => authorization is null || authorization.AuthorizedFromUtc < authorization.AuthorizedUntilUtc && authorization.AuthorizedUntilUtc - authorization.AuthorizedFromUtc <= MaximumAuthorization && authorization.ReferenceFingerprint.StartsWith("sha256:", StringComparison.Ordinal) && authorization.ReferenceFingerprint.Length == 23;
 
     private string NormalizeInitialTime(string value, string cadence) => TryNormalizeScheduleTime(value, cadence, out var normalized) ? normalized : "10:00";
     private bool TryNormalizeScheduleTime(string? value, string cadence, out string normalized)
@@ -590,7 +502,6 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
     private static bool IsCurrentSchedule(string id) => string.Equals(id, BlackboxScheduleConstants.ScheduleId, StringComparison.OrdinalIgnoreCase);
     private static bool IsHistoricalSchedule(string id) => string.Equals(id, BlackboxScheduleConstants.HistoricalV2ScheduleId, StringComparison.OrdinalIgnoreCase) || string.Equals(id, BlackboxScheduleConstants.LegacyScheduleId, StringComparison.OrdinalIgnoreCase) || string.Equals(id, BlackboxScheduleConstants.HourlyScheduleId, StringComparison.OrdinalIgnoreCase);
     private static BlackboxScheduleUpdateResult UpdateError(string code, string message) => new(false, null, code, message);
-    private static BlackboxScheduleActionResult ActionError(string code, string message) => new(false, null, code, message);
     private string FormatLocal(DateTimeOffset utc) => TimeZoneInfo.ConvertTime(utc, _timeZone).ToString("yyyy-MM-dd'T'HH:mm:sszzz", CultureInfo.InvariantCulture);
     private static DateTime AtLocalTime(DateTime date, string time) => DateTime.SpecifyKind(date.Add(TimeOnly.ParseExact(time, "HH:mm", CultureInfo.InvariantCulture).ToTimeSpan()), DateTimeKind.Unspecified);
     private static DateTime HourlyFirstOccurrence(DateTime date, string time) =>

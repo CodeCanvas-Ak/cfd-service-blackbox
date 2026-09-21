@@ -22,9 +22,6 @@ const baseSchedule: BlackboxSchedule = {
   weekdays: [1, 2, 3, 4, 5],
   retry_count: 0,
   stop_on_non_passed: false,
-  authorization_configured: false,
-  authorization_valid_from_utc: null,
-  authorization_valid_until_utc: null,
   next_scheduled_for_utc: "2026-09-03T02:00:00Z",
   next_scheduled_for_local: "2026-09-03T10:00:00+08:00",
   last_trigger: null,
@@ -55,17 +52,15 @@ describe("ScheduleStatus", () => {
     expect(screen.queryByText("立即运行")).not.toBeInTheDocument();
   });
 
-  it("uses the seven truthful surface states and unavailable reason", () => {
+  it("shows disabled and suspended states with their unavailable reason", () => {
     const { rerender } = render(<ScheduleStatus loading={false} schedules={[{ ...baseSchedule, enabled: false, state: "DISABLED", unavailable_reason: "SCHEDULE_DISABLED" }]} onRetry={vi.fn()} onSave={noopSave} />);
     expect(screen.getByText("未启用")).toBeVisible();
     expect(screen.getAllByText("计划尚未启用。").length).toBeGreaterThan(0);
-    rerender(<ScheduleStatus loading={false} schedules={[{ ...baseSchedule, state: "AUTHORIZATION_EXPIRED", unavailable_reason: "SCHEDULE_AUTHORIZATION_EXPIRED", next_scheduled_for_local: null, next_scheduled_for_utc: null }]} onRetry={vi.fn()} onSave={noopSave} />);
-    expect(screen.getByText("等待执行")).toBeVisible();
-    rerender(<ScheduleStatus loading={false} schedules={[{ ...baseSchedule, state: "AUTHORIZATION_EXPIRING" }]} onRetry={vi.fn()} onSave={noopSave} />);
-    expect(screen.getAllByText("等待执行").length).toBeGreaterThan(0);
+    rerender(<ScheduleStatus loading={false} schedules={[{ ...baseSchedule, state: "SUSPENDED", suspended_reason: "SCHEDULE_RUN_FAILED" }]} onRetry={vi.fn()} onSave={noopSave} />);
+    expect(screen.getByText("运行记录异常")).toBeVisible();
   });
 
-  it("offers four fixed cadence presets including all-day hourly and reuses an existing valid authorization", async () => {
+  it("offers four fixed cadence presets and saves only the v3 schedule fields", async () => {
     const onSave = vi.fn().mockResolvedValue({ ...baseSchedule, cadence: "HOURLY", time_local: "00:30" });
     render(<ScheduleStatus loading={false} schedules={[baseSchedule]} onRetry={vi.fn()} onSave={onSave} />);
     fireEvent.click(screen.getByRole("button", { name: "配置计划" }));
@@ -85,44 +80,12 @@ describe("ScheduleStatus", () => {
     expect(await screen.findByText("计划已保存，未立即运行。")).toBeVisible();
   });
 
-  it.skip("submits replacement authorization once and enforces the seven-day limit", async () => {
+  it("saves a disabled plan without extra fields", () => {
     const onSave = vi.fn().mockResolvedValue(baseSchedule);
-    render(<ScheduleStatus loading={false} schedules={[baseSchedule]} onRetry={vi.fn()} onSave={onSave} />);
-    fireEvent.click(screen.getByRole("button", { name: "配置计划" }));
-    fireEvent.click(screen.getByLabelText("更换授权"));
-    fireEvent.change(screen.getByLabelText("授权引用"), { target: { value: "secret-ticket" } });
-    fireEvent.change(screen.getByLabelText("授权开始 · 北京时间"), { target: { value: "2026-09-02T09:00" } });
-    fireEvent.change(screen.getByLabelText("授权到期 · 北京时间"), { target: { value: "2026-09-10T09:00" } });
-    expect(screen.getByText("授权区间不能超过 7 天。")).toBeVisible();
-    fireEvent.change(screen.getByLabelText("授权到期 · 北京时间"), { target: { value: "2026-09-09T09:00" } });
-    fireEvent.click(screen.getByRole("button", { name: "保存计划" }));
-    expect(onSave).toHaveBeenCalledWith("automated-suite-v1", {
-      enabled: true,
-      cadence: "WEEKDAYS",
-      time_local: "10:00",
-      authorization: { authorization_reference: "secret-ticket", authorized_from_utc: "2026-09-02T01:00:00.000Z", authorized_until_utc: "2026-09-09T01:00:00.000Z" },
-    });
-  });
-
-  it("saves a disabled plan without requiring a new authorization", () => {
-    const onSave = vi.fn().mockResolvedValue(baseSchedule);
-    render(<ScheduleStatus loading={false} schedules={[{ ...baseSchedule, enabled: false, state: "DISABLED", authorization_configured: false }]} onRetry={vi.fn()} onSave={onSave} />);
+    render(<ScheduleStatus loading={false} schedules={[{ ...baseSchedule, enabled: false, state: "DISABLED" }]} onRetry={vi.fn()} onSave={onSave} />);
     fireEvent.click(screen.getByRole("button", { name: "配置计划" }));
     fireEvent.click(screen.getByRole("button", { name: "保存计划" }));
     expect(onSave).toHaveBeenCalledWith("automated-suite-v1", { enabled: false, cadence: "WEEKDAYS", time_local: "10:00" });
-  });
-
-  it.skip("keeps the draft and secret input when save fails", async () => {
-    const onSave = vi.fn().mockRejectedValue(new Error("授权范围不满足。"));
-    render(<ScheduleStatus loading={false} schedules={[baseSchedule]} onRetry={vi.fn()} onSave={onSave} />);
-    fireEvent.click(screen.getByRole("button", { name: "配置计划" }));
-    fireEvent.click(screen.getByLabelText("更换授权"));
-    fireEvent.change(screen.getByLabelText("授权引用"), { target: { value: "keep-until-success" } });
-    fireEvent.change(screen.getByLabelText("授权开始 · 北京时间"), { target: { value: "2026-09-02T09:00" } });
-    fireEvent.change(screen.getByLabelText("授权到期 · 北京时间"), { target: { value: "2026-09-03T09:00" } });
-    fireEvent.click(screen.getByRole("button", { name: "保存计划" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("授权范围不满足。");
-    expect(screen.getByLabelText("授权引用")).toHaveValue("keep-until-success");
   });
 
   it("shows five newest occurrences and opens the associated run", () => {
@@ -136,17 +99,4 @@ describe("ScheduleStatus", () => {
     expect(screen.getByText("上一轮仍在运行，本次已跳过")).toBeVisible();
   });
 
-  it.skip("requires one confirmation for revoke and exposes review-only resume", async () => {
-    const onRevoke = vi.fn().mockResolvedValue({ ...baseSchedule, enabled: false, authorization_configured: false });
-    const onResume = vi.fn().mockResolvedValue({ ...baseSchedule, state: "READY", suspended_reason: null });
-    render(<ScheduleStatus loading={false} schedules={[{ ...baseSchedule, state: "SUSPENDED", suspended_reason: "SCHEDULE_RUN_FAILED" }]} onRetry={vi.fn()} onSave={noopSave} onRevokeAuthorization={onRevoke} onResume={onResume} />);
-    expect(screen.getByText("已暂停")).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "复核后恢复" }));
-    expect(onResume).toHaveBeenCalledWith("automated-suite-v1");
-    fireEvent.click(screen.getByRole("button", { name: "撤销授权" }));
-    expect(onRevoke).not.toHaveBeenCalled();
-    expect(screen.getByText(/不取消已开始的 run/)).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "确认撤销" }));
-    expect(onRevoke).toHaveBeenCalledWith("automated-suite-v1");
-  });
 });

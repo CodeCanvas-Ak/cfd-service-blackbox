@@ -37,61 +37,6 @@ public sealed class BlackboxScheduleTests
         });
     }
 
-    [Fact(Skip = "Legacy authorization contract replaced by authorization-free scheduling.")]
-    public async Task Enabling_requires_current_authorization_and_rejects_more_than_seven_days()
-    {
-        await WithSchedulerAsync(Beijing("2026-09-02 09:00"), async (scheduler, _, _, clock) =>
-        {
-            var missing = await scheduler.UpdateAsync(BlackboxScheduleConstants.ScheduleId, Update(authorization: null));
-            Assert.Equal("SCHEDULE_AUTHORIZATION_REQUIRED", missing.ErrorCode);
-
-            var tooLong = await scheduler.UpdateAsync(BlackboxScheduleConstants.ScheduleId, Update(authorization: Authorization(clock, TimeSpan.FromDays(7) + TimeSpan.FromSeconds(1))));
-            Assert.Equal("SCHEDULE_AUTHORIZATION_WINDOW_INVALID", tooLong.ErrorCode);
-
-            var exact = await scheduler.UpdateAsync(BlackboxScheduleConstants.ScheduleId, Update(authorization: Authorization(clock, TimeSpan.FromDays(7))));
-            Assert.True(exact.Updated);
-        });
-    }
-
-    [Fact(Skip = "Legacy authorization contract replaced by authorization-free scheduling.")]
-    public async Task Authorization_reference_is_fingerprinted_immediately_and_never_returned_or_persisted()
-    {
-        const string authorizationReference = "approval-reference-not-persisted";
-        await WithSchedulerAsync(Beijing("2026-09-02 09:00"), async (scheduler, _, root, clock) =>
-        {
-            var authorization = Authorization(clock, TimeSpan.FromDays(2), authorizationReference);
-            Assert.True((await scheduler.UpdateAsync(BlackboxScheduleConstants.ScheduleId, Update(authorization: authorization))).Updated);
-
-            var statePath = Path.Combine(root, "schedules", "state-v3.json");
-            var persisted = await File.ReadAllTextAsync(statePath);
-            var response = JsonSerializer.Serialize((await scheduler.ListAsync()).Single(item => !item.ReadOnly));
-            Assert.DoesNotContain(authorizationReference, persisted, StringComparison.Ordinal);
-            Assert.DoesNotContain(authorizationReference, response, StringComparison.Ordinal);
-            Assert.Contains("sha256:", persisted, StringComparison.Ordinal);
-        });
-    }
-
-    [Fact(Skip = "Legacy authorization contract replaced by authorization-free scheduling.")]
-    public async Task Existing_authorization_can_be_reused_for_cadence_edits_and_replaced_atomically()
-    {
-        await WithSchedulerAsync(Beijing("2026-09-02 09:00"), async (scheduler, _, root, clock) =>
-        {
-            await EnableAsync(scheduler, clock);
-            var statePath = Path.Combine(root, "schedules", "state-v3.json");
-            var firstState = await File.ReadAllTextAsync(statePath);
-
-            var reused = await scheduler.UpdateAsync(BlackboxScheduleConstants.ScheduleId, Update(BlackboxScheduleCadences.Daily));
-            Assert.True(reused.Updated);
-            Assert.True(reused.Schedule!.AuthorizationConfigured);
-
-            var replacement = Authorization(clock, TimeSpan.FromDays(3), "replacement-authorization-reference");
-            Assert.True((await scheduler.UpdateAsync(BlackboxScheduleConstants.ScheduleId, Update(BlackboxScheduleCadences.HourlyWeekdays, replacement))).Updated);
-            var replacedState = await File.ReadAllTextAsync(statePath);
-            Assert.NotEqual(firstState, replacedState);
-            Assert.DoesNotContain("replacement-authorization-reference", replacedState, StringComparison.Ordinal);
-        });
-    }
-
     [Fact]
     public async Task Daily_runs_on_weekend_but_weekdays_does_not()
     {
@@ -102,7 +47,7 @@ public sealed class BlackboxScheduleTests
             await scheduler.TickAsync();
             Assert.Equal(0, runs.StartCount);
 
-            await scheduler.UpdateAsync(BlackboxScheduleConstants.ScheduleId, Update(BlackboxScheduleCadences.Daily, Authorization(clock, TimeSpan.FromDays(2))));
+            await scheduler.UpdateAsync(BlackboxScheduleConstants.ScheduleId, Update(BlackboxScheduleCadences.Daily));
             clock.SetUtcNow(Beijing("2026-09-06 10:00"));
             await scheduler.TickAsync();
             Assert.Equal(1, runs.StartCount);
@@ -157,8 +102,7 @@ public sealed class BlackboxScheduleTests
             {
                 Enabled = true,
                 Cadence = BlackboxScheduleCadences.Weekdays,
-                TimeLocal = timeLocal,
-                Authorization = Authorization(clock, TimeSpan.FromDays(2))
+                TimeLocal = timeLocal
             });
             Assert.True(result.Updated);
             Assert.Equal(timeLocal, result.Schedule!.TimeLocal);
@@ -202,8 +146,7 @@ public sealed class BlackboxScheduleTests
             {
                 Enabled = true,
                 Cadence = BlackboxScheduleCadences.Hourly,
-                TimeLocal = "00:15",
-                Authorization = Authorization(clock, TimeSpan.FromDays(2))
+                TimeLocal = "00:15"
             });
 
             Assert.True(updated.Updated);
@@ -267,148 +210,6 @@ public sealed class BlackboxScheduleTests
         finally { TryDelete(root); }
     }
 
-    [Fact(Skip = "Legacy manual-review suspension contract replaced by continuous scheduling.")]
-    public async Task Passed_run_without_committed_evidence_is_recorded_as_failure_and_suspends()
-    {
-        await WithSchedulerAsync(Beijing("2026-09-02 09:00"), async (scheduler, runs, _, clock) =>
-        {
-            await EnableAsync(scheduler, clock);
-            clock.SetUtcNow(Beijing("2026-09-02 10:00"));
-            await scheduler.TickAsync();
-            runs.Complete(BlackboxRunState.PASSED, commitEvidence: false);
-            await scheduler.TickAsync();
-
-            var snapshot = await CurrentAsync(scheduler);
-            Assert.Equal("SUSPENDED", snapshot.State);
-            Assert.Equal("FAILED", snapshot.LastTrigger!.Status);
-            Assert.Equal("SCHEDULE_FINAL_EVIDENCE_INVALID", snapshot.SuspendedReason);
-        });
-    }
-
-    [Theory(Skip = "Legacy manual-review suspension contract replaced by continuous scheduling.")]
-    [InlineData(BlackboxRunState.FAILED)]
-    [InlineData(BlackboxRunState.BLOCKED)]
-    [InlineData(BlackboxRunState.INCONCLUSIVE)]
-    public async Task Non_passed_terminal_is_recorded_and_suspends_until_reviewed_resume(BlackboxRunState state)
-    {
-        await WithSchedulerAsync(Beijing("2026-09-02 09:00"), async (scheduler, runs, _, clock) =>
-        {
-            await EnableAsync(scheduler, clock);
-            clock.SetUtcNow(Beijing("2026-09-02 10:00"));
-            await scheduler.TickAsync();
-            runs.Complete(state);
-            await scheduler.TickAsync();
-
-            var suspended = await CurrentAsync(scheduler);
-            Assert.Equal("SUSPENDED", suspended.State);
-            Assert.Equal("FAILED", suspended.LastTrigger!.Status);
-            Assert.Equal($"SCHEDULE_RUN_{state}", suspended.SuspendedReason);
-
-            var resumed = await scheduler.ResumeAsync(BlackboxScheduleConstants.ScheduleId);
-            Assert.True(resumed.Updated);
-            Assert.Null(resumed.Schedule!.SuspendedReason);
-            Assert.Equal("READY", resumed.Schedule.State);
-        });
-    }
-
-    [Fact(Skip = "Legacy manual-review suspension contract replaced by continuous scheduling.")]
-    public async Task Suspended_schedule_can_be_reconfigured_without_resuming_execution()
-    {
-        await WithSchedulerAsync(Beijing("2026-09-02 09:00"), async (scheduler, runs, _, clock) =>
-        {
-            await EnableAsync(scheduler, clock);
-            clock.SetUtcNow(Beijing("2026-09-02 10:00"));
-            await scheduler.TickAsync();
-            runs.Complete(BlackboxRunState.INCONCLUSIVE);
-            await scheduler.TickAsync();
-
-            var updated = await scheduler.UpdateAsync(
-                BlackboxScheduleConstants.ScheduleId,
-                Update(BlackboxScheduleCadences.Hourly));
-
-            Assert.True(updated.Updated);
-            Assert.Equal(BlackboxScheduleCadences.Hourly, updated.Schedule!.Cadence);
-            Assert.Equal("SUSPENDED", updated.Schedule.State);
-            Assert.Equal("SCHEDULE_RUN_INCONCLUSIVE", updated.Schedule.SuspendedReason);
-            Assert.Equal(1, runs.StartCount);
-        });
-    }
-
-    [Fact(Skip = "Legacy manual-review suspension contract replaced by continuous scheduling.")]
-    public async Task Resume_requires_terminal_evidence_and_valid_authorization()
-    {
-        var root = NewTempRoot();
-        try
-        {
-            var options = EnabledOptions();
-            var store = new BlackboxEvidenceStore(root);
-            Directory.CreateDirectory(Path.Combine(store.RootDirectory, "schedules"));
-            await File.WriteAllTextAsync(Path.Combine(store.RootDirectory, "schedules", "state-v3.json"), """
-                {"schema_version":3,"configuration":{"enabled":true,"cadence":"WEEKDAYS","time_local":"10:00","valid":true},"authorization":{"reference_fingerprint":"sha256:0123456789abcdef","authorized_from_utc":"2026-09-01T00:00:00Z","authorized_until_utc":"2026-09-07T00:00:00Z"},"suspended_reason":"SCHEDULE_OCCURRENCE_CLAIM_INCOMPLETE"}
-                """);
-            var scheduler = new BlackboxScheduleService(options, new FakeScheduleRunManager(), store, new ManualTimeProvider(Beijing("2026-09-02 09:00")));
-            var result = await scheduler.ResumeAsync(BlackboxScheduleConstants.ScheduleId);
-            Assert.Equal("SCHEDULE_TERMINAL_EVIDENCE_REQUIRED", result.ErrorCode);
-        }
-        finally { TryDelete(root); }
-    }
-
-    [Fact(Skip = "Legacy authorization contract replaced by authorization-free scheduling.")]
-    public async Task Revoking_authorization_disables_future_runs_without_cancelling_active_run()
-    {
-        await WithSchedulerAsync(Beijing("2026-09-02 09:00"), async (scheduler, runs, _, clock) =>
-        {
-            await EnableAsync(scheduler, clock);
-            clock.SetUtcNow(Beijing("2026-09-02 10:00"));
-            await scheduler.TickAsync();
-            var active = runs.ActiveRunId;
-
-            var revoked = await scheduler.RevokeAuthorizationAsync(BlackboxScheduleConstants.ScheduleId);
-            Assert.True(revoked.Updated);
-            Assert.False(revoked.Schedule!.Enabled);
-            Assert.False(revoked.Schedule.AuthorizationConfigured);
-            Assert.Equal(active, runs.ActiveRunId);
-        });
-    }
-
-    [Fact(Skip = "Legacy manual-review suspension contract replaced by continuous scheduling.")]
-    public async Task Claim_without_run_linkage_in_v3_suspends_fail_closed()
-    {
-        var root = NewTempRoot();
-        try
-        {
-            var store = new BlackboxEvidenceStore(root);
-            var directory = Path.Combine(store.RootDirectory, "schedules");
-            Directory.CreateDirectory(directory);
-            await File.WriteAllTextAsync(Path.Combine(directory, "ledger-v3.jsonl"), """
-                {"schema_version":3,"occurrence_key":"automated-suite-v1|2026-09-02T02:00:00Z","schedule_id":"automated-suite-v1","status":"CLAIMED","scheduled_for_utc":"2026-09-02T02:00:00Z","recorded_at_utc":"2026-09-02T02:00:00Z"}
-                """);
-            var scheduler = new BlackboxScheduleService(EnabledOptions(), new FakeScheduleRunManager(), store, new ManualTimeProvider(Beijing("2026-09-02 10:01")));
-            await scheduler.InitializeAsync();
-            var snapshot = await CurrentAsync(scheduler);
-            Assert.Equal("SUSPENDED", snapshot.State);
-            Assert.Equal("SCHEDULE_OCCURRENCE_CLAIM_INCOMPLETE", snapshot.SuspendedReason);
-        }
-        finally { TryDelete(root); }
-    }
-
-    [Fact(Skip = "Legacy manual-review suspension contract replaced by continuous scheduling.")]
-    public async Task Same_process_dispatch_exception_after_claim_suspends_immediately()
-    {
-        await WithSchedulerAsync(Beijing("2026-09-02 09:00"), async (scheduler, runs, _, clock) =>
-        {
-            await EnableAsync(scheduler, clock);
-            runs.ThrowOnStart = true;
-            clock.SetUtcNow(Beijing("2026-09-02 10:00"));
-            await Assert.ThrowsAsync<InvalidOperationException>(() => scheduler.TickAsync());
-
-            var snapshot = await CurrentAsync(scheduler);
-            Assert.Equal("SUSPENDED", snapshot.State);
-            Assert.Equal("SCHEDULE_OCCURRENCE_CLAIM_INCOMPLETE", snapshot.SuspendedReason);
-            Assert.Equal("FAILED", snapshot.LastTrigger!.Status);
-        });
-    }
-
     [Fact]
     public async Task Restart_reconciles_terminal_run_without_repeating_the_occurrence()
     {
@@ -435,23 +236,6 @@ public sealed class BlackboxScheduleTests
         finally { TryDelete(root); }
     }
 
-    [Fact(Skip = "Legacy manual-review suspension contract replaced by continuous scheduling.")]
-    public async Task Non_passed_run_is_never_retried_or_backfilled()
-    {
-        await WithSchedulerAsync(Beijing("2026-09-02 09:00"), async (scheduler, runs, _, clock) =>
-        {
-            await EnableAsync(scheduler, clock, BlackboxScheduleCadences.HourlyWeekdays);
-            clock.SetUtcNow(Beijing("2026-09-02 10:00"));
-            await scheduler.TickAsync();
-            runs.Complete(BlackboxRunState.FAILED);
-            await scheduler.TickAsync();
-            clock.SetUtcNow(Beijing("2026-09-03 12:00"));
-            await scheduler.TickAsync();
-            Assert.Equal(1, runs.StartCount);
-            Assert.Equal("SUSPENDED", (await CurrentAsync(scheduler)).State);
-        });
-    }
-
     [Fact]
     public async Task V1_and_v2_foundation_artifacts_remain_byte_for_byte_frozen_and_read_only()
     {
@@ -473,28 +257,6 @@ public sealed class BlackboxScheduleTests
             Assert.Equal(v2, await File.ReadAllTextAsync(Path.Combine(directory, "state-v2.json")));
             Assert.Equal(v1, await File.ReadAllTextAsync(Path.Combine(directory, "state.json")));
             Assert.Equal("SCHEDULE_LEGACY_READ_ONLY", (await scheduler.UpdateAsync(BlackboxScheduleConstants.HistoricalV2ScheduleId, Update())).ErrorCode);
-        }
-        finally { TryDelete(root); }
-    }
-
-    [Fact(Skip = "Legacy invalid-state suspension contract replaced by continuous scheduling.")]
-    public async Task Future_v3_state_schema_is_isolated_without_overwriting_source()
-    {
-        var root = NewTempRoot();
-        try
-        {
-            var store = new BlackboxEvidenceStore(root);
-            var directory = Path.Combine(store.RootDirectory, "schedules");
-            Directory.CreateDirectory(directory);
-            const string future = "{\"schema_version\":4,\"configuration\":{\"enabled\":true,\"cadence\":\"DAILY\",\"time_local\":\"10:00\",\"valid\":true}}";
-            var path = Path.Combine(directory, "state-v3.json");
-            await File.WriteAllTextAsync(path, future);
-            var scheduler = new BlackboxScheduleService(EnabledOptions(), new FakeScheduleRunManager(), store, new ManualTimeProvider(Beijing("2026-09-02 10:00")));
-
-            var snapshot = await CurrentAsync(scheduler);
-            Assert.Equal("SUSPENDED", snapshot.State);
-            Assert.Equal("SCHEDULE_STATE_INVALID", snapshot.SuspendedReason);
-            Assert.Equal(future, await File.ReadAllTextAsync(path));
         }
         finally { TryDelete(root); }
     }
@@ -532,55 +294,17 @@ public sealed class BlackboxScheduleTests
         finally { TryDelete(root); }
     }
 
-    [Fact(Skip = "Legacy authorization contract replaced by authorization-free scheduling.")]
-    public async Task Next_occurrence_is_only_exposed_while_all_execution_gates_are_satisfied()
-    {
-        await WithSchedulerAsync(Beijing("2026-09-02 09:00"), async (scheduler, _, _, clock) =>
-        {
-            Assert.Null((await CurrentAsync(scheduler)).NextScheduledForUtc);
-            await EnableAsync(scheduler, clock);
-            Assert.NotNull((await CurrentAsync(scheduler)).NextScheduledForUtc);
-            await scheduler.RevokeAuthorizationAsync(BlackboxScheduleConstants.ScheduleId);
-            Assert.Null((await CurrentAsync(scheduler)).NextScheduledForUtc);
-        });
-    }
-
-    [Fact(Skip = "Legacy authorization contract replaced by authorization-free scheduling.")]
-    public async Task Valid_authorization_that_does_not_cover_the_next_occurrence_has_an_explicit_reason()
-    {
-        await WithSchedulerAsync(Beijing("2026-09-02 09:00"), async (scheduler, _, _, clock) =>
-        {
-            var authorization = Authorization(clock, TimeSpan.FromMinutes(30));
-            Assert.True((await scheduler.UpdateAsync(
-                BlackboxScheduleConstants.ScheduleId,
-                Update(authorization: authorization))).Updated);
-
-            var snapshot = await CurrentAsync(scheduler);
-            Assert.Equal("AUTHORIZATION_EXPIRING", snapshot.State);
-            Assert.Null(snapshot.NextScheduledForUtc);
-            Assert.Equal("SCHEDULE_AUTHORIZATION_DOES_NOT_COVER_NEXT_OCCURRENCE", snapshot.UnavailableReason);
-        });
-    }
-
     private static async Task<BlackboxScheduleSnapshot> CurrentAsync(BlackboxScheduleService scheduler) =>
         (await scheduler.ListAsync()).Single(item => item.ScheduleId == BlackboxScheduleConstants.ScheduleId);
 
     private static Task<BlackboxScheduleUpdateResult> EnableAsync(BlackboxScheduleService scheduler, ManualTimeProvider clock, string cadence = BlackboxScheduleCadences.Weekdays) =>
-        scheduler.UpdateAsync(BlackboxScheduleConstants.ScheduleId, Update(cadence, Authorization(clock, TimeSpan.FromDays(6))));
+        scheduler.UpdateAsync(BlackboxScheduleConstants.ScheduleId, Update(cadence));
 
-    private static BlackboxScheduleUpdateRequest Update(string cadence = BlackboxScheduleCadences.Weekdays, BlackboxScheduleAuthorizationRequest? authorization = null) => new()
+    private static BlackboxScheduleUpdateRequest Update(string cadence = BlackboxScheduleCadences.Weekdays) => new()
     {
         Enabled = true,
         Cadence = cadence,
-        TimeLocal = "10:00",
-        Authorization = authorization
-    };
-
-    private static BlackboxScheduleAuthorizationRequest Authorization(ManualTimeProvider clock, TimeSpan duration, string reference = "approved-schedule-window") => new()
-    {
-        AuthorizationReference = reference,
-        AuthorizedFromUtc = clock.GetUtcNow().AddMinutes(-1),
-        AuthorizedUntilUtc = clock.GetUtcNow().AddMinutes(-1).Add(duration)
+        TimeLocal = "10:00"
     };
 
     private static async Task WithSchedulerAsync(DateTimeOffset now, Func<BlackboxScheduleService, FakeScheduleRunManager, string, ManualTimeProvider, Task> assertion)
