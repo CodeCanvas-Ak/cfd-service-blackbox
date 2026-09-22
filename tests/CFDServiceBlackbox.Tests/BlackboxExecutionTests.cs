@@ -112,6 +112,48 @@ public sealed class BlackboxExecutionTests
     }
 
     [Fact]
+    public async Task Full_check_suite_runs_command_isolation_block_through_concurrent_transport()
+    {
+        var testRoot = NewTempRoot();
+        try
+        {
+            var options = EnabledOptions();
+            options.AllowExecutorObservation = true;
+            options.AllowCommandTests = true;
+            options.AllowAiCommandOrchestration = true;
+            options.AiOrchestrationSecondCommandId = "revit.command.1";
+            options.SkillPackagePath = BlackboxOptions.CanonicalSkillPackagePath;
+            options.ExpectedSkillPackageFileName = BlackboxOptions.CanonicalSkillPackageFileName;
+            options.ExpectedSkillPackageContentType = BlackboxOptions.CanonicalSkillPackageContentType;
+            options.ExpectedSkillPackageSizeBytes = BlackboxOptions.CanonicalSkillPackageSizeBytes;
+            options.ExpectedSkillPackageSha256 = new string('c', 64);
+            options.Normalize();
+            var transport = new ConcurrentFakeBlackboxTransport(
+                request => FullSuiteResponseFor(request, options),
+                _ =>
+                [
+                    TestResponses.Json(200, "{\"ok\":true,\"request_id\":\"request-one\",\"result\":{\"status\":\"completed\",\"content\":[{\"value\":\"one\"}]}}"),
+                    TestResponses.Json(200, "{\"ok\":true,\"request_id\":\"request-two\",\"result\":{\"status\":\"completed\",\"content\":[{\"value\":\"two\"}]}}")
+                ]);
+            var store = new BlackboxEvidenceStore(testRoot);
+            await store.InitializeAsync();
+            var executor = BlackboxScenarioExecutor.CreateAuthenticatedFixtureForTests(options, store, transport);
+
+            var run = NewRun(BlackboxScenarioIds.FullCheckSuite);
+            await executor.ExecuteAsync(run);
+
+            Assert.Equal(BlackboxCaseCatalog.FullCheckSuiteCases.Count, run.Steps.Count);
+            Assert.Equal(1, transport.ConcurrentCalls);
+            Assert.Equal(
+                ["CC1-PRE-STATUS", "CC1-PRE-REGISTRY", "CC1-FIRST", "CC1-SECOND"],
+                run.Steps.Skip(BlackboxCaseCatalog.AcceptanceSuiteCases.Count).Take(4).Select(step => step.CaseId).ToArray());
+            Assert.All(run.Steps.Where(step => step.CaseId.StartsWith("CC1-", StringComparison.Ordinal)),
+                step => Assert.Equal(BlackboxRunState.PASSED, step.State));
+        }
+        finally { TryDelete(testRoot); }
+    }
+
+    [Fact]
     public async Task Acceptance_suite_stops_after_a_failed_stage()
     {
         var testRoot = NewTempRoot();
@@ -611,6 +653,23 @@ public sealed class BlackboxExecutionTests
         if (request.Path == "/api/commands/execute")
             return TestResponses.Json(200, """{"ok":true,"wait":true,"request_id":"request-1","result":{"status":"completed","content":[{"document_title":"test","revit_version":"2019","active_view":"Level 1"}]}}""");
         return TestResponses.Json(500, """{"error":"unexpected"}""");
+    }
+
+    private static BlackboxResponse FullSuiteResponseFor(BlackboxRequest request, BlackboxOptions options)
+    {
+        if (request.Path.StartsWith("/api/status/", StringComparison.Ordinal) || request.Path == "/api/capabilities/list")
+            return ExecutorResponseFor(request);
+        if (request.Path == "/api/commands/execute")
+            return TestResponses.Json(200, """{"ok":true,"wait":true,"request_id":"request-single","result":{"status":"completed","content":[{"document_title":"test","revit_version":"2019","active_view":"Level 1"}]}}""");
+        if (request.Path == "/v1/responses")
+            return TestResponses.Json(200, """{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"OK"}]}]}""");
+        if (request.Path == "/api/chat/stream")
+            return new BlackboxResponse(true, 200, "text/event-stream", 128,
+                "event:message\ndata:{\"tool\":\"command/run\",\"arguments\":{\"command_id\":\"GetCurrentDocumentInfoCommand\",\"args\":{}},\"status\":\"completed\"}\n\nevent:message\ndata:{\"tool\":\"command/run\",\"arguments\":{\"command_id\":\"revit.command.1\",\"args\":{}},\"status\":\"completed\"}\n\nevent:conversation_id\ndata:{\"conversation_id\":\"conv-suite\"}\n\nevent:done\ndata:{}\n\n");
+        if (request.Path == BlackboxOptions.CanonicalSkillPackagePath)
+            return ArtifactResponse(BlackboxOptions.CanonicalSkillPackageFileName, BlackboxOptions.CanonicalSkillPackageSizeBytes, options.ExpectedSkillPackageSha256!, BlackboxOptions.CanonicalSkillPackageContentType);
+        var release = ReleaseResponseFor(request);
+        return release ?? FoundationResponseFor(request);
     }
 
     private static BlackboxResponse? ReleaseResponseFor(BlackboxRequest request)

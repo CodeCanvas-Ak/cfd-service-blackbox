@@ -15,6 +15,7 @@ namespace CFDServiceBlackbox.Execution;
 
 public sealed class BlackboxScenarioExecutor
 {
+    private const int CommandConcurrencyCasesCount = 4;
     private readonly BlackboxOptions _options;
     private readonly IBlackboxEvidenceStore _evidence;
     private readonly IBlackboxTransport _transport;
@@ -154,9 +155,11 @@ public sealed class BlackboxScenarioExecutor
         string? conversationBindingFailureMessage = null;
         IReadOnlyList<string>? conversationBindingEvidence = null;
         var orchestrationSecondCommandId = _options.AiOrchestrationSecondCommandId;
-        foreach (var item in cases)
+        for (var caseIndex = 0; caseIndex < cases.Count; caseIndex++)
         {
+            var item = cases[caseIndex];
             cancellationToken.ThrowIfCancellationRequested();
+
             if (outcomes.Any(outcome => outcome.State is BlackboxRunState.FAILED or BlackboxRunState.INCONCLUSIVE or BlackboxRunState.ERROR))
             {
                 var unknown = outcomes.Any(outcome => outcome.State is BlackboxRunState.INCONCLUSIVE or BlackboxRunState.ERROR);
@@ -169,6 +172,21 @@ public sealed class BlackboxScenarioExecutor
                     []);
                 outcomes.Add(blocked);
                 await AddStepAsync(run, item, blocked, response: null, durationMs: 0, cancellationToken).ConfigureAwait(false);
+                continue;
+            }
+            // The full-check suite owns the command-isolation card as well as
+            // the ordinary single-command contract. Execute its four-case
+            // block through the dedicated concurrent transport so the suite
+            // does not silently downgrade the two command requests to a
+            // serial loop. The helper persists all four steps and returns its
+            // validations for the suite-level fail-closed gate below.
+            if (string.Equals(item.CaseId, "CC1-PRE-STATUS", StringComparison.Ordinal))
+            {
+                var concurrencyCases = cases.Skip(caseIndex).Take(CommandConcurrencyCasesCount).ToArray();
+                var concurrencyOutcomes = await ExecuteCommandConcurrencyStepsAsync(
+                    run, concurrencyCases, cancellationToken).ConfigureAwait(false);
+                outcomes.AddRange(concurrencyOutcomes);
+                caseIndex += CommandConcurrencyCasesCount - 1;
                 continue;
             }
             var preconditionOutcomes = IsSuiteScenario(run.ScenarioId)
@@ -322,7 +340,20 @@ public sealed class BlackboxScenarioExecutor
         IReadOnlyList<BlackboxCase> cases,
         CancellationToken cancellationToken)
     {
+        var outcomes = await ExecuteCommandConcurrencyStepsAsync(run, cases, cancellationToken).ConfigureAwait(false);
+        var final = Summarize(outcomes, run.ScenarioId);
+        return new BlackboxExecutionOutcome(final.State, final.Code, final.Message,
+            final.State == BlackboxRunState.ERROR ? final.Code : null);
+    }
+
+    private async Task<IReadOnlyList<BlackboxValidationResult>> ExecuteCommandConcurrencyStepsAsync(
+        BlackboxRunResult run,
+        IReadOnlyList<BlackboxCase> cases,
+        CancellationToken cancellationToken)
+    {
         var outcomes = new List<BlackboxValidationResult>();
+        if (cases.Count < CommandConcurrencyCasesCount)
+            throw new ArgumentException("Command concurrency suite requires four registered cases.", nameof(cases));
         string? secondCommandId = _options.AiOrchestrationSecondCommandId;
         for (var index = 0; index < 2; index++)
         {
@@ -354,9 +385,7 @@ public sealed class BlackboxScenarioExecutor
                     outcomes.Add(blocked);
                     await AddStepAsync(run, blockedItem, blocked, null, 0, cancellationToken).ConfigureAwait(false);
                 }
-                return new BlackboxExecutionOutcome(validation.State,
-                    "COMMAND_CONCURRENCY_PRECONDITION_NOT_PASSED", "同设备并发探测前置检查未通过。",
-                    validation.State == BlackboxRunState.ERROR ? validation.Code : null);
+                return outcomes;
             }
         }
 
@@ -459,9 +488,7 @@ public sealed class BlackboxScenarioExecutor
             await AddStepAsync(run, items[index], validations[index], responses[index], dispatches[index].DurationMs,
                 cancellationToken, dispatches[index].StartedAtUtc, dispatches[index].CompletedAtUtc).ConfigureAwait(false);
         }
-        var final = Summarize(outcomes, run.ScenarioId);
-        return new BlackboxExecutionOutcome(final.State, final.Code, final.Message,
-            final.State == BlackboxRunState.ERROR ? final.Code : null);
+        return outcomes;
     }
 
     private static string? TryReadRequestId(string body)

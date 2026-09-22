@@ -238,7 +238,8 @@ public sealed class StatusSnapshotAggregatorTests
                 new RunnerStepSource { CaseId = "F3-P003-AGENT-STATE", State = "PASSED", DurationMs = 202 },
                 new RunnerStepSource { CaseId = "R1-P006-COMPAT-PAGE", State = "PASSED", DurationMs = 303 },
                 new RunnerStepSource { CaseId = "E3-P010-STATUS", State = "PASSED", DurationMs = 404 },
-                new RunnerStepSource { CaseId = "C3-P012-EXECUTE", State = "PASSED", DurationMs = 505 },
+                new RunnerStepSource { CaseId = "CC1-FIRST", State = "PASSED", DurationMs = 505 },
+                new RunnerStepSource { CaseId = "CC1-SECOND", State = "PASSED", DurationMs = 506 },
                 new RunnerStepSource { CaseId = "AI-P021-CONNECTIVITY", State = "PASSED", DurationMs = 606 },
                 new RunnerStepSource { CaseId = "R2-P020-SKILL-PACKAGE", State = "PASSED", DurationMs = 707 },
                 new RunnerStepSource { CaseId = "A2-P016-ORCHESTRATION", State = "PASSED", DurationMs = 808 }
@@ -263,7 +264,7 @@ public sealed class StatusSnapshotAggregatorTests
         Assert.Equal(303, overview.Checks[1].DurationMs);
         Assert.Equal(202, overview.Checks[2].DurationMs);
         Assert.Equal(404, overview.Checks[3].DurationMs);
-        Assert.Equal(505, overview.Checks[4].DurationMs);
+        Assert.Equal(1011, overview.Checks[4].DurationMs);
         Assert.Equal(808, overview.Checks[5].DurationMs);
         Assert.Equal(606, overview.Checks[6].DurationMs);
         Assert.Equal(707, overview.Checks[7].DurationMs);
@@ -297,6 +298,106 @@ public sealed class StatusSnapshotAggregatorTests
             overview.Checks.Single(check => check.Key == "skill-package").State);
         Assert.Equal(PublicStatusState.ATTENTION,
             overview.Checks.Single(check => check.Key == "ai-session").State);
+    }
+
+    [Fact]
+    public void Full_check_blocked_before_skill_package_keeps_latest_independent_skill_result()
+    {
+        var batchEnded = Now.AddMinutes(30);
+        var full = new RunnerRunSource
+        {
+            ScenarioId = "service.blackbox.full-check-suite.v1",
+            State = "INCONCLUSIVE",
+            StartedAtUtc = batchEnded.AddMinutes(-2),
+            EndedAtUtc = batchEnded,
+            EvidenceIntegrity = "VERIFIED",
+            Steps =
+            [
+                new RunnerStepSource { CaseId = "AI-P021-CONNECTIVITY", State = "INCONCLUSIVE", ObservedCode = "TARGET_TIMEOUT" },
+                new RunnerStepSource { CaseId = "R2-P020-SKILL-PACKAGE", State = "BLOCKED", ObservedCode = "PREVIOUS_RESULT_UNKNOWN" },
+                new RunnerStepSource { CaseId = "R2-P020-METHOD-GET", State = "BLOCKED", ObservedCode = "PREVIOUS_STAGE_NOT_PASSED" }
+            ],
+            Provenance = new RunnerProvenanceSource { RunOrigin = "MANUAL" }
+        };
+        var independentSkill = new RunnerRunSource
+        {
+            ScenarioId = "service.blackbox.revit-command-skill-package.v1",
+            State = "PASSED",
+            StartedAtUtc = Now.AddMinutes(10),
+            EndedAtUtc = Now.AddMinutes(11),
+            EvidenceIntegrity = "VERIFIED",
+            Steps = [new RunnerStepSource { CaseId = "R2-P020-SKILL-PACKAGE", State = "PASSED" }],
+            Provenance = new RunnerProvenanceSource { RunOrigin = "MANUAL" }
+        };
+
+        var overview = Aggregate(Source([full, independentSkill]));
+        var skill = overview.Checks.Single(check => check.Key == "skill-package");
+
+        Assert.Equal(PublicStatusState.HEALTHY, skill.State);
+        Assert.Equal("INDEPENDENT_CHECK", skill.SourceKind);
+        Assert.Equal(Now.AddMinutes(11), skill.CheckedAtUtc);
+        Assert.Equal("最近一次检查未发现异常。", skill.Reason);
+    }
+
+    [Fact]
+    public void Full_check_single_command_contract_does_not_override_parallel_command_result()
+    {
+        var full = new RunnerRunSource
+        {
+            ScenarioId = "service.blackbox.full-check-suite.v1",
+            State = "FAILED",
+            StartedAtUtc = Now.AddMinutes(20),
+            EndedAtUtc = Now.AddMinutes(21),
+            EvidenceIntegrity = "VERIFIED",
+            Steps = [new RunnerStepSource { CaseId = "C3-P012-EXECUTE", State = "FAILED", ObservedCode = "CONTRACT_ASSERTION_FAILED" }],
+            Provenance = new RunnerProvenanceSource { RunOrigin = "SCHEDULED", ScheduleId = "automated-suite-v1" }
+        };
+        var parallel = new RunnerRunSource
+        {
+            ScenarioId = "service.blackbox.command-concurrency.v1",
+            State = "PASSED",
+            StartedAtUtc = Now.AddMinutes(10),
+            EndedAtUtc = Now.AddMinutes(11),
+            EvidenceIntegrity = "VERIFIED",
+            Steps =
+            [
+                new RunnerStepSource { CaseId = "CC1-PRE-STATUS", State = "PASSED" },
+                new RunnerStepSource { CaseId = "CC1-PRE-REGISTRY", State = "PASSED" },
+                new RunnerStepSource { CaseId = "CC1-FIRST", State = "PASSED" },
+                new RunnerStepSource { CaseId = "CC1-SECOND", State = "PASSED" }
+            ],
+            Provenance = new RunnerProvenanceSource { RunOrigin = "MANUAL" }
+        };
+
+        var commandIsolation = Aggregate(Source([full, parallel])).Checks.Single(check => check.Key == "command-isolation");
+
+        Assert.Equal(PublicStatusState.HEALTHY, commandIsolation.State);
+        Assert.Equal("INDEPENDENT_CHECK", commandIsolation.SourceKind);
+        Assert.Equal(Now.AddMinutes(11), commandIsolation.CheckedAtUtc);
+    }
+
+    [Fact]
+    public void Latest_uncovered_ai_session_uses_latest_scheduled_result_that_exercised_it()
+    {
+        RunnerRunSource Scheduled(DateTimeOffset ended, string state, string stepState, string? code = null) => new()
+        {
+            ScenarioId = "service.blackbox.full-check-suite.v1",
+            State = state,
+            StartedAtUtc = ended.AddMinutes(-1),
+            EndedAtUtc = ended,
+            EvidenceIntegrity = "VERIFIED",
+            Steps = [new RunnerStepSource { CaseId = "A2-P016-ORCHESTRATION", State = stepState, ObservedCode = code }],
+            Provenance = new RunnerProvenanceSource { RunOrigin = "SCHEDULED", ScheduleId = "automated-suite-v1" }
+        };
+
+        var latestBlockedBeforeAi = Scheduled(Now.AddMinutes(30), "INCONCLUSIVE", "BLOCKED", "PREVIOUS_RESULT_UNKNOWN");
+        var priorPassed = Scheduled(Now.AddMinutes(20), "PASSED", "PASSED");
+        var overview = Aggregate(Source([latestBlockedBeforeAi, priorPassed]));
+        var ai = overview.Checks.Single(check => check.Key == "ai-session");
+
+        Assert.Equal(PublicStatusState.HEALTHY, ai.State);
+        Assert.Equal(Now.AddMinutes(20), ai.CheckedAtUtc);
+        Assert.Equal("SCHEDULED_BATCH", ai.SourceKind);
     }
 
     [Fact]

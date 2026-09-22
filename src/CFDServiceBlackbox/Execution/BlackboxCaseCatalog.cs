@@ -31,7 +31,11 @@ public static class BlackboxCaseCatalog
         new("AI-P021-CONNECTIVITY", HttpMethod.Post, "/v1/responses", "AI 服务连通性",
             o => new BlackboxRequest(HttpMethod.Post, "/v1/responses",
                 "{\"model\":\"gpt-5.5\",\"input\":\"回复 OK\",\"max_output_tokens\":8,\"stream\":false}",
-                false, 15, CaptureBody: true, Authority: BlackboxAuthority.ApprovedAiService),
+                // AI Responses may take longer to emit a terminal frame than
+                // ordinary HTTP probes. Keep the wait finite and fail-closed,
+                // but do not let the generic five-second probe budget cut off
+                // this fixed connectivity contract prematurely.
+                false, Math.Max(o.RequestTimeoutSeconds, 30), CaptureBody: true, Authority: BlackboxAuthority.ApprovedAiService),
             o => o.HasAiConnectivityAccess,
             "AI_CONNECTIVITY_NOT_CONFIGURED", "未登记 Youngala Responses 入口或未启用 AI 连通性测试。")
     ];
@@ -133,7 +137,7 @@ public static class BlackboxCaseCatalog
         new("A2-P016-ORCHESTRATION", HttpMethod.Post, "/api/chat/stream", "AI 对话串行编排两个只读 Command",
             o => new BlackboxRequest(HttpMethod.Post, "/api/chat/stream",
                 $"{{\"message\":\"仅按以下顺序执行两个只读 Revit Command：第一步 {BlackboxScenarioIds.ReadOnlyCommandId}，第二步 {o.AiOrchestrationSecondCommandId ?? "__SECOND_COMMAND_ID__"}。两个命令均使用空对象参数。不得调用第三个 Revit Command，不得修改模型。完成后简要总结文档和活动视图信息。\",\"command_ids\":[\"{BlackboxScenarioIds.ReadOnlyCommandId}\",\"{o.AiOrchestrationSecondCommandId ?? "__SECOND_COMMAND_ID__"}\"]}}",
-                true, Math.Max(o.RequestTimeoutSeconds, 120), IncludeFloatingClientHeader: true),
+                true, Math.Max(o.RequestTimeoutSeconds, 180), IncludeFloatingClientHeader: true),
             o => o.AllowAiCommandOrchestration,
             "SECOND_READONLY_COMMAND_NOT_APPROVED", "未登记第二个满足条件的只读 Command；本轮未发送 AI 请求。", true)
     ];
@@ -166,7 +170,7 @@ public static class BlackboxCaseCatalog
         [.. FoundationCases, .. AcceptanceSuiteCompatibilityFoundationCases, .. ReleaseContractCases, .. CommandReadOnlyCases];
 
     public static IReadOnlyList<BlackboxCase> FullCheckSuiteCases { get; } =
-        [.. AcceptanceSuiteCases, .. AiConnectivityCases, .. RevitCommandSkillPackageCases, AiCommandOrchestrationCases[^1]];
+        [.. AcceptanceSuiteCases, .. CommandConcurrencyCases, .. AiConnectivityCases, .. RevitCommandSkillPackageCases, AiCommandOrchestrationCases[^1]];
 
     public static IReadOnlyList<BlackboxScenarioDefinition> Scenarios { get; } =
     [
@@ -175,12 +179,12 @@ public static class BlackboxCaseCatalog
             ["P0-01","P0-02","P0-03","P0-04","P0-05","P0-06","P0-07","P0-08","P0-09","P0-10","P0-11","P0-12"],
             "ACCEPTANCE_SUITE_FIXED_READ_ONLY", true,
             [BlackboxScenarioIds.Foundation, BlackboxScenarioIds.ReleaseContract, BlackboxScenarioIds.ExecutorReadOnly, BlackboxScenarioIds.CommandReadOnly], true),
-        Scenario(BlackboxScenarioIds.FullCheckSuite, "正式服务器完整检查批次 v1", "Foundation、Release、Executor、Command、AI 与技能包",
-            "固定主线和三项独立公开检查按一个 run_id 严格串行执行；每次运行统一更新八项公开检查的结果时间。SSE 负例、并发和认证浏览器 UI 仍保持独立轨道。", FullCheckSuiteCases,
-            ["P0-01","P0-02","P0-03","P0-04","P0-05","P0-06","P0-07","P0-08","P0-09","P0-10","P0-11","P0-12","PLAN2-AI-01","PLAN2-6.4","P0-20"],
+        Scenario(BlackboxScenarioIds.FullCheckSuite, "正式服务器完整检查批次 v1", "Foundation、Release、Executor、Command 隔离、AI 与技能包",
+            "固定主线、命令隔离和三项公开检查由一个 run_id 统一编排；除命令隔离阶段按协议并发发出两个请求外，其余阶段严格串行。每次运行都记录八项公开检查对应步骤，未执行阶段明确为 BLOCKED。SSE 负例和认证浏览器 UI 仍保持独立轨道。", FullCheckSuiteCases,
+            ["P0-01","P0-02","P0-03","P0-04","P0-05","P0-06","P0-07","P0-08","P0-09","P0-10","P0-11","P0-12","PLAN2-AI-01","PLAN2-6.4","PLAN2-6.5","P0-20"],
             "FULL_CHECK_SUITE_FIXED_READ_ONLY", true,
             [BlackboxScenarioIds.Foundation, BlackboxScenarioIds.ReleaseContract, BlackboxScenarioIds.ExecutorReadOnly, BlackboxScenarioIds.CommandReadOnly,
-                BlackboxScenarioIds.AiCommandOrchestration, BlackboxScenarioIds.AiConnectivity, BlackboxScenarioIds.RevitCommandSkillPackage], true),
+                BlackboxScenarioIds.CommandConcurrency, BlackboxScenarioIds.AiCommandOrchestration, BlackboxScenarioIds.AiConnectivity, BlackboxScenarioIds.RevitCommandSkillPackage], true),
         Scenario(BlackboxScenarioIds.Foundation, "正式服务器 Foundation v3 黑盒基线", "双入口、Floating shell、health 与公开 404 基线",
             "只使用 canonical FQDN、固定路径和方法；Floating 同时校验禁止缓存边界。", FoundationCases,
             ["PLAN2-7.1"], "FOUNDATION_V3_PUBLIC_HTTP"),
