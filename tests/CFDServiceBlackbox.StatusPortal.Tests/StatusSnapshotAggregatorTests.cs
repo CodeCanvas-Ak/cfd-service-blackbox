@@ -87,14 +87,14 @@ public sealed class StatusSnapshotAggregatorTests
         Assert.Equal(PublicStatusState.HEALTHY, overview.Checks[1].State);
         Assert.Equal(PublicStatusState.HEALTHY, overview.Checks[3].State);
         Assert.Equal(PublicStatusState.HEALTHY, overview.Checks[4].State);
-        Assert.Equal(PublicStatusState.HEALTHY, overview.Checks[5].State);
+        Assert.Equal(PublicStatusState.ATTENTION, overview.Checks[5].State);
         Assert.Equal(PublicStatusState.UNKNOWN, overview.Checks[6].State);
-        Assert.Equal(PublicStatusState.HEALTHY, overview.Checks[7].State);
+        Assert.Equal(PublicStatusState.ATTENTION, overview.Checks[7].State);
         Assert.Equal("SCHEDULED_BATCH", overview.Checks[0].SourceKind);
-        Assert.Equal("INDEPENDENT_CHECK", overview.Checks[5].SourceKind);
-        Assert.Equal("INDEPENDENT_CHECK", overview.Checks[7].SourceKind);
-        Assert.StartsWith("本项使用最近一次可验证结果。", overview.Checks[5].Reason);
-        Assert.StartsWith("本项使用最近一次可验证结果。", overview.Checks[7].Reason);
+        Assert.Equal("SCHEDULED_BATCH", overview.Checks[5].SourceKind);
+        Assert.Equal("SCHEDULED_BATCH", overview.Checks[7].SourceKind);
+        Assert.Contains("本轮定时批次未执行到本项", overview.Checks[5].Reason);
+        Assert.Contains("本轮定时批次未执行到本项", overview.Checks[7].Reason);
         var recent = overview.RecentRounds[0];
         Assert.Equal(PublicStatusState.HEALTHY, recent.State);
         Assert.Equal(Now.AddMinutes(1), recent.CheckedAtUtc);
@@ -377,7 +377,7 @@ public sealed class StatusSnapshotAggregatorTests
     }
 
     [Fact]
-    public void Latest_uncovered_ai_session_uses_latest_scheduled_result_that_exercised_it()
+    public void Latest_uncovered_ai_and_skill_checks_follow_latest_batch_and_require_attention()
     {
         RunnerRunSource Scheduled(DateTimeOffset ended, string state, string stepState, string? code = null) => new()
         {
@@ -386,7 +386,11 @@ public sealed class StatusSnapshotAggregatorTests
             StartedAtUtc = ended.AddMinutes(-1),
             EndedAtUtc = ended,
             EvidenceIntegrity = "VERIFIED",
-            Steps = [new RunnerStepSource { CaseId = "A2-P016-ORCHESTRATION", State = stepState, ObservedCode = code }],
+            Steps =
+            [
+                new RunnerStepSource { CaseId = "A2-P016-ORCHESTRATION", State = stepState, ObservedCode = code },
+                new RunnerStepSource { CaseId = "R2-P020-SKILL-PACKAGE", State = stepState, ObservedCode = code }
+            ],
             Provenance = new RunnerProvenanceSource { RunOrigin = "SCHEDULED", ScheduleId = "automated-suite-v1" }
         };
 
@@ -394,10 +398,17 @@ public sealed class StatusSnapshotAggregatorTests
         var priorPassed = Scheduled(Now.AddMinutes(20), "PASSED", "PASSED");
         var overview = Aggregate(Source([latestBlockedBeforeAi, priorPassed]));
         var ai = overview.Checks.Single(check => check.Key == "ai-session");
+        var skill = overview.Checks.Single(check => check.Key == "skill-package");
 
-        Assert.Equal(PublicStatusState.HEALTHY, ai.State);
-        Assert.Equal(Now.AddMinutes(20), ai.CheckedAtUtc);
+        Assert.Equal(PublicStatusState.ATTENTION, ai.State);
+        Assert.Equal(Now.AddMinutes(30), ai.CheckedAtUtc);
         Assert.Equal("SCHEDULED_BATCH", ai.SourceKind);
+        Assert.Contains("本轮定时批次未执行到本项", ai.Reason);
+        Assert.Null(ai.DurationMs);
+        Assert.Equal(PublicStatusState.ATTENTION, skill.State);
+        Assert.Equal(Now.AddMinutes(30), skill.CheckedAtUtc);
+        Assert.Equal("SCHEDULED_BATCH", skill.SourceKind);
+        Assert.Null(skill.DurationMs);
     }
 
     [Fact]
