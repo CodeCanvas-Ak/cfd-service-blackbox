@@ -436,31 +436,41 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             .Where(run => IsUsableIndependentRun(definition, run))
             .OrderByDescending(run => run.EndedAtUtc ?? run.StartedAtUtc)
             .FirstOrDefault();
-        // A fail-closed full-check can stop before this component. In that
-        // case the newest scheduled run has no usable result for the card;
-        // project the newest scheduled run that actually exercised it instead
-        // of carrying an unrelated/previous failure forward.
-        var effectiveScheduledRun = LatestUsableScheduledRun(definition, sourceRuns, scheduledRun);
+        // Every public card follows the latest scheduled batch. If the batch
+        // stopped before this component, keep the batch timestamp and surface
+        // ATTENTION instead of carrying an older healthy result forward.
+        var effectiveScheduledRun = scheduledRun ?? LatestUsableScheduledRun(definition, sourceRuns, scheduledRun);
         var scheduledState = StateForScheduled(definition, effectiveScheduledRun);
+        var followsLatestScheduledBatch = scheduledRun is not null && FollowsLatestScheduledBatch(definition);
+        var scheduledComponentState = followsLatestScheduledBatch && scheduledState == PublicStatusState.UNKNOWN
+            ? PublicStatusState.ATTENTION
+            : scheduledState;
         var latestRun = new[]
             {
                 monitorRun,
                 directRun,
-                scheduledState == PublicStatusState.UNKNOWN ? null : effectiveScheduledRun
+                scheduledRun is not null && (followsLatestScheduledBatch ||
+                    !(scheduledState == PublicStatusState.UNKNOWN && directRun is not null))
+                    ? scheduledRun
+                    : scheduledState == PublicStatusState.UNKNOWN ? null : effectiveScheduledRun
             }
             .Where(run => run is not null)
             .OrderByDescending(run => RunTime(run!))
             .FirstOrDefault();
         var useScheduled = effectiveScheduledRun is not null && ReferenceEquals(latestRun, effectiveScheduledRun);
         var useMonitor = monitorRun is not null && ReferenceEquals(latestRun, monitorRun);
-        var state = useScheduled || (latestRun is not null && IsAcceptanceSuite(latestRun))
-            ? StateForAcceptanceSuite(definition, latestRun)
+        var state = useScheduled && followsLatestScheduledBatch && scheduledComponentState != PublicStatusState.UNKNOWN
+            ? scheduledComponentState
+            : useScheduled || (latestRun is not null && IsAcceptanceSuite(latestRun))
+                ? StateForAcceptanceSuite(definition, latestRun)
             : latestRun is not null ? StateFor(latestRun, useMonitor ? latest : null)
                 : StateFor(null, latest);
         state = NormalizeCheckState(definition, state);
         var selectedRound = useMonitor || latestRun is null ? latest : null;
-        var reason = useScheduled || (latestRun is not null && IsAcceptanceSuite(latestRun))
-            ? ReasonForAcceptanceSuite(state)
+        var reason = useScheduled && followsLatestScheduledBatch && scheduledState == PublicStatusState.UNKNOWN
+            ? "本轮定时批次未执行到本项，需要关注。"
+            : useScheduled || (latestRun is not null && IsAcceptanceSuite(latestRun))
+                ? ReasonForAcceptanceSuite(state)
             : ReasonFor(latestRun, selectedRound);
         var sourceKind = useScheduled
             ? "SCHEDULED_BATCH"
@@ -473,9 +483,7 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
                         : "NONE";
         if (sourceKind == "INDEPENDENT_CHECK" && scheduledRun is not null &&
             StateForScheduled(definition, scheduledRun) == PublicStatusState.UNKNOWN)
-        {
             reason = $"本项使用最近一次可验证结果。{reason}";
-        }
         var recentStates = rounds
             .Select(round => (round.SortTime, State: NormalizeCheckState(definition, StateFor(round.RunFor(definition.ScenarioId), round))))
             .Concat(scheduledRun is not null && scheduledState != PublicStatusState.UNKNOWN
@@ -504,7 +512,9 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             definition.Key,
             definition.BusinessName,
             state,
-            effectiveRun?.EndedAtUtc ?? effectiveRun?.StartedAtUtc,
+            sourceKind == "SCHEDULED_BATCH" && followsLatestScheduledBatch && scheduledRun is not null
+                ? RunTime(scheduledRun)
+                : effectiveRun?.EndedAtUtc ?? effectiveRun?.StartedAtUtc,
             durationMs,
             reason,
             sourceKind,
@@ -597,6 +607,7 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
         {
             var durations = source.Steps
                 .Where(step => !string.IsNullOrWhiteSpace(step.CaseId) && AcceptanceSuiteCaseBelongsTo(definition, step.CaseId!, source.ScenarioId))
+                .Where(step => !IsPreviousResultUnknown(step))
                 .Select(step => step.DurationMs)
                 .ToArray();
             return durations.Length > 0 && durations.All(value => value.HasValue)
@@ -971,6 +982,9 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
         (IsAcceptanceSuite(run) && run.Steps.Any(step =>
             !string.IsNullOrWhiteSpace(step.CaseId) &&
             AcceptanceSuiteCaseBelongsTo(definition, step.CaseId!, run.ScenarioId)));
+
+    private static bool FollowsLatestScheduledBatch(PublicCheckDefinition definition) =>
+        definition.Key is "ai-session" or "skill-package";
 
     private static bool IsAcceptanceSuite(RunnerRunSource run) =>
         string.Equals(run.ScenarioId, "service.blackbox.acceptance-suite.v1", StringComparison.Ordinal) ||
