@@ -86,6 +86,25 @@ describe("public API client", () => {
     await expect(getStatusOverview()).rejects.toThrow("状态接口返回格式无效");
   });
 
+  it("accepts SSO authentication entries in hourly history runs", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        ...validOverview(),
+        history_runs: [{
+          started_at_utc: "2026-09-07T01:00:00Z",
+          ended_at_utc: "2026-09-07T01:01:00Z",
+          state: "HEALTHY",
+          checks: [{ key: "sso-authentication", name: "SSO 登录认证", state: "HEALTHY" }],
+        }],
+      }),
+    } as Response);
+
+    await expect(getStatusOverview()).resolves.toMatchObject({
+      history_runs: [{ checks: [{ key: "sso-authentication" }] }],
+    });
+  });
+
   it.each([
     "Pass",
     "Fail",

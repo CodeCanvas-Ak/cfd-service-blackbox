@@ -13,6 +13,8 @@ const HEADLESS_ENV = "CFD_MONITOR_HEADLESS";
 const TIMEOUT_MS = 30_000;
 const FIXED_PROMPT = "请用一句话说明你可以为设计师提供哪些帮助。本次只进行文字回答，不调用任何设计软件命令。";
 const STATUS_PATH = path.resolve(import.meta.dirname, "..", "runtime", "auth-monitor", "status.json");
+const HISTORY_PATH = path.resolve(import.meta.dirname, "..", "runtime", "auth-monitor", "history.json");
+const MAX_HISTORY_ENTRIES = 336;
 let monitorFacts = {};
 
 function summary(result, failureStage, redactedSummary, facts = {}) {
@@ -50,11 +52,40 @@ function emit(value, exitCode = 0) {
     const temporaryPath = `${STATUS_PATH}.${process.pid}.${crypto.randomUUID()}.tmp`;
     fs.writeFileSync(temporaryPath, `${JSON.stringify(value)}\n`, { encoding: "utf8", flag: "wx" });
     fs.renameSync(temporaryPath, STATUS_PATH);
+    appendHistory(value);
   } catch {
     value = summary("Fail", "认证监测证据", "认证监测结果未能写入本机受控状态文件。", monitorFacts);
   }
   process.stdout.write(`${JSON.stringify(value)}\n`);
   process.exitCode = exitCode;
+}
+
+function appendHistory(value) {
+  try {
+    const existing = fs.existsSync(HISTORY_PATH)
+      ? JSON.parse(fs.readFileSync(HISTORY_PATH, "utf8"))
+      : null;
+    const entries = Array.isArray(existing?.entries) ? existing.entries : [];
+    const result = typeof value?.result === "string" ? value.result : "";
+    const state = result === "Pass" ? "HEALTHY"
+      : ["Fail", "Re-authentication required"].includes(result) ? "ATTENTION"
+      : "UNKNOWN";
+    const entry = {
+      observed_at_utc: typeof value?.utc_time === "string" ? value.utc_time : new Date().toISOString(),
+      state,
+      summary: typeof value?.redacted_summary === "string" ? value.redacted_summary : "认证监测结果已记录。",
+    };
+    const retained = entries
+      .filter(item => item && typeof item.observed_at_utc === "string" &&
+        ["HEALTHY", "ATTENTION", "UNKNOWN"].includes(item.state))
+      .concat(entry)
+      .slice(-MAX_HISTORY_ENTRIES);
+    const temporaryPath = `${HISTORY_PATH}.${process.pid}.${crypto.randomUUID()}.tmp`;
+    fs.writeFileSync(temporaryPath, `${JSON.stringify({ schema_version: 1, entries: retained })}\n`, { encoding: "utf8", flag: "wx" });
+    fs.renameSync(temporaryPath, HISTORY_PATH);
+  } catch {
+    // The latest status remains authoritative; historical projection is best effort.
+  }
 }
 
 export function invalidProfile(profileDir) {

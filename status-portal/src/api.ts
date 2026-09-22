@@ -58,7 +58,7 @@ export interface StatusHistoryDay {
 }
 
 export interface StatusHistoryRunCheck {
-  key: CheckKey;
+  key: CheckKey | "sso-authentication";
   name: string;
   state: PublicState;
 }
@@ -180,6 +180,7 @@ export const CHECK_KEYS = [
 export type CheckKey = (typeof CHECK_KEYS)[number];
 
 const CHECK_KEY_SET = new Set<string>(CHECK_KEYS);
+const HISTORY_CHECK_KEY_SET = new Set<string>([...CHECK_KEYS, "sso-authentication"]);
 
 function assertOk(response: Response): Response {
   if (!response.ok) {
@@ -293,7 +294,7 @@ function parseHistoryRuns(value: unknown): StatusHistoryRun[] {
       (run.started_at_utc === null || typeof run.started_at_utc === "string") &&
       (run.ended_at_utc === null || typeof run.ended_at_utc === "string") &&
       isPublicState(run.state) && Array.isArray(run.checks) &&
-      run.checks.every((check) => isRecord(check) && typeof check.key === "string" && CHECK_KEY_SET.has(check.key) &&
+      run.checks.every((check) => isRecord(check) && typeof check.key === "string" && HISTORY_CHECK_KEY_SET.has(check.key) &&
         typeof check.name === "string" && isPublicState(check.state)))) {
     throw new Error("状态接口返回格式无效");
   }

@@ -103,6 +103,8 @@ builder.Services.AddSingleton<IBlackboxTransport>(sp =>
     new AuthenticatedBrowserTransport(options, sp.GetRequiredService<HttpBlackboxTransport>()));
 builder.Services.AddSingleton<IAuthenticatedMonitorStatusReader>(_ =>
     new AuthenticatedMonitorStatusReader(launchDirectory));
+builder.Services.AddSingleton<IAuthenticatedMonitorHistoryReader>(_ =>
+    new AuthenticatedMonitorHistoryReader(launchDirectory));
 builder.Services.AddSingleton<AuthenticatedMonitorRunner>(_ =>
     new AuthenticatedMonitorRunner(launchDirectory));
 builder.Services.AddSingleton<IAuthenticatedMonitorRunner>(sp =>
@@ -248,6 +250,11 @@ app.MapGet("/api/auth-monitor/status", async (
     IAuthenticatedMonitorStatusReader reader,
     CancellationToken cancellationToken) =>
     Results.Ok(await reader.ReadAsync(cancellationToken).ConfigureAwait(false)));
+
+app.MapGet("/api/auth-monitor/history", async (
+    IAuthenticatedMonitorHistoryReader reader,
+    CancellationToken cancellationToken) =>
+    Results.Ok(new { entries = await reader.ReadAsync(cancellationToken).ConfigureAwait(false) }));
 
 app.MapPost("/api/auth-monitor/run", async (
     AuthenticatedMonitorRunner runner,

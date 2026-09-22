@@ -123,6 +123,35 @@ describe("DayHistoryDialog", () => {
     expect(within(authRow as HTMLElement).getByText("正常")).toBeInTheDocument();
   });
 
+  it("shows hourly SSO authentication runs for the selected day", () => {
+    render(<DayHistoryDialog
+      day={selectedDay}
+      checks={checks}
+      authenticatedBrowser={authenticatedBrowser}
+      selectedCheckKey="sso-authentication"
+      historyRuns={[
+        {
+          started_at_utc: "2026-09-07T01:00:00Z",
+          ended_at_utc: "2026-09-07T01:01:00Z",
+          state: "HEALTHY",
+          checks: [{ key: "sso-authentication", name: "SSO 登录认证", state: "HEALTHY" }],
+        },
+        {
+          started_at_utc: "2026-09-07T02:00:00Z",
+          ended_at_utc: "2026-09-07T02:01:00Z",
+          state: "ATTENTION",
+          checks: [{ key: "sso-authentication", name: "SSO 登录认证", state: "ATTENTION" }],
+        },
+      ]}
+      stale={false}
+      onClose={() => undefined}
+    />);
+
+    expect(screen.getByRole("heading", { name: "SSO 登录认证检查结果" })).toBeInTheDocument();
+    expect(screen.getByText("2 次运行")).toBeInTheDocument();
+    expect(screen.getAllByText(/09:01|10:01/)).toHaveLength(2);
+  });
+
   it("does not backfill the latest SSO result into a different day", () => {
     render(<DayHistoryDialog
       day={{ ...selectedDay, date: "2026-09-06" }}

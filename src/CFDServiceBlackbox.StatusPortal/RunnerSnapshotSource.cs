@@ -21,14 +21,16 @@ public sealed class RunnerSnapshotSource(HttpClient client) : IRunnerSnapshotSou
         var historyTask = ReadHistoryAsync(cancellationToken);
         var schedulesTask = ReadRequiredAsync<RunnerSchedulesSource>("/api/schedules", cancellationToken);
         var authenticatedBrowserTask = ReadOptionalAuthenticatedBrowserAsync(cancellationToken);
+        var authenticatedBrowserHistoryTask = ReadOptionalAuthenticatedBrowserHistoryAsync(cancellationToken);
 
-        await Task.WhenAll(statusTask, metricsTask, historyTask, schedulesTask, authenticatedBrowserTask).ConfigureAwait(false);
+        await Task.WhenAll(statusTask, metricsTask, historyTask, schedulesTask, authenticatedBrowserTask, authenticatedBrowserHistoryTask).ConfigureAwait(false);
 
         var status = await statusTask.ConfigureAwait(false);
         var metrics = await metricsTask.ConfigureAwait(false);
         var history = await historyTask.ConfigureAwait(false);
         var schedules = await schedulesTask.ConfigureAwait(false);
         var authenticatedBrowser = await authenticatedBrowserTask.ConfigureAwait(false);
+        var authenticatedBrowserHistory = await authenticatedBrowserHistoryTask.ConfigureAwait(false);
         RunnerRunSource? activeRun = null;
         if (!string.IsNullOrWhiteSpace(status.ActiveRunId))
             activeRun = await ReadOptionalRunAsync(status.ActiveRunId, cancellationToken).ConfigureAwait(false);
@@ -40,7 +42,8 @@ public sealed class RunnerSnapshotSource(HttpClient client) : IRunnerSnapshotSou
             history.Warnings.Count,
             schedules.Schedules,
             activeRun,
-            authenticatedBrowser);
+            authenticatedBrowser,
+            authenticatedBrowserHistory);
     }
 
     private async Task<RunnerHistorySource> ReadHistoryAsync(CancellationToken cancellationToken)
@@ -105,6 +108,32 @@ public sealed class RunnerSnapshotSource(HttpClient client) : IRunnerSnapshotSou
         }
     }
 
+    private async Task<IReadOnlyList<RunnerAuthenticatedHistoryEntry>> ReadOptionalAuthenticatedBrowserHistoryAsync(
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, "/api/auth-monitor/history");
+            using var response = await client.SendAsync(
+                request,
+                HttpCompletionOption.ResponseHeadersRead,
+                cancellationToken).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode) return [];
+            var history = await response.Content.ReadFromJsonAsync<RunnerAuthenticatedHistorySource>(
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+            return history?.Entries ?? [];
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception) when (exception is HttpRequestException or JsonException or
+                                           NotSupportedException or InvalidDataException or OperationCanceledException)
+        {
+            return [];
+        }
+    }
+
     private async Task<RunnerRunSource?> ReadOptionalRunAsync(string runId, CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/runs/{Uri.EscapeDataString(runId)}");
@@ -125,7 +154,20 @@ public sealed record RunnerSourceSnapshot(
     int HistoryWarningCount,
     IReadOnlyList<RunnerScheduleSource> Schedules,
     RunnerRunSource? ActiveRun,
-    RunnerAuthenticatedBrowserSource? AuthenticatedBrowser = null);
+    RunnerAuthenticatedBrowserSource? AuthenticatedBrowser = null,
+    IReadOnlyList<RunnerAuthenticatedHistoryEntry>? AuthenticatedBrowserHistory = null);
+
+public sealed record RunnerAuthenticatedHistorySource
+{
+    [JsonRequired, JsonPropertyName("entries")] public IReadOnlyList<RunnerAuthenticatedHistoryEntry> Entries { get; init; } = [];
+}
+
+public sealed record RunnerAuthenticatedHistoryEntry
+{
+    [JsonRequired, JsonPropertyName("observed_at_utc")] public DateTimeOffset ObservedAtUtc { get; init; }
+    [JsonRequired, JsonPropertyName("state")] public string State { get; init; } = "UNKNOWN";
+    [JsonRequired, JsonPropertyName("summary")] public string Summary { get; init; } = string.Empty;
+}
 
 public sealed record RunnerAuthenticatedBrowserSource
 {

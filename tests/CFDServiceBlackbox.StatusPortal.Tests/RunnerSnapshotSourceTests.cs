@@ -17,7 +17,7 @@ public sealed class RunnerSnapshotSourceTests
 
         Assert.Empty(snapshot.Runs);
         Assert.Equal(
-            ["/api/auth-monitor/status", "/api/metrics", "/api/runs?page_size=200", "/api/schedules", "/api/status"],
+            ["/api/auth-monitor/history", "/api/auth-monitor/status", "/api/metrics", "/api/runs?page_size=200", "/api/schedules", "/api/status"],
             handler.Requests.Order(StringComparer.Ordinal).ToArray());
         Assert.All(handler.Methods, method => Assert.Equal(HttpMethod.Get, method));
     }
@@ -132,6 +132,7 @@ public sealed class RunnerSnapshotSourceTests
             {
                 "/api/status" => "{\"service\":\"online\",\"state\":\"READY\",\"target_access_enabled\":false,\"target_service_configured\":false,\"readonly_access_enabled\":false,\"release_metadata_configured\":false,\"allow_executor_observation\":false,\"allow_command_tests\":false,\"ai_command_orchestration_enabled\":false,\"skill_package_enabled\":false}",
                 "/api/auth-monitor/status" => "{\"result\":\"Not configured\",\"observed_at_utc\":null,\"target_accessed\":false,\"profile_configured\":false,\"session_state\":\"NOT_CHECKED\",\"surface\":{\"unauthenticated_gate_checked\":false,\"unauthenticated_gate_passed\":false,\"authenticated_floating_checked\":false,\"authenticated_floating_visible\":false},\"identity\":{\"authenticated\":false,\"account_present\":false,\"device_present\":false},\"ai\":{\"request_sent\":false,\"sse_started\":false,\"terminal_received\":false,\"tool_call_detected\":false,\"provider_or_key_input_required\":false,\"conversation_restored\":false},\"failure_stage\":null}",
+                "/api/auth-monitor/history" => "{\"entries\":[]}",
                 "/api/metrics" when omitEvidenceWarningCount => "{\"ready\":true,\"service_state\":\"READY\",\"schedule_suspended\":false}",
                 "/api/metrics" => "{\"ready\":true,\"service_state\":\"READY\",\"evidence_warning_count\":0,\"schedule_suspended\":false}",
                 "/api/runs?page_size=200" when paginateHistory => HistoryPage("run-page-1", "cursor-1", true),

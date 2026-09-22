@@ -108,6 +108,99 @@ public interface IAuthenticatedMonitorStatusReader
     Task<AuthenticatedMonitorStatus> ReadAsync(CancellationToken cancellationToken = default);
 }
 
+public sealed record AuthenticatedMonitorHistoryEntry
+{
+    [JsonPropertyName("observed_at_utc")] public DateTimeOffset ObservedAtUtc { get; init; }
+    [JsonPropertyName("state")] public string State { get; init; } = "UNKNOWN";
+    [JsonPropertyName("summary")] public string Summary { get; init; } = string.Empty;
+}
+
+public interface IAuthenticatedMonitorHistoryReader
+{
+    Task<IReadOnlyList<AuthenticatedMonitorHistoryEntry>> ReadAsync(CancellationToken cancellationToken = default);
+}
+
+public sealed class AuthenticatedMonitorHistoryReader : IAuthenticatedMonitorHistoryReader
+{
+    private const int MaximumDocumentBytes = 128 * 1024;
+    private const int MaximumEntries = 336;
+    private readonly string _historyPath;
+
+    public AuthenticatedMonitorHistoryReader(string launchDirectory)
+    {
+        if (string.IsNullOrWhiteSpace(launchDirectory))
+            throw new ArgumentException("Launch directory is required.", nameof(launchDirectory));
+
+        _historyPath = Path.Combine(Path.GetFullPath(launchDirectory), "runtime", "auth-monitor", "history.json");
+    }
+
+    public async Task<IReadOnlyList<AuthenticatedMonitorHistoryEntry>> ReadAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!File.Exists(_historyPath)) return [];
+
+        try
+        {
+            if (HasReparsePoint(_historyPath) || new FileInfo(_historyPath).Length > MaximumDocumentBytes)
+                return [];
+
+            await using var stream = new FileStream(
+                _historyPath,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.Read,
+                bufferSize: 4096,
+                options: FileOptions.Asynchronous | FileOptions.SequentialScan);
+            using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object ||
+                !root.TryGetProperty("schema_version", out var schema) ||
+                schema.ValueKind != JsonValueKind.Number || schema.GetInt32() != 1 ||
+                !root.TryGetProperty("entries", out var entries) || entries.ValueKind != JsonValueKind.Array)
+                return [];
+
+            return entries.EnumerateArray()
+                .Select(ParseEntry)
+                .Where(entry => entry is not null)
+                .Select(entry => entry!)
+                .TakeLast(MaximumEntries)
+                .ToArray();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or
+                                   InvalidOperationException or FormatException or OverflowException)
+        {
+            return [];
+        }
+    }
+
+    private static AuthenticatedMonitorHistoryEntry? ParseEntry(JsonElement element)
+    {
+        if (element.ValueKind != JsonValueKind.Object ||
+            !element.TryGetProperty("observed_at_utc", out var observed) || observed.ValueKind != JsonValueKind.String ||
+            !DateTimeOffset.TryParse(observed.GetString(), out var observedAt) || observedAt.Offset != TimeSpan.Zero ||
+            !element.TryGetProperty("state", out var state) || state.ValueKind != JsonValueKind.String ||
+            state.GetString() is not ("HEALTHY" or "ATTENTION" or "UNKNOWN") ||
+            !element.TryGetProperty("summary", out var summary) || summary.ValueKind != JsonValueKind.String)
+            return null;
+
+        var summaryText = summary.GetString() ?? string.Empty;
+        return summaryText.Length <= 512 && !summaryText.Any(char.IsControl)
+            ? new AuthenticatedMonitorHistoryEntry { ObservedAtUtc = observedAt, State = state.GetString()!, Summary = summaryText }
+            : null;
+    }
+
+    private static bool HasReparsePoint(string path)
+    {
+        var current = new FileInfo(path);
+        if ((current.Attributes & FileAttributes.ReparsePoint) != 0) return true;
+        for (var directory = current.Directory; directory is not null; directory = directory.Parent)
+        {
+            if ((directory.Attributes & FileAttributes.ReparsePoint) != 0) return true;
+        }
+        return false;
+    }
+}
+
 public sealed partial class AuthenticatedMonitorStatusReader : IAuthenticatedMonitorStatusReader
 {
     private const int MaximumDocumentBytes = 4096;
