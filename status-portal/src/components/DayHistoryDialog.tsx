@@ -189,12 +189,13 @@ export function DayHistoryDialog({ day, checks, authenticatedBrowser, selectedCh
                   const runChecks = selectedCheckKey
                     ? run.checks.filter((check) => check.key === selectedCheckKey)
                     : run.checks;
+                  const runState = selectedCheckKey ? runChecks[0]?.state ?? "UNKNOWN" : run.state;
                   return (
                     <details className="day-history-run" key={`${run.ended_at_utc ?? run.started_at_utc ?? "unknown"}-${index}`}>
                       <summary>
                         <span className="day-history-run-time">{formatDateTime(run.ended_at_utc ?? run.started_at_utc)}</span>
-                        <span className="day-history-run-count">{runChecks.length} 项检查</span>
-                        <StateMark state={run.state} compact />
+                        <span className="day-history-run-count">{runChecks.filter((check) => check.key !== "batch-result").length} 项检查</span>
+                        <StateMark state={runState} compact />
                       </summary>
                       <div className="day-history-run-checks">
                         {runChecks.length > 0 ? runChecks.map((check) => (

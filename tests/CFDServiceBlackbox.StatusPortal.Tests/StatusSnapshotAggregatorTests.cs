@@ -70,9 +70,9 @@ public sealed class StatusSnapshotAggregatorTests
         var partialOverview = Aggregate(Source([scheduled]));
         var partialDay = partialOverview.HistoryDays.Single(day => day.TotalRuns > 0);
         Assert.Equal(PublicStatusState.ATTENTION, partialDay.State);
-        Assert.Equal(7, partialDay.TotalRuns);
-        Assert.Equal(5, partialDay.HealthyRuns);
-        Assert.Equal(2, partialDay.AttentionRuns);
+        Assert.Equal(1, partialDay.TotalRuns);
+        Assert.Equal(0, partialDay.HealthyRuns);
+        Assert.Equal(1, partialDay.AttentionRuns);
         Assert.Equal(0, partialDay.UnknownRuns);
 
         var projected = Aggregate(source).ScheduledPlan!;
@@ -1007,6 +1007,160 @@ public sealed class StatusSnapshotAggregatorTests
         Assert.Equal(PublicStatusState.ATTENTION, history[1].State);
         Assert.Equal(PublicStatusState.ATTENTION, history[1].Checks.Single(check => check.Key == "service-entry").State);
         Assert.Equal(PublicStatusState.HEALTHY, history[1].Checks.Single(check => check.Key == "install-update").State);
+    }
+
+    [Fact]
+    public void Failed_batch_history_keeps_healthy_components_and_identifies_the_failed_component()
+    {
+        var run = new RunnerRunSource
+        {
+            ScenarioId = "service.blackbox.full-check-suite.v1",
+            State = "FAILED",
+            StartedAtUtc = Now,
+            EndedAtUtc = Now.AddMinutes(1),
+            EvidenceIntegrity = "VERIFIED",
+            Steps =
+            [
+                new RunnerStepSource { CaseId = "F3-P001-LANDING", State = "PASSED" },
+                new RunnerStepSource { CaseId = "AI-P021-CONNECTIVITY", State = "PASSED" },
+                new RunnerStepSource { CaseId = "A2-P016-ORCHESTRATION", State = "FAILED" }
+            ],
+            Provenance = new RunnerProvenanceSource { RunOrigin = "SCHEDULED", ScheduleId = "automated-suite-v1" }
+        };
+
+        var history = Assert.Single(Aggregate(Source([run])).HistoryRuns,
+            item => item.Checks.Any(check => check.Key == "service-entry"));
+
+        Assert.Equal(PublicStatusState.ATTENTION, history.State);
+        Assert.Equal(PublicStatusState.HEALTHY, history.Checks.Single(check => check.Key == "service-entry").State);
+        Assert.Equal(PublicStatusState.HEALTHY, history.Checks.Single(check => check.Key == "ai-service-connectivity").State);
+        Assert.Equal(PublicStatusState.ATTENTION, history.Checks.Single(check => check.Key == "ai-session").State);
+    }
+
+    [Fact]
+    public void Passed_batch_history_is_not_green_when_its_public_component_projection_requires_attention()
+    {
+        var run = new RunnerRunSource
+        {
+            ScenarioId = "service.blackbox.full-check-suite.v1",
+            State = "PASSED",
+            StartedAtUtc = Now,
+            EndedAtUtc = Now.AddMinutes(1),
+            EvidenceIntegrity = "VERIFIED",
+            Steps = [new RunnerStepSource { CaseId = "F3-P001-LANDING", State = "PASSED" }],
+            Provenance = new RunnerProvenanceSource { RunOrigin = "SCHEDULED", ScheduleId = "automated-suite-v1" }
+        };
+
+        var history = Assert.Single(Aggregate(Source([run])).HistoryRuns,
+            item => item.Checks.Any(check => check.Key == "service-entry"));
+
+        Assert.Equal(PublicStatusState.HEALTHY, history.Checks.Single(check => check.Key == "service-entry").State);
+        Assert.Equal(PublicStatusState.ATTENTION, history.Checks.Single(check => check.Key == "ai-session").State);
+        Assert.Equal(PublicStatusState.ATTENTION, history.State);
+    }
+
+    [Fact]
+    public void Failed_batch_with_no_attributable_public_failure_exposes_a_batch_result_warning()
+    {
+        var run = new RunnerRunSource
+        {
+            ScenarioId = "service.blackbox.full-check-suite.v1",
+            State = "FAILED",
+            StartedAtUtc = Now,
+            EndedAtUtc = Now.AddMinutes(1),
+            EvidenceIntegrity = "VERIFIED",
+            Steps =
+            [
+                new RunnerStepSource { CaseId = "F3-P001-LANDING", State = "PASSED" },
+                new RunnerStepSource { CaseId = "F3-P003-AGENT-STATE", State = "PASSED" },
+                new RunnerStepSource { CaseId = "R1-P006-COMPAT-PAGE", State = "PASSED" },
+                new RunnerStepSource { CaseId = "E3-P010-STATUS", State = "PASSED" },
+                new RunnerStepSource { CaseId = "CC1-FIRST", State = "PASSED" },
+                new RunnerStepSource { CaseId = "AI-P021-CONNECTIVITY", State = "PASSED" },
+                new RunnerStepSource { CaseId = "A2-P016-ORCHESTRATION", State = "PASSED" },
+                new RunnerStepSource { CaseId = "R2-P020-SKILL-PACKAGE", State = "PASSED" }
+            ],
+            Provenance = new RunnerProvenanceSource { RunOrigin = "SCHEDULED", ScheduleId = "automated-suite-v1" }
+        };
+
+        var history = Assert.Single(Aggregate(Source([run])).HistoryRuns,
+            item => item.Checks.Any(check => check.Key == "service-entry"));
+
+        Assert.Equal(PublicStatusState.ATTENTION, history.State);
+        Assert.All(history.Checks.Where(check => check.Key != "batch-result"),
+            check => Assert.Equal(PublicStatusState.HEALTHY, check.State));
+        Assert.Equal(PublicStatusState.ATTENTION,
+            Assert.Single(history.Checks, check => check.Key == "batch-result").State);
+    }
+
+    [Fact]
+    public void Daily_history_counts_each_scheduled_execution_visible_in_timestamped_history()
+    {
+        RunnerRunSource Scheduled(DateTimeOffset ended, string state, string aiState) => new()
+        {
+            ScenarioId = "service.blackbox.full-check-suite.v1",
+            State = state,
+            StartedAtUtc = ended.AddMinutes(-1),
+            EndedAtUtc = ended,
+            EvidenceIntegrity = "VERIFIED",
+            Steps =
+            [
+                new RunnerStepSource { CaseId = "F3-P001-LANDING", State = "PASSED" },
+                new RunnerStepSource { CaseId = "AI-P021-CONNECTIVITY", State = aiState },
+                new RunnerStepSource { CaseId = "A2-P016-ORCHESTRATION", State = aiState },
+                new RunnerStepSource { CaseId = "R2-P020-SKILL-PACKAGE", State = "PASSED" }
+            ],
+            Provenance = new RunnerProvenanceSource { RunOrigin = "SCHEDULED", ScheduleId = "automated-suite-v1" }
+        };
+
+        var overview = Aggregate(Source([
+            Scheduled(Now.AddMinutes(1), "FAILED", "FAILED"),
+            Scheduled(Now.AddMinutes(30), "PASSED", "PASSED")
+        ]));
+        var runs = overview.HistoryRuns.Where(run => run.Checks.Any(check => check.Key == "service-entry")).ToArray();
+        var serviceDay = overview.Checks.Single(check => check.Key == "service-entry")
+            .HistoryDays.Single(day => day.Date == "2026-09-07");
+        var aiDay = overview.Checks.Single(check => check.Key == "ai-service-connectivity")
+            .HistoryDays.Single(day => day.Date == "2026-09-07");
+        var overallDay = overview.HistoryDays.Single(day => day.Date == "2026-09-07");
+
+        Assert.Equal(2, runs.Length);
+        Assert.Equal(2, serviceDay.TotalRuns);
+        Assert.Equal(2, serviceDay.HealthyRuns);
+        Assert.Equal(2, aiDay.TotalRuns);
+        Assert.Equal(1, aiDay.HealthyRuns);
+        Assert.Equal(1, aiDay.AttentionRuns);
+        Assert.Equal(runs.Length, overallDay.TotalRuns);
+        Assert.Equal(1, overallDay.HealthyRuns);
+        Assert.Equal(1, overallDay.AttentionRuns);
+    }
+
+    [Fact]
+    public void Component_day_counts_match_the_checks_actually_listed_in_timestamped_history()
+    {
+        var manualBatch = new RunnerRunSource
+        {
+            ScenarioId = "service.blackbox.full-check-suite.v1",
+            State = "FAILED",
+            StartedAtUtc = Now,
+            EndedAtUtc = Now.AddMinutes(1),
+            EvidenceIntegrity = "VERIFIED",
+            Steps = [new RunnerStepSource { CaseId = "F3-P001-LANDING", State = "PASSED" }],
+            Provenance = new RunnerProvenanceSource { RunOrigin = "MANUAL" }
+        };
+        var monitor = Round("mon_99999999999999999999999999999999", "PASSED", "VERIFIED");
+        var overview = Aggregate(Source(monitor.Append(manualBatch)));
+
+        foreach (var check in overview.Checks)
+        {
+            var listed = overview.HistoryRuns
+                .SelectMany(run => run.Checks.Where(item => item.Key == check.Key))
+                .ToArray();
+            var day = check.HistoryDays.Single(item => item.Date == "2026-09-07");
+            Assert.Equal(listed.Length, day.TotalRuns);
+            Assert.Equal(listed.Count(item => item.State == PublicStatusState.HEALTHY), day.HealthyRuns);
+            Assert.Equal(listed.Count(item => item.State == PublicStatusState.ATTENTION), day.AttentionRuns);
+        }
     }
 
     [Fact]

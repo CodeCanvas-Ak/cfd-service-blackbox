@@ -80,8 +80,21 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             !source.Metrics.ScheduleSuspended,
             validUntil,
             now);
+        var authenticatedHistory = (source.AuthenticatedBrowserHistory ?? []).ToList();
+        var currentAuthenticatedBrowser = BuildAuthenticatedBrowser(source.AuthenticatedBrowser, LatestFullCheckRun(source.Runs));
+        if (currentAuthenticatedBrowser.ObservedAtUtc is { } observedAtUtc &&
+            authenticatedHistory.All(entry => entry.ObservedAtUtc != observedAtUtc))
+        {
+            authenticatedHistory.Add(new RunnerAuthenticatedHistoryEntry
+            {
+                ObservedAtUtc = observedAtUtc,
+                State = AuthenticationHistoryState(currentAuthenticatedBrowser.Result),
+                Summary = currentAuthenticatedBrowser.Summary
+            });
+        }
+        var historyRuns = BuildHistoryRuns(allRounds, source.Runs, authenticatedHistory, now);
         var checkSummaries = PublicCheckCatalog.All
-            .Select(definition => BuildCheck(definition, latest, rounds, allRounds,
+            .Select(definition => BuildCheck(definition, latest, rounds, historyRuns,
                 latestScheduledRun,
                 source.Runs,
                 state != PublicStatusState.UNKNOWN, now))
@@ -134,36 +147,16 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             .Select(value => value!.Value)
             .MaxOrNull();
         var (headline, summary) = PublicCopy.For(state);
-        var historyEntries = allRounds
-            .Select(round => (round.SortTime, State: HistoryStateForRound(round)))
-            .ToList();
-        if (latestScheduledRun is not null)
-        {
-            var scheduledDate = latestScheduledRun.EndedAtUtc ?? latestScheduledRun.StartedAtUtc;
-            historyEntries.AddRange(PublicCheckCatalog.All
-                .Select(definition => HistoryStateForScheduled(definition, latestScheduledRun))
-                .Where(scheduledState => scheduledState != PublicStatusState.UNKNOWN)
-                .Select(scheduledState => (scheduledDate, scheduledState)));
-        }
-        historyEntries.AddRange(independentRuns.Select(run =>
-            (run.EndedAtUtc ?? run.StartedAtUtc, StateFor(run, null))));
+        // The day bars count concrete public executions, not component steps
+        // from only the newest batch. Exclude the independent SSO rail, which
+        // does not contribute to the eight-check service history.
+        var historyEntries = historyRuns
+            .Where(run => run.Checks.Any(check => check.Key != "sso-authentication"))
+            .Select(run => (SortTime: run.EndedAtUtc ?? run.StartedAtUtc ?? now, run.State));
         var hasHistoryEvidence = latestScheduledRun is not null || independentRuns.Length > 0;
         var historyDays = state == PublicStatusState.UNKNOWN && !hasHistoryEvidence
             ? BuildUnknownHistoryDays(now)
             : BuildHistoryDays(historyEntries, now, preferKnownState: hasHistoryEvidence);
-        var authenticatedHistory = (source.AuthenticatedBrowserHistory ?? []).ToList();
-        var currentAuthenticatedBrowser = BuildAuthenticatedBrowser(source.AuthenticatedBrowser, LatestFullCheckRun(source.Runs));
-        if (currentAuthenticatedBrowser.ObservedAtUtc is { } observedAtUtc &&
-            authenticatedHistory.All(entry => entry.ObservedAtUtc != observedAtUtc))
-        {
-            authenticatedHistory.Add(new RunnerAuthenticatedHistoryEntry
-            {
-                ObservedAtUtc = observedAtUtc,
-                State = AuthenticationHistoryState(currentAuthenticatedBrowser.Result),
-                Summary = currentAuthenticatedBrowser.Summary
-            });
-        }
-        var historyRuns = BuildHistoryRuns(allRounds, source.Runs, authenticatedHistory, now);
 
         return new StatusOverview(
             state,
@@ -446,7 +439,7 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
         PublicCheckDefinition definition,
         MonitorRound? latest,
         IReadOnlyList<MonitorRound> rounds,
-        IReadOnlyList<MonitorRound> allRounds,
+        IReadOnlyList<StatusHistoryRun> historyRuns,
         RunnerRunSource? scheduledRun,
         IReadOnlyList<RunnerRunSource> sourceRuns,
         bool preferKnownHistory,
@@ -520,18 +513,11 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
         var effectiveRun = latestRun;
         var steps = BuildSafeSteps(definition, effectiveRun, selectedRound);
         var durationMs = DurationFor(definition, effectiveRun, selectedRound);
-        var historyEntries = allRounds
-            .Select(round => (round.SortTime, State: NormalizeCheckState(definition, StateFor(round.RunFor(definition.ScenarioId), round))))
-            .ToList();
-        if (scheduledRun is not null)
-        {
-            var scheduledHistoryState = HistoryStateForScheduled(definition, scheduledRun);
-            if (scheduledHistoryState != PublicStatusState.UNKNOWN)
-                historyEntries.Add((scheduledRun.EndedAtUtc ?? scheduledRun.StartedAtUtc, scheduledHistoryState));
-        }
-        historyEntries.AddRange(sourceRuns
-            .Where(run => IsIndependentPublicRun(run) && IsRunForDefinition(definition, run))
-            .Select(run => (run.EndedAtUtc ?? run.StartedAtUtc, State: NormalizeCheckState(definition, StateForPublic(definition, run, null)))));
+        var historyEntries = historyRuns
+            .Select(run => (SortTime: run.EndedAtUtc ?? run.StartedAtUtc,
+                Check: run.Checks.FirstOrDefault(check => check.Key == definition.Key)))
+            .Where(item => item.SortTime.HasValue && item.Check is not null)
+            .Select(item => (SortTime: item.SortTime!.Value, State: item.Check!.State));
 
         return new StatusCheckSummary(
             definition.Key,
@@ -909,12 +895,18 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
                         : NormalizeCheckState(definition, StateForPublic(definition, run, null));
                     return new StatusHistoryRunCheck(definition.Key, definition.BusinessName, state);
                 })
-                .ToArray();
-            if (checks.Length == 0) continue;
+                .ToList();
+            if (checks.Count == 0) continue;
+            // A batch may fail outside the cases mapped to the eight public
+            // checks. Keep that failure visible without blaming a healthy
+            // component or turning the entire execution green.
+            if (StateFor(run, null) == PublicStatusState.ATTENTION &&
+                checks.All(check => check.State != PublicStatusState.ATTENTION))
+                checks.Add(new StatusHistoryRunCheck("batch-result", "本次运行结果", PublicStatusState.ATTENTION));
             AddHistoryRun(entries, RunTime(run), start, today, new StatusHistoryRun(
                 run.StartedAtUtc,
                 run.EndedAtUtc,
-                StateFor(run, null),
+                ReduceHistoryStates(checks.Select(check => check.State).ToArray(), preferKnownState: true),
                 checks));
         }
 
