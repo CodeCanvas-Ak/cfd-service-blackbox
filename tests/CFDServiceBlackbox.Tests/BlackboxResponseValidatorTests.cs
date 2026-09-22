@@ -101,6 +101,16 @@ public sealed class BlackboxResponseValidatorTests
     }
 
     [Fact]
+    public void Ai_completion_rejects_response_with_conflicting_nonterminal_status()
+    {
+        const string body = "event: response.completed\ndata: {\"response\":{\"model\":\"gpt-6-astra\",\"status\":\"in_progress\"}}\n\n";
+        var result = BlackboxResponseValidator.Validate("AI-P021-GPT-6-ASTRA",
+            new BlackboxResponse(true, 200, "text/event-stream", body.Length, body));
+
+        Assert.Equal(BlackboxRunState.FAILED, result.State);
+    }
+
+    [Fact]
     public void Skill_package_validator_checks_zip_size_hash_and_filename()
     {
         var hash = new string('a', 64);

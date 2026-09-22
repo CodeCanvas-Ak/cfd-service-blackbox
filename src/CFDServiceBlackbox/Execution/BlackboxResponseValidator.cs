@@ -239,9 +239,16 @@ public static class BlackboxResponseValidator
         {
             using var document = JsonDocument.Parse(json);
             var root = document.RootElement;
+            var eventType = root.ValueKind == JsonValueKind.Object ? GetString(root, "type") : null;
+            if ((eventType is not null && !string.Equals(eventType, "response.completed", StringComparison.OrdinalIgnoreCase)) ||
+                (eventType is null && !frame.EventName.Equals("response.completed", StringComparison.OrdinalIgnoreCase)))
+                return null;
             if (root.ValueKind != JsonValueKind.Object ||
                 !root.TryGetProperty("response", out var response) || response.ValueKind != JsonValueKind.Object ||
                 !response.TryGetProperty("model", out var model) || model.ValueKind != JsonValueKind.String)
+                return null;
+            var responseStatus = GetString(response, "status");
+            if (responseStatus is not null && !string.Equals(responseStatus, "completed", StringComparison.OrdinalIgnoreCase))
                 return null;
             return model.GetString();
         }
