@@ -134,12 +134,14 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             .Select(value => value!.Value)
             .MaxOrNull();
         var (headline, summary) = PublicCopy.For(state);
-        var historyEntries = allRounds.Select(round => (round.SortTime, round.State)).ToList();
+        var historyEntries = allRounds
+            .Select(round => (round.SortTime, State: HistoryStateForRound(round)))
+            .ToList();
         if (latestScheduledRun is not null)
         {
             var scheduledDate = latestScheduledRun.EndedAtUtc ?? latestScheduledRun.StartedAtUtc;
             historyEntries.AddRange(PublicCheckCatalog.All
-                .Select(definition => StateForScheduled(definition, latestScheduledRun))
+                .Select(definition => HistoryStateForScheduled(definition, latestScheduledRun))
                 .Where(scheduledState => scheduledState != PublicStatusState.UNKNOWN)
                 .Select(scheduledState => (scheduledDate, scheduledState)));
         }
@@ -502,8 +504,12 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
         var historyEntries = allRounds
             .Select(round => (round.SortTime, State: NormalizeCheckState(definition, StateFor(round.RunFor(definition.ScenarioId), round))))
             .ToList();
-        if (scheduledRun is not null && scheduledState != PublicStatusState.UNKNOWN)
-            historyEntries.Add((scheduledRun.EndedAtUtc ?? scheduledRun.StartedAtUtc, scheduledState));
+        if (scheduledRun is not null)
+        {
+            var scheduledHistoryState = HistoryStateForScheduled(definition, scheduledRun);
+            if (scheduledHistoryState != PublicStatusState.UNKNOWN)
+                historyEntries.Add((scheduledRun.EndedAtUtc ?? scheduledRun.StartedAtUtc, scheduledHistoryState));
+        }
         historyEntries.AddRange(sourceRuns
             .Where(run => IsIndependentPublicRun(run) && IsRunForDefinition(definition, run))
             .Select(run => (run.EndedAtUtc ?? run.StartedAtUtc, State: NormalizeCheckState(definition, StateForPublic(definition, run, null)))));
@@ -679,6 +685,14 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             : PublicStatusState.ATTENTION;
     }
 
+    private static PublicStatusState HistoryStateForScheduled(PublicCheckDefinition definition, RunnerRunSource run)
+    {
+        var state = StateForScheduled(definition, run);
+        return state == PublicStatusState.UNKNOWN && FollowsLatestScheduledBatch(definition)
+            ? PublicStatusState.ATTENTION
+            : state;
+    }
+
     private static RunnerRunSource? LatestUsableScheduledRun(
         PublicCheckDefinition definition,
         IReadOnlyList<RunnerRunSource> sourceRuns,
@@ -852,7 +866,7 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             AddHistoryRun(entries, round.SortTime, start, today, new StatusHistoryRun(
                 started,
                 ended,
-                round.State,
+                HistoryStateForRound(round),
                 checks));
         }
 
@@ -863,12 +877,12 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
         {
             var checks = PublicCheckCatalog.All
                 .Where(definition => IsAcceptanceSuite(run)
-                    ? StateForScheduled(definition, run) != PublicStatusState.UNKNOWN
+                    ? HistoryStateForScheduled(definition, run) != PublicStatusState.UNKNOWN
                     : IsRunForDefinition(definition, run))
                 .Select(definition =>
                 {
                     var state = IsAcceptanceSuite(run)
-                        ? StateForScheduled(definition, run)
+                        ? HistoryStateForScheduled(definition, run)
                         : NormalizeCheckState(definition, StateForPublic(definition, run, null));
                     return new StatusHistoryRunCheck(definition.Key, definition.BusinessName, state);
                 })
@@ -907,12 +921,24 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
         var attention = values.Count(state => state == PublicStatusState.ATTENTION);
         var checking = values.Count(state => state == PublicStatusState.CHECKING);
         var unknown = values.Count(state => state == PublicStatusState.UNKNOWN);
-        var state = attention > 0 ? PublicStatusState.ATTENTION
-            : checking > 0 ? PublicStatusState.CHECKING
-            : unknown > 0 && healthy > 0 && preferKnownState ? PublicStatusState.ATTENTION
-            : healthy > 0 ? PublicStatusState.HEALTHY
-            : PublicStatusState.UNKNOWN;
+        var state = ReduceHistoryStates(values, preferKnownState);
         return new StatusHistoryDay(date.ToString("yyyy-MM-dd"), state, values.Length, healthy, attention, checking, unknown);
+    }
+
+    private static PublicStatusState HistoryStateForRound(MonitorRound round) =>
+        ReduceHistoryStates(PublicCheckCatalog.All.Select(definition =>
+            NormalizeCheckState(definition, StateFor(round.RunFor(definition.ScenarioId), round))).ToArray(), preferKnownState: true);
+
+    private static PublicStatusState ReduceHistoryStates(
+        IReadOnlyCollection<PublicStatusState> states,
+        bool preferKnownState)
+    {
+        if (states.Contains(PublicStatusState.ATTENTION)) return PublicStatusState.ATTENTION;
+        if (states.Contains(PublicStatusState.CHECKING)) return PublicStatusState.CHECKING;
+        if (preferKnownState && states.Contains(PublicStatusState.UNKNOWN) && states.Contains(PublicStatusState.HEALTHY))
+            return PublicStatusState.ATTENTION;
+        if (states.Contains(PublicStatusState.HEALTHY)) return PublicStatusState.HEALTHY;
+        return PublicStatusState.UNKNOWN;
     }
 
     private static StatusHistoryDay UnknownHistoryDay(DateOnly date) =>

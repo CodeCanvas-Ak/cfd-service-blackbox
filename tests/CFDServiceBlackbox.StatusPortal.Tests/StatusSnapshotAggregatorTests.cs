@@ -69,9 +69,10 @@ public sealed class StatusSnapshotAggregatorTests
         var source = Source([]) with { Runs = [scheduled, ai, skill] };
         var partialOverview = Aggregate(Source([scheduled]));
         var partialDay = partialOverview.HistoryDays.Single(day => day.TotalRuns > 0);
-        Assert.Equal(PublicStatusState.HEALTHY, partialDay.State);
-        Assert.Equal(5, partialDay.TotalRuns);
+        Assert.Equal(PublicStatusState.ATTENTION, partialDay.State);
+        Assert.Equal(7, partialDay.TotalRuns);
         Assert.Equal(5, partialDay.HealthyRuns);
+        Assert.Equal(2, partialDay.AttentionRuns);
         Assert.Equal(0, partialDay.UnknownRuns);
 
         var projected = Aggregate(source).ScheduledPlan!;
@@ -409,6 +410,12 @@ public sealed class StatusSnapshotAggregatorTests
         Assert.Equal(Now.AddMinutes(30), skill.CheckedAtUtc);
         Assert.Equal("SCHEDULED_BATCH", skill.SourceKind);
         Assert.Null(skill.DurationMs);
+        var aiHistoryDay = ai.HistoryDays.Single(day => day.Date == "2026-09-07");
+        var skillHistoryDay = skill.HistoryDays.Single(day => day.Date == "2026-09-07");
+        Assert.Equal(PublicStatusState.ATTENTION, aiHistoryDay.State);
+        Assert.Equal(PublicStatusState.ATTENTION, skillHistoryDay.State);
+        Assert.Equal(1, aiHistoryDay.AttentionRuns);
+        Assert.Equal(1, skillHistoryDay.AttentionRuns);
     }
 
     [Fact]
@@ -968,6 +975,27 @@ public sealed class StatusSnapshotAggregatorTests
         Assert.Equal(PublicStatusState.ATTENTION, history[1].State);
         Assert.Equal(PublicStatusState.ATTENTION, history[1].Checks.Single(check => check.Key == "service-entry").State);
         Assert.Equal(PublicStatusState.HEALTHY, history[1].Checks.Single(check => check.Key == "install-update").State);
+    }
+
+    [Fact]
+    public void History_overview_uses_projected_component_states_when_monitor_round_has_duplicates()
+    {
+        var runs = Round("mon_88888888888888888888888888888888", "PASSED", "VERIFIED").ToList();
+        runs.Add(runs[0] with
+        {
+            StartedAtUtc = Now.AddSeconds(2),
+            EndedAtUtc = Now.AddSeconds(3)
+        });
+
+        var overview = Aggregate(Source(runs));
+        var day = overview.HistoryDays.Single(item => item.Date == "2026-09-07");
+        var serviceEntryDay = overview.Checks.Single(check => check.Key == "service-entry")
+            .HistoryDays.Single(item => item.Date == "2026-09-07");
+
+        Assert.Equal(PublicStatusState.HEALTHY, day.State);
+        Assert.Equal(PublicStatusState.HEALTHY, serviceEntryDay.State);
+        Assert.Equal(1, day.HealthyRuns);
+        Assert.Equal(0, day.AttentionRuns);
     }
 
     [Fact]
