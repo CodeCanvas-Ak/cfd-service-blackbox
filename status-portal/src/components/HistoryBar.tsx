@@ -6,6 +6,7 @@ interface HistoryBarProps {
   stale?: boolean;
   compact?: boolean;
   label?: string;
+  heading?: string;
   onDayClick?: (day: StatusHistoryDay) => void;
 }
 
@@ -30,7 +31,7 @@ function stateFor(day: StatusHistoryDay, stale: boolean): PublicState {
   return stale ? "UNKNOWN" : day.state;
 }
 
-export function HistoryBar({ days, stale = false, compact = false, label = "状态历史", onDayClick }: HistoryBarProps) {
+export function HistoryBar({ days, stale = false, compact = false, label = "状态历史", heading, onDayClick }: HistoryBarProps) {
   const normalized = days.length > 0 ? days.slice(-14) : [];
   const bars = normalized.length >= 14
     ? normalized
@@ -57,7 +58,7 @@ export function HistoryBar({ days, stale = false, compact = false, label = "状�
   return (
     <div className={`history-bar${compact ? " history-bar--compact" : ""}`}>
       <div className="history-bar-heading">
-        <span>{label}</span>
+        <span>{heading ?? label}</span>
         <span className="history-bar-summary">{summaryParts.join(" · ")}</span>
       </div>
       <div className="history-bar-track" role="list" aria-label={`${label}，最近 ${normalized.length || 14} 天`}>

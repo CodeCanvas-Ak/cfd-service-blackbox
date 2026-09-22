@@ -83,6 +83,15 @@ public sealed record StatusHistoryDay(
 public sealed record StatusHistoryRunCheck(
     [property: JsonPropertyName("key")] string Key,
     [property: JsonPropertyName("name")] string Name,
+    [property: JsonPropertyName("state")] PublicStatusState State)
+{
+    [JsonPropertyName("models"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<StatusAiModelState>? Models { get; init; }
+}
+
+public sealed record StatusAiModelState(
+    [property: JsonPropertyName("key")] string Key,
+    [property: JsonPropertyName("name")] string Name,
     [property: JsonPropertyName("state")] PublicStatusState State);
 
 public sealed record StatusHistoryRun(
@@ -103,6 +112,8 @@ public sealed record StatusCheckSummary(
     [property: JsonIgnore] IReadOnlyList<StatusCheckStep> Steps)
 {
     [JsonPropertyName("history_days")] public IReadOnlyList<StatusHistoryDay> HistoryDays { get; init; } = [];
+    [JsonPropertyName("models"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<StatusAiModelState>? Models { get; init; }
 }
 
 public sealed record PublicScheduledPlanStatus(

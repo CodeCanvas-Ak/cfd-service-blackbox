@@ -12,6 +12,14 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
     };
     private static readonly IReadOnlyDictionary<string, string> SafeStepNames = CreateSafeStepNames();
     private static readonly IReadOnlyDictionary<string, string> SafeAssertionNames = CreateSafeAssertionNames();
+    private static readonly (string Key, string Name, string CaseId)[] AiModels =
+    [
+        ("gpt-5.5", "GPT-5.5", "AI-P021-CONNECTIVITY"),
+        ("gpt-5.6-sol", "GPT-5.6 Sol", "AI-P021-GPT-5-6-SOL"),
+        ("gpt-5.6-terra", "GPT-5.6 Terra", "AI-P021-GPT-5-6-TERRA"),
+        ("gpt-5.6-luna", "GPT-5.6 Luna", "AI-P021-GPT-5-6-LUNA"),
+        ("gpt-6-astra", "GPT-6 Astra", "AI-P021-GPT-6-ASTRA")
+    ];
     private static readonly IReadOnlyDictionary<string, string> ScenarioStepPrefixes =
         new Dictionary<string, string>(StringComparer.Ordinal)
         {
@@ -532,7 +540,8 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             recentStates,
             steps)
         {
-            HistoryDays = BuildHistoryDays(historyEntries, now, preferKnownState: preferKnownHistory)
+            HistoryDays = BuildHistoryDays(historyEntries, now, preferKnownState: preferKnownHistory),
+            Models = definition.Key == "ai-service-connectivity" ? BuildAiModels(effectiveRun) : null
         };
     }
 
@@ -552,8 +561,29 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
         [],
         [new StatusCheckStep("检查结果", PublicStatusState.UNKNOWN, reason)])
     {
-        HistoryDays = BuildUnknownHistoryDays(now)
+        HistoryDays = BuildUnknownHistoryDays(now),
+        Models = definition.Key == "ai-service-connectivity" ? BuildAiModels(null) : null
     };
+
+    private static IReadOnlyList<StatusAiModelState> BuildAiModels(RunnerRunSource? run) =>
+        AiModels.Select(model =>
+        {
+            var matching = run?.Steps.Where(step =>
+                string.Equals(step.CaseId?.Trim(), model.CaseId, StringComparison.OrdinalIgnoreCase)).ToArray();
+            var state = PublicStatusState.UNKNOWN;
+            if (run is not null && IsTerminal(run.State) && matching is { Length: 1 } &&
+                !IsPreviousResultUnknown(matching[0]))
+            {
+                state = StateForStep(matching[0].State);
+                if (state == PublicStatusState.HEALTHY && !IsVerified(run))
+                    state = PublicStatusState.ATTENTION;
+            }
+            else if (matching is { Length: > 1 } && run is not null && IsTerminal(run.State))
+            {
+                state = PublicStatusState.ATTENTION;
+            }
+            return new StatusAiModelState(model.Key, model.Name, state);
+        }).ToArray();
 
     private static IReadOnlyList<StatusCheckStep> BuildSafeSteps(
         PublicCheckDefinition definition,
@@ -575,6 +605,7 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             : IsVerified(run) ? PublicStatusState.HEALTHY : PublicStatusState.ATTENTION;
         var safeSteps = new List<StatusCheckStep>();
         var seenCaseIds = new HashSet<string>(StringComparer.Ordinal);
+        var aiModels = definition.Key == "ai-service-connectivity" ? BuildAiModels(run) : null;
         foreach (var step in run.Steps)
         {
             var caseId = step.CaseId?.Trim().ToUpperInvariant();
@@ -583,6 +614,9 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
                 !SafeStepNames.TryGetValue(caseId, out var businessName))
                 continue;
             var stepState = StateForStep(step.State);
+            var modelIndex = Array.FindIndex(AiModels, model => model.CaseId == caseId);
+            if (modelIndex >= 0 && aiModels is not null)
+                stepState = aiModels[modelIndex].State;
             if (aiConnectivity && (step.State is "PENDING" or "RUNNING"))
                 stepState = PublicStatusState.UNKNOWN;
             if (definition.Key == "ai-service-connectivity" && step.State == "BLOCKED" &&
@@ -860,7 +894,10 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
                     var state = NormalizeCheckState(
                         definition,
                         run is null ? StateFor(null, round) : StateFor(run, round));
-                    return new StatusHistoryRunCheck(definition.Key, definition.BusinessName, state);
+                    return new StatusHistoryRunCheck(definition.Key, definition.BusinessName, state)
+                    {
+                        Models = definition.Key == "ai-service-connectivity" ? BuildAiModels(run) : null
+                    };
                 })
                 .ToArray();
             var started = round.SelectedRuns
@@ -893,7 +930,10 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
                     var state = IsAcceptanceSuite(run)
                         ? HistoryStateForScheduled(definition, run)
                         : NormalizeCheckState(definition, StateForPublic(definition, run, null));
-                    return new StatusHistoryRunCheck(definition.Key, definition.BusinessName, state);
+                    return new StatusHistoryRunCheck(definition.Key, definition.BusinessName, state)
+                    {
+                        Models = definition.Key == "ai-service-connectivity" ? BuildAiModels(run) : null
+                    };
                 })
                 .ToList();
             if (checks.Count == 0) continue;

@@ -525,6 +525,33 @@ a:focus-visible {
 
 .ai-history-panel { box-shadow: var(--shadow); }
 
+.ai-model-list {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ai-model-list > li {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.ai-model-current {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 22px 0;
+}
+
+.ai-model-current strong { font-size: 15px; }
+.ai-model-list .history-bar { padding-top: 12px; }
+.ai-model-list .history-bar-heading > span:first-child { color: var(--muted); font-size: 12px; font-weight: 500; }
+
 .status-history-section {
   margin-top: 30px;
 }

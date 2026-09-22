@@ -192,11 +192,9 @@ public static class BlackboxResponseValidator
             var completed = completedFrames.Length > 0;
             // The model must be in the same terminal frame. A prior event or
             // assistant text mentioning the expected model is not evidence.
-            var completedModels = completedFrames
-                .SelectMany(frame => Regex.Matches(frame.Text, "\"model\"\\s*:\\s*\"(?<model>[^\"]+)\"")
-                    .Select(match => match.Groups["model"].Value))
-                .ToArray();
-            var model = completedModels.Any(value => string.Equals(value, expectedModel, StringComparison.OrdinalIgnoreCase));
+            var completedModels = completedFrames.Select(CompletionResponseModel).ToArray();
+            var model = completedModels.Length == 1 &&
+                string.Equals(completedModels[0], expectedModel, StringComparison.OrdinalIgnoreCase);
             assertions.Add(new BlackboxAssertionSummary { Name = "sse_response_completed", Passed = completed });
             assertions.Add(new BlackboxAssertionSummary { Name = "model_expected", Passed = model });
             return completed && model
@@ -231,6 +229,27 @@ public static class BlackboxResponseValidator
         value is not null && value.Length <= 64 && Regex.IsMatch(value, @"\Agpt-[a-z0-9.-]+\z", RegexOptions.IgnoreCase)
             ? value.ToLowerInvariant()
             : value is null ? "absent" : "other";
+
+    private static string? CompletionResponseModel(SseFrame frame)
+    {
+        var data = Regex.Match(frame.Text, @"(?im)^\s*data\s*:\s*(?<body>[\s\S]*)");
+        if (!data.Success) return null;
+        var json = Regex.Replace(data.Groups["body"].Value, @"(?m)^\s*data\s*:\s?", string.Empty);
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object ||
+                !root.TryGetProperty("response", out var response) || response.ValueKind != JsonValueKind.Object ||
+                !response.TryGetProperty("model", out var model) || model.ValueKind != JsonValueKind.String)
+                return null;
+            return model.GetString();
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
 
     private static BlackboxValidationResult ValidateAiCommandOrchestration(
         BlackboxResponse response,

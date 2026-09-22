@@ -61,6 +61,22 @@ export interface StatusHistoryRunCheck {
   key: CheckKey | "sso-authentication" | "batch-result";
   name: string;
   state: PublicState;
+  models?: AiModelState[];
+}
+
+export const AI_MODELS = [
+  { key: "gpt-5.5", name: "GPT-5.5" },
+  { key: "gpt-5.6-sol", name: "GPT-5.6 Sol" },
+  { key: "gpt-5.6-terra", name: "GPT-5.6 Terra" },
+  { key: "gpt-5.6-luna", name: "GPT-5.6 Luna" },
+  { key: "gpt-6-astra", name: "GPT-6 Astra" },
+] as const;
+
+export type AiModelKey = (typeof AI_MODELS)[number]["key"];
+export interface AiModelState {
+  key: AiModelKey;
+  name: string;
+  state: PublicState;
 }
 
 export interface StatusHistoryRun {
@@ -94,6 +110,7 @@ export interface CheckSummary {
   source_kind?: CheckSourceKind;
   recent_states: PublicState[];
   history_days?: StatusHistoryDay[];
+  models?: AiModelState[];
 }
 
 export interface QuickTestRun {
@@ -295,10 +312,17 @@ function parseHistoryRuns(value: unknown): StatusHistoryRun[] {
       (run.ended_at_utc === null || typeof run.ended_at_utc === "string") &&
       isPublicState(run.state) && Array.isArray(run.checks) &&
       run.checks.every((check) => isRecord(check) && typeof check.key === "string" && HISTORY_CHECK_KEY_SET.has(check.key) &&
-        typeof check.name === "string" && isPublicState(check.state)))) {
+        typeof check.name === "string" && isPublicState(check.state) &&
+        (check.models === undefined || (check.key === "ai-service-connectivity" && validAiModels(check.models)))))) {
     throw new Error("状态接口返回格式无效");
   }
   return value as StatusHistoryRun[];
+}
+
+function validAiModels(value: unknown): value is AiModelState[] {
+  return Array.isArray(value) && value.length === AI_MODELS.length &&
+    value.every((model, index) => isRecord(model) &&
+      model.key === AI_MODELS[index].key && model.name === AI_MODELS[index].name && isPublicState(model.state));
 }
 
 function parseAssertions(value: unknown): StatusCheckAssertion[] {
@@ -320,7 +344,8 @@ function parseCheckSummary(value: unknown): CheckSummary {
       (value.source_kind !== undefined && (typeof value.source_kind !== "string" ||
         !["SCHEDULED_BATCH", "MONITOR_ROUND", "MANUAL_BATCH", "INDEPENDENT_CHECK", "NONE"].includes(value.source_kind))) ||
       !Array.isArray(value.recent_states) ||
-      !value.recent_states.every(isPublicState)) {
+      !value.recent_states.every(isPublicState) ||
+      (value.models !== undefined && (value.key !== "ai-service-connectivity" || !validAiModels(value.models)))) {
     throw new Error("状态接口返回格式无效");
   }
   return {

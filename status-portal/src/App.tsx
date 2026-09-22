@@ -10,7 +10,8 @@ import {
   RotateCcw,
   ShieldCheck,
 } from "lucide-react";
-import { CHECK_KEYS, getQuickTestRun, getQuickTestStatus, QuickTestApiError, startQuickTest, type CheckKey, type CheckSummary, type StatusHistoryDay, type StatusHistoryRun, type StatusOverview } from "./api";
+import { AI_MODELS, CHECK_KEYS, getQuickTestRun, getQuickTestStatus, QuickTestApiError, startQuickTest, type AiModelKey, type CheckKey, type CheckSummary, type StatusHistoryDay, type StatusHistoryRun, type StatusOverview } from "./api";
+import { modelHistoryDays, modelHistoryRuns } from "./aiModelHistory";
 import { CheckDetailDialog } from "./components/CheckDetailDialog";
 import {
   AuthenticationDetailDialog,
@@ -140,9 +141,17 @@ function AiStatusPage({ check, stale, onRefresh, refreshing, onQuickTest, quickT
   historyRuns?: StatusHistoryRun[];
 }) {
   const [selectedDay, setSelectedDay] = useState<StatusHistoryDay | null>(null);
+  const [selectedModel, setSelectedModel] = useState<{ key: AiModelKey; day: StatusHistoryDay } | null>(null);
   const state = stale ? "UNKNOWN" : check.state;
   const days = check.history_days ?? [];
   const closeDay = useCallback(() => setSelectedDay(null), []);
+  const closeModelDay = useCallback(() => setSelectedModel(null), []);
+  const models = AI_MODELS.map((definition) => ({
+    ...definition,
+    state: check.models?.find((model) => model.key === definition.key)?.state ?? "UNKNOWN",
+    days: modelHistoryDays(days, historyRuns ?? [], definition.key),
+  }));
+  const selectedModelRow = models.find((model) => model.key === selectedModel?.key);
   const hasResult = Boolean(check.checked_at_utc);
   const headline = stale ? "暂时无法确认 AI 服务状态" : !hasResult ? "尚未测试 AI 服务" : STATE_PRESENTATION[state].label;
   const summary = stale
@@ -177,9 +186,25 @@ function AiStatusPage({ check, stale, onRefresh, refreshing, onQuickTest, quickT
             <button type="button" onClick={onRefresh} disabled={refreshing}><RotateCcw aria-hidden="true" size={15} />{refreshing ? "正在重试" : "立即重试"}</button>
           </div>
         ) : null}
+        <section className="ai-history-section" aria-labelledby="ai-models-title">
+          <div className="section-heading">
+            <div><p className="eyebrow">逐模型结果</p><h2 id="ai-models-title">五个模型的检查结果</h2><p className="section-note">每个模型独立显示最近结果和历史；灰色表示该次没有可验证的模型结果。</p></div>
+          </div>
+          <ol className="ai-model-list">
+            {models.map((model) => (
+              <li key={model.key} aria-label={model.name}>
+                <div className="ai-model-current">
+                  <strong>{model.name}</strong>
+                  <StateMark state={stale ? "UNKNOWN" : model.state} compact labelOverride={!stale && !hasResult ? "尚未测试" : undefined} />
+                </div>
+                <HistoryBar days={model.days} stale={stale} label={model.name} heading="状态历史" onDayClick={(day) => setSelectedModel({ key: model.key, day })} />
+              </li>
+            ))}
+          </ol>
+        </section>
         <section className="ai-history-section" aria-labelledby="ai-history-title">
           <div className="section-heading">
-            <div><p className="eyebrow">状态历史</p><h2 id="ai-history-title">最近 14 天 AI 服务状态</h2><p className="section-note">点击任意日期查看当天的详细结果。</p></div>
+            <div><p className="eyebrow">整体状态</p><h2 id="ai-history-title">最近 14 天 AI 服务状态</h2><p className="section-note">整体验收结果与逐模型状态分开显示；点击日期查看当天记录。</p></div>
           </div>
           <div className="status-history-panel ai-history-panel">
             <HistoryBar days={days} stale={stale} label="AI 服务连通性" onDayClick={setSelectedDay} />
@@ -196,6 +221,18 @@ function AiStatusPage({ check, stale, onRefresh, refreshing, onQuickTest, quickT
           includeAi
           historyRuns={historyRuns}
           onClose={closeDay}
+        />
+      ) : null}
+      {selectedModel && selectedModelRow ? (
+        <DayHistoryDialog
+          day={selectedModel.day}
+          checks={[{ ...check, name: selectedModelRow.name, state: selectedModelRow.state, history_days: selectedModelRow.days }]}
+          authenticatedBrowser={null}
+          selectedCheckKey="ai-service-connectivity"
+          stale={stale}
+          includeAi
+          historyRuns={modelHistoryRuns(historyRuns ?? [], selectedModel.key)}
+          onClose={closeModelDay}
         />
       ) : null}
     </div>
