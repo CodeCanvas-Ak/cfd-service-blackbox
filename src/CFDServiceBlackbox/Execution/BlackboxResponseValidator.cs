@@ -192,14 +192,18 @@ public static class BlackboxResponseValidator
             var completed = completedFrames.Length > 0;
             // The model must be in the same terminal frame. A prior event or
             // assistant text mentioning the expected model is not evidence.
-            var model = completedFrames.Any(frame =>
-                Regex.Matches(frame.Text, "\"model\"\\s*:\\s*\"(?<model>[^\"]+)\"")
-                    .Any(match => string.Equals(match.Groups["model"].Value, expectedModel, StringComparison.OrdinalIgnoreCase)));
+            var completedModels = completedFrames
+                .SelectMany(frame => Regex.Matches(frame.Text, "\"model\"\\s*:\\s*\"(?<model>[^\"]+)\"")
+                    .Select(match => match.Groups["model"].Value))
+                .ToArray();
+            var model = completedModels.Any(value => string.Equals(value, expectedModel, StringComparison.OrdinalIgnoreCase));
             assertions.Add(new BlackboxAssertionSummary { Name = "sse_response_completed", Passed = completed });
             assertions.Add(new BlackboxAssertionSummary { Name = "model_expected", Passed = model });
             return completed && model
                 ? Result(BlackboxRunState.PASSED, "AI_RESPONSES_HEALTHY", "AI 服务连通性正常。", assertions, [$"model={expectedModel}"])
-                : Result(BlackboxRunState.FAILED, "AI_RESPONSES_SCHEMA_INVALID", "AI 服务 SSE 响应未形成固定完成终态。", assertions);
+                : Result(BlackboxRunState.FAILED, "AI_RESPONSES_SCHEMA_INVALID", "AI 服务 SSE 响应未形成固定完成终态。", assertions,
+                    [$"completion_model={SafeAiModel(completedModels.FirstOrDefault())}",
+                     $"completion_frames={completedFrames.Length}"]);
         }
 
         try
@@ -222,6 +226,11 @@ public static class BlackboxResponseValidator
             return Result(BlackboxRunState.FAILED, "AI_RESPONSES_INVALID_JSON", "AI 服务返回内容不是有效 JSON。", assertions);
         }
     }
+
+    private static string SafeAiModel(string? value) =>
+        value is not null && value.Length <= 64 && Regex.IsMatch(value, @"\Agpt-[a-z0-9.-]+\z", RegexOptions.IgnoreCase)
+            ? value.ToLowerInvariant()
+            : value is null ? "absent" : "other";
 
     private static BlackboxValidationResult ValidateAiCommandOrchestration(
         BlackboxResponse response,
