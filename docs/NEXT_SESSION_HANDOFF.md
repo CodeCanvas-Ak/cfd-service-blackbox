@@ -14,7 +14,7 @@
 
 ## 2. 当前代码与本机运行态
 
-- 当前分支：`codex/ai-multi-model-connectivity`（从本机已有的 `codex/fix-scheduled-component-status` 分支续接；当前 topic 基于 `main`，具体领先提交数以 Git 实测为准）。默认交付方式仍是本地验证和提交，未明确要求时不 push、建 PR 或合并。
+- 当前工作树已整合到 `main`；本轮变更来自已合并的 `codex/ai-multi-model-connectivity` topic。继续操作前以 `git status --short --branch` 实测为准；默认交付方式仍是本地验证和提交，未明确要求时不 push、建 PR 或合并。
 - 工作区：五模型 AI 连通性检查已在本分支；本轮使 `#ai-status` 分别展示五模型的最近结果、逐次历史和整体结果，提交后以 `git status` 实测为准。保留现有 `runtime/` 和历史证据。
 - `127.0.0.1:43120` 和 `127.0.0.1:43121` 当前均为本项目监听；后端 `/api/status` 为 `READY`，无 active run。搬动位置后发现两进程曾停止，统一根目录启动脚本已恢复；当前以太网 IPv4 为 `10.30.1.127/24`，网关为 `10.30.1.254`，门户 DNS A 记录已解析到该地址。
 - 当前状态门户总览为 `ATTENTION`，覆盖 `8/8`；AI 连通性最近一次独立运行未形成完整终态，其余状态以实时接口为准。`ATTENTION` 不是代码构建失败，也不是正式切流结论。
