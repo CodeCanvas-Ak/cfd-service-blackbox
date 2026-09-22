@@ -27,6 +27,48 @@ public sealed class BlackboxResponseValidatorTests
         Assert.DoesNotContain(result.Evidence ?? [], item => item.Contains("回复", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData("AI-P021-CONNECTIVITY", "gpt-5.5", null, 8)]
+    [InlineData("AI-P021-GPT-5-6-SOL", "gpt-5.6-sol", "low", 64)]
+    [InlineData("AI-P021-GPT-5-6-TERRA", "gpt-5.6-terra", "low", 64)]
+    [InlineData("AI-P021-GPT-5-6-LUNA", "gpt-5.6-luna", "low", 64)]
+    [InlineData("AI-P021-GPT-6-ASTRA", "gpt-6-astra", "low", 64)]
+    public void Ai_connectivity_models_use_fixed_effort_requests_and_exact_model_validation(
+        string caseId, string model, string? effort, int maxTokens)
+    {
+        var item = Assert.Single(BlackboxCaseCatalog.AiConnectivityCases, item => item.CaseId == caseId);
+        var request = item.BuildRequest(new BlackboxOptions());
+        using var payload = System.Text.Json.JsonDocument.Parse(request.JsonBody!);
+        Assert.Equal(model, payload.RootElement.GetProperty("model").GetString());
+        Assert.Equal("回复 OK", payload.RootElement.GetProperty("input").GetString());
+        Assert.Equal(maxTokens, payload.RootElement.GetProperty("max_output_tokens").GetInt32());
+        Assert.False(payload.RootElement.GetProperty("stream").GetBoolean());
+        Assert.Equal(BlackboxAuthority.ApprovedAiService, request.Authority);
+        Assert.True(request.TimeoutSeconds >= (effort is null ? 30 : 90));
+        if (effort is null) Assert.False(payload.RootElement.TryGetProperty("reasoning", out _));
+        else Assert.Equal(effort, payload.RootElement.GetProperty("reasoning").GetProperty("effort").GetString());
+
+        var json = $"{{\"id\":\"resp_secret\",\"model\":\"{model}\",\"output\":[{{\"type\":\"message\"}}]}}";
+        var passed = BlackboxResponseValidator.Validate(caseId, new BlackboxResponse(true, 200, "application/json", json.Length, json));
+        Assert.Equal(BlackboxRunState.PASSED, passed.State);
+        Assert.Contains($"model={model}", passed.Evidence ?? []);
+        Assert.DoesNotContain("resp_secret", string.Join(" ", passed.Evidence ?? []));
+
+        var wrongModel = json.Replace(model, "gpt-other", StringComparison.Ordinal);
+        Assert.Equal(BlackboxRunState.FAILED, BlackboxResponseValidator.Validate(caseId,
+            new BlackboxResponse(true, 200, "application/json", wrongModel.Length, wrongModel)).State);
+
+        var sse = $"event: response.completed\ndata: {{\"response\":{{\"model\":\"{model}\"}}}}\n\n";
+        Assert.Equal(BlackboxRunState.PASSED, BlackboxResponseValidator.Validate(caseId,
+            new BlackboxResponse(true, 200, "text/event-stream", sse.Length, sse)).State);
+        var echoed = $"event: response.completed\ndata: {{\"output_text\":\"{model}\",\"model\":\"gpt-other\"}}\n\n";
+        Assert.Equal(BlackboxRunState.FAILED, BlackboxResponseValidator.Validate(caseId,
+            new BlackboxResponse(true, 200, "text/event-stream", echoed.Length, echoed)).State);
+        var crossed = $"event: response.created\ndata: {{\"model\":\"{model}\"}}\n\nevent: response.completed\ndata: {{\"response\":{{\"model\":\"gpt-other\"}}}}\n\n";
+        Assert.Equal(BlackboxRunState.FAILED, BlackboxResponseValidator.Validate(caseId,
+            new BlackboxResponse(true, 200, "text/event-stream", crossed.Length, crossed)).State);
+    }
+
     [Fact]
     public void Skill_package_validator_checks_zip_size_hash_and_filename()
     {

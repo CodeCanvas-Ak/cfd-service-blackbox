@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [string] $RunnerBaseUri = 'http://127.0.0.1:43120',
-    [int] $TimeoutSeconds = 30,
+    [int] $TimeoutSeconds = 900,
     [switch] $ClearKey
 )
 
@@ -58,7 +58,7 @@ try {
     $runId = [string]$started.run_id
     if ([string]::IsNullOrWhiteSpace($runId)) { throw 'AI 连通性检查未返回 run_id。' }
 
-    $deadline = [DateTimeOffset]::UtcNow.AddSeconds([Math]::Clamp($TimeoutSeconds, 5, 300))
+    $deadline = [DateTimeOffset]::UtcNow.AddSeconds([Math]::Clamp($TimeoutSeconds, 5, 1800))
     do {
         Start-Sleep -Milliseconds 250
         $run = Invoke-Runner -Method GET -Path ('/api/runs/' + [Uri]::EscapeDataString($runId))
@@ -70,7 +70,17 @@ try {
         'FAILED' { 'ATTENTION'; break }
         default { 'UNKNOWN' }
     }
-    [pscustomobject]@{ status = $result; duration_ms = $run.duration_ms; model = 'gpt-5.2' } |
+    $models = @{
+        'AI-P021-CONNECTIVITY' = 'gpt-5.5'
+        'AI-P021-GPT-5-6-SOL' = 'gpt-5.6-sol'
+        'AI-P021-GPT-5-6-TERRA' = 'gpt-5.6-terra'
+        'AI-P021-GPT-5-6-LUNA' = 'gpt-5.6-luna'
+        'AI-P021-GPT-6-ASTRA' = 'gpt-6-astra'
+    }
+    $modelResults = @($run.steps | Where-Object { $models.ContainsKey([string]$_.case_id) } | ForEach-Object {
+        [pscustomobject]@{ model = $models[[string]$_.case_id]; state = $_.state }
+    })
+    [pscustomobject]@{ run_id = $runId; status = $result; duration_ms = $run.duration_ms; models = $modelResults } |
         ConvertTo-Json -Compress
 }
 finally {

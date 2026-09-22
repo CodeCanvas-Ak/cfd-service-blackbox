@@ -302,6 +302,38 @@ public sealed class StatusSnapshotAggregatorTests
     }
 
     [Fact]
+    public void Ai_connectivity_projects_each_model_and_does_not_hide_a_failed_model()
+    {
+        var run = new RunnerRunSource
+        {
+            ScenarioId = "service.blackbox.ai-service-connectivity.v1",
+            State = "FAILED",
+            StartedAtUtc = Now,
+            EndedAtUtc = Now.AddMinutes(1),
+            EvidenceIntegrity = "VERIFIED",
+            Steps =
+            [
+                new RunnerStepSource { CaseId = "AI-P021-CONNECTIVITY", State = "PASSED" },
+                new RunnerStepSource { CaseId = "AI-P021-GPT-5-6-SOL", State = "PASSED" },
+                new RunnerStepSource { CaseId = "AI-P021-GPT-5-6-TERRA", State = "FAILED" },
+                new RunnerStepSource { CaseId = "AI-P021-GPT-5-6-LUNA", State = "BLOCKED", ObservedCode = "PREVIOUS_STAGE_NOT_PASSED" },
+                new RunnerStepSource { CaseId = "AI-P021-GPT-6-ASTRA", State = "BLOCKED", ObservedCode = "PREVIOUS_STAGE_NOT_PASSED" }
+            ],
+            Provenance = new RunnerProvenanceSource { RunOrigin = "MANUAL" }
+        };
+
+        var check = Aggregate(Source([run])).Checks.Single(item => item.Key == "ai-service-connectivity");
+        Assert.Equal(PublicStatusState.ATTENTION, check.State);
+        Assert.Equal(
+            ["AI 服务连通性 · GPT-5.5", "AI 服务连通性 · GPT-5.6 Sol", "AI 服务连通性 · GPT-5.6 Terra",
+             "AI 服务连通性 · GPT-5.6 Luna", "AI 服务连通性 · GPT-6 Astra"],
+            check.Steps.Where(step => step.Name != "证据校验").Select(step => step.Name).ToArray());
+        Assert.Equal(PublicStatusState.ATTENTION, check.Steps.Single(step => step.Name.EndsWith("Terra", StringComparison.Ordinal)).State);
+        Assert.Equal(PublicStatusState.UNKNOWN, check.Steps.Single(step => step.Name.EndsWith("Luna", StringComparison.Ordinal)).State);
+        Assert.Equal(PublicStatusState.UNKNOWN, check.Steps.Single(step => step.Name.EndsWith("Astra", StringComparison.Ordinal)).State);
+    }
+
+    [Fact]
     public void Full_check_blocked_before_skill_package_keeps_latest_independent_skill_result()
     {
         var batchEnded = Now.AddMinutes(30);

@@ -131,7 +131,7 @@ ProofBoard 的回归趋势和基线对比是 `/api/runs` 已提交历史的派�
 | --- | --- |
 | `schedule_id` | `automated-suite-v1` |
 | `plan_id` | `automated-suite.v1` |
-| 场景 | `service.blackbox.full-check-suite.v1`，完整 66 项批次（主线 46 项 + 命令隔离 4 + AI 连通性 1 + 技能包 14 + AI 编排 1）；要求认证浏览器 Session |
+| 场景 | `service.blackbox.full-check-suite.v1`，完整 70 项批次（主线 46 项 + 命令隔离 4 + AI 连通性 5 + 技能包 14 + AI 编排 1）；要求认证浏览器 Session |
 | 时区 | `Asia/Shanghai` |
 | cadence | `DAILY`（每日）、`WEEKDAYS`（工作日）、`HOURLY_WEEKDAYS`（工作日窗口内每小时）或 `HOURLY`（每天全天每小时） |
 | 默认 cadence / 触发时间 | `HOURLY` / `10:00`；两种小时 cadence 都以 `time_local` 的分钟为锚点，每 60 分钟一次；`10:00` 对 `HOURLY` 表示每个整点触发 |
@@ -166,7 +166,7 @@ ProofBoard 的回归趋势和基线对比是 `/api/runs` 已提交历史的派�
 
 除正式服务器场景外，`service.blackbox.ai-service-connectivity.v1` 登记了 Youngala
 `https://sub.youngala.com/v1/responses` 的只读连通性探测。探测固定使用
-`gpt-5.2` 与短文本“回复 OK”，禁用工具、联网、文件、图像和存储，超时 15 秒。
+`gpt-5.5`、`gpt-5.6-sol`、`gpt-5.6-terra`、`gpt-5.6-luna` 和 `gpt-6-astra` 与短文本“回复 OK”，禁用工具、联网、文件、图像和存储，串行、零重试；原 5.5 请求至少等待 30 秒，新增四个模型至少等待 90 秒。新增四模型统一使用官方支持的 `reasoning.effort=low` 作为 Sub2API 兼容探测档位（5.6 的官方最低档其实是 `none`）。任一模型未形成通过的终态，后续模型不继续发送，完整批次仍按原 fail-closed 规则处理。
 API Key 仅可通过本机 loopback 控制面配置，使用当前 Windows 用户 DPAPI 加密持久化在运行时目录，重启后由同一用户恢复；既不写入配置/运行证据，也不记录完整响应或 Prompt。清除接口同时清除内存值和持久化文件；无法解密或文件损坏时按未配置处理，结果通过既有运行状态映射为 `HEALTHY`、`ATTENTION` 或 `UNKNOWN`。
 
 当前 Registry 共 12 个场景。suite 保留 46 项冻结兼容形状，仅用于历史证据读取、轨道展示和离线验证器；公开 Foundation 则按 2.0 方案独立为 4 项。增量统一映射到唯一 2.0 方案的 `PLAN2-*` requirement，并在 evidence v2 中保存 `requirement_id`。客户端不能创建 case、修改方法或替换路径。

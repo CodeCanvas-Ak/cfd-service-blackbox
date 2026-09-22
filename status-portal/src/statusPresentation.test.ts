@@ -148,4 +148,29 @@ describe("status presentation", () => {
     expect(chain.map((item) => item.label)).toEqual(labels);
     for (const name of names) expect(JSON.stringify(chain)).not.toContain(name);
   });
+
+  it("shows each AI model result separately in the connectivity detail", () => {
+    const chain = buildCheckChain("ai-service-connectivity", [
+      { name: "AI 服务连通性 · GPT-5.5", state: "HEALTHY", explanation: "" },
+      { name: "AI 服务连通性 · GPT-5.6 Sol", state: "HEALTHY", explanation: "" },
+      { name: "AI 服务连通性 · GPT-5.6 Terra", state: "ATTENTION", explanation: "" },
+      { name: "AI 服务连通性 · GPT-5.6 Luna", state: "UNKNOWN", explanation: "" },
+      { name: "AI 服务连通性 · GPT-6 Astra", state: "UNKNOWN", explanation: "" },
+    ]);
+    expect(chain.map(({ label, state }) => [label, state])).toEqual([
+      ["GPT-5.5", "HEALTHY"], ["GPT-5.6 Sol", "HEALTHY"], ["GPT-5.6 Terra", "ATTENTION"],
+      ["GPT-5.6 Luna", "UNKNOWN"], ["GPT-6 Astra", "UNKNOWN"],
+    ]);
+  });
+
+  it("keeps failed evidence visible even when every AI model returned normally", () => {
+    const chain = buildCheckChain("ai-service-connectivity", [
+      { name: "AI 服务连通性 · GPT-5.5", state: "HEALTHY", explanation: "" },
+      { name: "AI 服务连通性 · GPT-5.6 Sol", state: "HEALTHY", explanation: "" },
+      { name: "证据校验", state: "ATTENTION", explanation: "" },
+    ]);
+    expect(chain.map(({ label, state }) => [label, state])).toEqual([
+      ["GPT-5.5", "HEALTHY"], ["GPT-5.6 Sol", "HEALTHY"], ["证据校验", "ATTENTION"],
+    ]);
+  });
 });
