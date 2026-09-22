@@ -218,7 +218,8 @@ public sealed record RunnerRunSource
     [JsonPropertyName("ended_at_utc")] public DateTimeOffset? EndedAtUtc { get; init; }
     [JsonPropertyName("duration_ms")] public long? DurationMs { get; init; }
     [JsonPropertyName("evidence_integrity")] public string? EvidenceIntegrity { get; init; }
-    [JsonPropertyName("observed_code")] public string? ObservedCode { get; init; }
+    [JsonIgnore] public string? ObservedCode { get; private set; }
+    [JsonPropertyName("observed_code")] private string? ObservedCodeWire { set => ObservedCode = value; }
     [JsonPropertyName("message")] public string? Message { get; init; }
     [JsonPropertyName("error_code")] public string? ErrorCode { get; init; }
     [JsonPropertyName("error_message")] public string? ErrorMessage { get; init; }
@@ -228,8 +229,11 @@ public sealed record RunnerRunSource
 
 public sealed record RunnerStepSource
 {
+    private string? observedCode;
     [JsonPropertyName("case_id")] public string? CaseId { get; init; }
     [JsonPropertyName("state")] public string? State { get; init; }
+    [JsonIgnore] public string? ObservedCode { get => observedCode; init => observedCode = value; }
+    [JsonInclude, JsonPropertyName("observed_code")] private string? ObservedCodeWire { set => observedCode = value; }
     [JsonPropertyName("started_at_utc")] public DateTimeOffset? StartedAtUtc { get; init; }
     [JsonPropertyName("ended_at_utc")] public DateTimeOffset? EndedAtUtc { get; init; }
     [JsonPropertyName("duration_ms")] public long? DurationMs { get; init; }

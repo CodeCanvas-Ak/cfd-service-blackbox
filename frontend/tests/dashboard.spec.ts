@@ -226,7 +226,7 @@ test("scheduled complete suite is configured once, discovered in the background,
   let runPosts = 0;
   let backgroundRunVisible = false;
   await page.route("**/api/status", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ service: "online", state: "READY", active_run_id: backgroundRunVisible ? scheduledRun.run_id : null }) }));
-  await page.route("**/api/scenarios", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([{ id: suiteId, title: "完整自动检查", is_suite: true, case_ids: Array.from({ length: 62 }, (_, index) => `case-${index + 1}`), enabled: true }]) }));
+  await page.route("**/api/scenarios", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([{ id: suiteId, title: "完整自动检查", is_suite: true, case_ids: Array.from({ length: 66 }, (_, index) => `case-${index + 1}`), enabled: true }]) }));
   await page.route(/\/api\/runs(?:\?.*)?$/, (route) => {
     if (route.request().method() === "POST") runPosts += 1;
     return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ runs: [], warnings: [] }) });

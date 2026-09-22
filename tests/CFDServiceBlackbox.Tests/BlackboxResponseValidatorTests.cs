@@ -162,6 +162,23 @@ public sealed class BlackboxResponseValidatorTests
     }
 
     [Fact]
+    public void Ai_orchestration_uses_raw_wire_order_when_data_only_frames_hide_terminal_index()
+    {
+        const string body = "data: {\"type\":\"command/run\",\"command_id\":\"revit.Copilot.Context.GetCurrentDocumentInfoCommand\",\"status\":\"completed\"}\n\n" +
+                            "data: {\"type\":\"command/run\",\"command_id\":\"revit.Copilot.Context.GetCurrentViewInfoCommand\",\"status\":\"completed\"}\n\n" +
+                            "data: {\"type\":\"assistant\",\"text\":\"完成\"}\n\n" +
+                            "event:done\n";
+
+        var result = BlackboxResponseValidator.Validate(
+            "A2-P016-ORCHESTRATION",
+            new BlackboxResponse(true, 200, "text/event-stream", body.Length, body),
+            expectedSecondCommandId: "revit.Copilot.Context.GetCurrentViewInfoCommand");
+
+        Assert.Equal(BlackboxRunState.PASSED, result.State);
+        Assert.Contains(result.Assertions, assertion => assertion.Name == "approved_command_order" && assertion.Passed);
+    }
+
+    [Fact]
     public void Ai_orchestration_rejects_third_command_run()
     {
         const string body = "event:message\ndata:{\"tool\":\"command/run\",\"arguments\":{\"command_id\":\"revit.Copilot.Context.GetCurrentDocumentInfoCommand\"},\"status\":\"completed\"}\n\n" +

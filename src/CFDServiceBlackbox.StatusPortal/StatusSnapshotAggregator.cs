@@ -433,20 +433,25 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
     {
         var monitorRun = latest?.RunFor(definition.ScenarioId);
         var directRun = sourceRuns
-            .Where(run => IsIndependentPublicRun(run) && IsRunForDefinition(definition, run))
+            .Where(run => IsUsableIndependentRun(definition, run))
             .OrderByDescending(run => run.EndedAtUtc ?? run.StartedAtUtc)
             .FirstOrDefault();
-        var scheduledState = StateForScheduled(definition, scheduledRun);
+        // A fail-closed full-check can stop before this component. In that
+        // case the newest scheduled run has no usable result for the card;
+        // project the newest scheduled run that actually exercised it instead
+        // of carrying an unrelated/previous failure forward.
+        var effectiveScheduledRun = LatestUsableScheduledRun(definition, sourceRuns, scheduledRun);
+        var scheduledState = StateForScheduled(definition, effectiveScheduledRun);
         var latestRun = new[]
             {
                 monitorRun,
                 directRun,
-                scheduledState == PublicStatusState.UNKNOWN ? null : scheduledRun
+                scheduledState == PublicStatusState.UNKNOWN ? null : effectiveScheduledRun
             }
             .Where(run => run is not null)
             .OrderByDescending(run => RunTime(run!))
             .FirstOrDefault();
-        var useScheduled = scheduledRun is not null && ReferenceEquals(latestRun, scheduledRun);
+        var useScheduled = effectiveScheduledRun is not null && ReferenceEquals(latestRun, effectiveScheduledRun);
         var useMonitor = monitorRun is not null && ReferenceEquals(latestRun, monitorRun);
         var state = useScheduled || (latestRun is not null && IsAcceptanceSuite(latestRun))
             ? StateForAcceptanceSuite(definition, latestRun)
@@ -591,7 +596,7 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
         if (IsAcceptanceSuite(source))
         {
             var durations = source.Steps
-                .Where(step => !string.IsNullOrWhiteSpace(step.CaseId) && AcceptanceSuiteCaseBelongsTo(definition, step.CaseId!))
+                .Where(step => !string.IsNullOrWhiteSpace(step.CaseId) && AcceptanceSuiteCaseBelongsTo(definition, step.CaseId!, source.ScenarioId))
                 .Select(step => step.DurationMs)
                 .ToArray();
             return durations.Length > 0 && durations.All(value => value.HasValue)
@@ -608,15 +613,20 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
         // scheduled) and expose the component cases in their step list. Map
         // those cases to the corresponding public check so a completed batch
         // is reflected consistently across all cards.
-        (IsAcceptanceSuite(run) && AcceptanceSuiteCaseBelongsTo(definition, caseId));
+        (IsAcceptanceSuite(run) && AcceptanceSuiteCaseBelongsTo(definition, caseId, run.ScenarioId));
 
-    private static bool AcceptanceSuiteCaseBelongsTo(PublicCheckDefinition definition, string caseId) => definition.Key switch
+    private static bool AcceptanceSuiteCaseBelongsTo(PublicCheckDefinition definition, string caseId, string? scenarioId = null) => definition.Key switch
     {
         "service-entry" => caseId.StartsWith("F3-", StringComparison.Ordinal),
         "install-update" => caseId.StartsWith("R1-", StringComparison.Ordinal),
         "agent-command" => caseId is "F3-P003-AGENT-STATE" or "F3-P004-PING" or "F3-P004-UNKNOWN-ACTION",
         "executor" => caseId.StartsWith("E3-", StringComparison.Ordinal),
-        "command-isolation" => caseId.StartsWith("C3-", StringComparison.Ordinal),
+        // The public "操作结果彼此独立" card is the parallel-command rail.
+        // Full-check batches execute its CC1 block; historical acceptance
+        // batches still project their C3 single-command contract here.
+        "command-isolation" => string.Equals(scenarioId, "service.blackbox.full-check-suite.v1", StringComparison.Ordinal)
+            ? caseId.StartsWith("CC1-", StringComparison.Ordinal)
+            : caseId.StartsWith("C3-", StringComparison.Ordinal),
         "ai-session" => caseId.StartsWith("A2-", StringComparison.Ordinal),
         "ai-service-connectivity" => caseId.StartsWith("AI-", StringComparison.Ordinal),
         "skill-package" => caseId.StartsWith("R2-", StringComparison.Ordinal),
@@ -627,11 +637,24 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
     {
         if (run is null) return PublicStatusState.UNKNOWN;
         if (run.State is "PENDING" or "RUNNING") return PublicStatusState.CHECKING;
-        var states = run.Steps
-            .Where(step => !string.IsNullOrWhiteSpace(step.CaseId) && AcceptanceSuiteCaseBelongsTo(definition, step.CaseId!))
+        var steps = run.Steps
+            .Where(step => !string.IsNullOrWhiteSpace(step.CaseId) && AcceptanceSuiteCaseBelongsTo(definition, step.CaseId!, run.ScenarioId))
+            .ToArray();
+        if (steps.Length == 0) return PublicStatusState.UNKNOWN;
+
+        // A full-check suite is fail-closed and stops after the first
+        // inconclusive stage. Later component steps are persisted as
+        // BLOCKED/PREVIOUS_RESULT_UNKNOWN, which means this component was
+        // not exercised; it must not overwrite a recent independent result
+        // or appear as a component failure in the public portal.
+        var exercisedSteps = steps
+            .Where(step => !IsPreviousResultUnknown(step))
+            .ToArray();
+        if (exercisedSteps.Length == 0) return PublicStatusState.UNKNOWN;
+
+        var states = exercisedSteps
             .Select(step => StateForStep(step.State))
             .ToArray();
-        if (states.Length == 0) return PublicStatusState.UNKNOWN;
         if (states.Contains(PublicStatusState.ATTENTION)) return PublicStatusState.ATTENTION;
         if (states.Contains(PublicStatusState.CHECKING)) return PublicStatusState.CHECKING;
         // A batch can fail in a later, unrelated component after this
@@ -644,6 +667,23 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             ? PublicStatusState.HEALTHY
             : PublicStatusState.ATTENTION;
     }
+
+    private static RunnerRunSource? LatestUsableScheduledRun(
+        PublicCheckDefinition definition,
+        IReadOnlyList<RunnerRunSource> sourceRuns,
+        RunnerRunSource? latestScheduledRun)
+    {
+        if (latestScheduledRun is not null && StateForScheduled(definition, latestScheduledRun) != PublicStatusState.UNKNOWN)
+            return latestScheduledRun;
+        return sourceRuns
+            .Where(IsCurrentScheduledRun)
+            .OrderByDescending(RunTime)
+            .FirstOrDefault(run => StateForScheduled(definition, run) != PublicStatusState.UNKNOWN);
+    }
+
+    private static bool IsPreviousResultUnknown(RunnerStepSource step) =>
+        string.Equals(step.State?.Trim(), "BLOCKED", StringComparison.OrdinalIgnoreCase) &&
+        (step.ObservedCode?.Trim().StartsWith("PREVIOUS_", StringComparison.OrdinalIgnoreCase) == true);
 
     private static PublicStatusState StateForAcceptanceSuite(PublicCheckDefinition definition, RunnerRunSource? run) =>
         run is not null && IsAcceptanceSuite(run) ? StateForScheduled(definition, run) : PublicStatusState.UNKNOWN;
@@ -920,13 +960,17 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
         string.Equals(run.Provenance?.RunOrigin, "MANUAL", StringComparison.Ordinal) &&
         PublicCheckCatalog.All.Any(definition => IsRunForDefinition(definition, run));
 
+    private static bool IsUsableIndependentRun(PublicCheckDefinition definition, RunnerRunSource run) =>
+        IsIndependentPublicRun(run) && IsRunForDefinition(definition, run) &&
+        (!IsAcceptanceSuite(run) || StateForScheduled(definition, run) != PublicStatusState.UNKNOWN);
+
     private static bool IsRunForDefinition(PublicCheckDefinition definition, RunnerRunSource run) =>
         string.Equals(definition.ScenarioId, run.ScenarioId, StringComparison.Ordinal) ||
         (string.Equals(definition.ScenarioId, "service.blackbox.ai-command-orchestration.v1", StringComparison.Ordinal) &&
          string.Equals(run.ScenarioId, "service.blackbox.ai-command-orchestration.v2", StringComparison.Ordinal)) ||
         (IsAcceptanceSuite(run) && run.Steps.Any(step =>
             !string.IsNullOrWhiteSpace(step.CaseId) &&
-            AcceptanceSuiteCaseBelongsTo(definition, step.CaseId!)));
+            AcceptanceSuiteCaseBelongsTo(definition, step.CaseId!, run.ScenarioId)));
 
     private static bool IsAcceptanceSuite(RunnerRunSource run) =>
         string.Equals(run.ScenarioId, "service.blackbox.acceptance-suite.v1", StringComparison.Ordinal) ||

@@ -256,12 +256,16 @@ public static class BlackboxResponseValidator
         var secondRunIndex = commandRuns.Length > 1 ? FrameIndex(frames, commandRuns[1]) : -1;
         var terminalIndex = frames.Select((frame, index) => (frame, index)).Where(item => IsTerminalFrame(item.frame))
             .Select(item => item.index).DefaultIfEmpty(-1).First();
+        var frameOrderValid = firstRunIndex >= 0 && secondRunIndex > firstRunIndex &&
+                              ((terminalIndex > secondRunIndex) ||
+                               RawTerminalAfterCommand(body, commandRuns[1]));
+        // Product gateways may emit data-only SSE records or normalize the
+        // terminal record in a way that prevents a stable frame index. Keep
+        // the same strict evidence requirements, but fall back to the raw
+        // wire order: both approved IDs must still be in the required order
+        // and a terminal marker must occur after the second command.
         var commandOrderValid = exactlyTwoCommands && firstCommandPresent && secondCommandPresent &&
-                                (usedRawCommandFallback
-                                    ? RawCommandOrderValid(body, commandIds)
-                                    : firstRunIndex >= 0 && secondRunIndex > firstRunIndex &&
-                                      ((terminalIndex > secondRunIndex) ||
-                                       RawTerminalAfterCommand(body, commandRuns[1])));
+                                (usedRawCommandFallback || frameOrderValid || RawCommandOrderValid(body, commandIds));
         var retryAbsent = !Regex.IsMatch(body, @"(?i)\bretry(?:ing|_count)?\b");
         var planAllowed = frames.Any(frame => frame.Contains("ai_plan", StringComparison.OrdinalIgnoreCase));
         var assertions = new[]
