@@ -1,6 +1,6 @@
 # 下一会话交接
 
-更新时间：2026-09-22（Asia/Shanghai）
+更新时间：2026-09-22 18:05（Asia/Shanghai）
 
 本文件只保存下一次接手所需的当前现场、授权边界、未闭环事项和权威文档入口。历史过程、完整测试输出和旧 run 详情留在 Git、`runtime/` 证据及 rollout summary 中，不在这里重复堆积。
 
@@ -14,9 +14,9 @@
 
 ## 2. 当前代码与本机运行态
 
-- 当前分支：`codex/ai-multi-model-connectivity`（从本机已有的 `codex/fix-scheduled-component-status` 分支续接；该分支比本机 `main` 领先 5 个提交）。默认交付方式仍是本地验证和提交，未明确要求时不 push、建 PR 或合并。
+- 当前分支：`codex/ai-multi-model-connectivity`（从本机已有的 `codex/fix-scheduled-component-status` 分支续接；当前 topic 基于 `main`，具体领先提交数以 Git 实测为准）。默认交付方式仍是本地验证和提交，未明确要求时不 push、建 PR 或合并。
 - 工作区：五模型 AI 连通性检查已在本分支；本轮使 `#ai-status` 分别展示五模型的最近结果、逐次历史和整体结果，提交后以 `git status` 实测为准。保留现有 `runtime/` 和历史证据。
-- `127.0.0.1:43120` 和 `127.0.0.1:43121` 当前均为本项目监听；后端 `/api/status` 为 `READY`，无 active run。
+- `127.0.0.1:43120` 和 `127.0.0.1:43121` 当前均为本项目监听；后端 `/api/status` 为 `READY`，无 active run。搬动位置后发现两进程曾停止，统一根目录启动脚本已恢复；当前以太网 IPv4 为 `10.30.1.127/24`，网关为 `10.30.1.254`，门户 DNS A 记录已解析到该地址。
 - 当前状态门户总览为 `ATTENTION`，覆盖 `8/8`；AI 连通性最近一次独立运行未形成完整终态，其余状态以实时接口为准。`ATTENTION` 不是代码构建失败，也不是正式切流结论。
 - 43121 已从本项目进程重启为本轮版本；只读实测 2026-09-22 15:00:54 整批为 `ATTENTION`（AI 会话链路需关注），服务入口与 AI 连通性单项均为 `HEALTHY`，单项历史逐次行均显示正常。近 14 天八项历史的每日次数与逐次列表对账无差异；没有“整行需关注但展开全正常”的记录。整批失败且八项均正常时另列“本次运行结果”需关注，不放宽整批判定。
 - 逐模型门户已重启并只读实测：最新批次 GPT-5.5、5.6 Sol/Terra/Luna 为 `HEALTHY`，GPT-6 Astra 为 `ATTENTION`；五条模型历史和 Astra 当日逐次弹窗均已在浏览器出现。往期缺项/前序阻断保持 `UNKNOWN`，不篡改历史模型名称或删除旧检测证据。
@@ -32,6 +32,7 @@
 ## 4. 当前企业门户现场
 
 - 企业入口：`https://CDJXZA000766573.lhwork.net:8443/`，IIS 站点为 `CFD Status Dev`，upstream 为本机 `127.0.0.1:43121`。
+- 本机复核：企业入口首页和 `/api/quick-test/status` 均返回 `200`；未登记的 `/api/status` 返回 `404`；从网卡地址直连 `10.30.1.127:43120/43121` 失败，回环控制面仍未对内网暴露。
 - 2026-09-21 已修复该站点 `C:\inetpub\cfd-status-dev\web.config`：补齐 `GET /api/quick-test/status`、空请求体 `POST /api/quick-test` 和 GUID `GET /api/runs/{runId}` 三条固定代理规则，并保持未知路径/其他写方法拒绝。
 - 现场复核：`GET /api/quick-test/status` 返回 `200`；带请求体的 `POST /api/quick-test` 进入应用并返回合同规定的 `400`，未创建运行；未登记的其他 POST 仍为 `405`。
 - 本轮没有发送零请求体 POST，因此没有因修复动作新建完整检查。用户刷新页面后可使用“一键测试”。
