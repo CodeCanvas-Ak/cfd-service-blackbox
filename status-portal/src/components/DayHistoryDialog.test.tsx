@@ -183,6 +183,81 @@ describe("DayHistoryDialog", () => {
     expect(screen.queryByText("SSO 登录认证")).not.toBeInTheDocument();
   });
 
+  it.each(["service-entry", "ai-service-connectivity"] as const)(
+    "uses the %s result, not the whole batch result, for a selected check run",
+    (selectedCheckKey) => {
+      const name = selectedCheckKey === "service-entry" ? "服务入口" : "AI 服务连通性";
+      render(<DayHistoryDialog
+        day={selectedDay}
+        checks={checks}
+        authenticatedBrowser={null}
+        selectedCheckKey={selectedCheckKey}
+        includeAi
+        historyRuns={[{
+          started_at_utc: "2026-09-07T07:00:00Z",
+          ended_at_utc: "2026-09-07T07:05:00Z",
+          state: "ATTENTION",
+          checks: [
+            { key: selectedCheckKey, name, state: "HEALTHY" },
+            { key: "ai-session", name: "Agent 与命令", state: "ATTENTION" },
+          ],
+        }]}
+        stale={false}
+        onClose={() => undefined}
+      />);
+
+      const run = document.querySelector(".day-history-run") as HTMLElement;
+      expect(within(run.querySelector("summary") as HTMLElement).getByText("正常")).toBeInTheDocument();
+      fireEvent.click(run.querySelector("summary") as HTMLElement);
+      expect(within(run).getAllByText("正常")).toHaveLength(2);
+      expect(within(run).queryByText("需关注")).not.toBeInTheDocument();
+    },
+  );
+
+  it("keeps a selected failing check visible when the whole batch passed", () => {
+    render(<DayHistoryDialog
+      day={selectedDay}
+      checks={checks}
+      authenticatedBrowser={null}
+      selectedCheckKey="service-entry"
+      historyRuns={[{
+        started_at_utc: "2026-09-07T07:00:00Z",
+        ended_at_utc: "2026-09-07T07:05:00Z",
+        state: "HEALTHY",
+        checks: [{ key: "service-entry", name: "服务入口", state: "ATTENTION" }],
+      }]}
+      stale={false}
+      onClose={() => undefined}
+    />);
+
+    const run = document.querySelector(".day-history-run") as HTMLElement;
+    expect(within(run.querySelector("summary") as HTMLElement).getByText("需关注")).toBeInTheDocument();
+  });
+
+  it("explains a batch warning when all component checks are healthy", () => {
+    render(<DayHistoryDialog
+      day={selectedDay}
+      checks={checks}
+      authenticatedBrowser={null}
+      historyRuns={[{
+        started_at_utc: "2026-09-07T07:00:00Z",
+        ended_at_utc: "2026-09-07T07:05:00Z",
+        state: "ATTENTION",
+        checks: [
+          { key: "service-entry", name: "服务入口", state: "HEALTHY" },
+          { key: "batch-result", name: "本次运行结果", state: "ATTENTION" },
+        ],
+      }]}
+      stale={false}
+      onClose={() => undefined}
+    />);
+
+    const run = document.querySelector(".day-history-run") as HTMLElement;
+    fireEvent.click(run.querySelector("summary") as HTMLElement);
+    expect(within(run).getByText("本次运行结果")).toBeInTheDocument();
+    expect(within(run).getAllByText("需关注")).toHaveLength(2);
+  });
+
   it("labels an untested selected check as untested instead of unknown", () => {
     render(<DayHistoryDialog
       day={selectedDay}

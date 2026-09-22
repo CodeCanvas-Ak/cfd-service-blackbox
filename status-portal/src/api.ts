@@ -58,7 +58,7 @@ export interface StatusHistoryDay {
 }
 
 export interface StatusHistoryRunCheck {
-  key: CheckKey | "sso-authentication";
+  key: CheckKey | "sso-authentication" | "batch-result";
   name: string;
   state: PublicState;
 }
@@ -180,7 +180,7 @@ export const CHECK_KEYS = [
 export type CheckKey = (typeof CHECK_KEYS)[number];
 
 const CHECK_KEY_SET = new Set<string>(CHECK_KEYS);
-const HISTORY_CHECK_KEY_SET = new Set<string>([...CHECK_KEYS, "sso-authentication"]);
+const HISTORY_CHECK_KEY_SET = new Set<string>([...CHECK_KEYS, "sso-authentication", "batch-result"]);
 
 function assertOk(response: Response): Response {
   if (!response.ok) {

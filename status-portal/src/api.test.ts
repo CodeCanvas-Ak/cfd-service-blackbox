@@ -105,6 +105,28 @@ describe("public API client", () => {
     });
   });
 
+  it("accepts a batch-level warning alongside public check results", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        ...validOverview(),
+        history_runs: [{
+          started_at_utc: "2026-09-07T01:00:00Z",
+          ended_at_utc: "2026-09-07T01:01:00Z",
+          state: "ATTENTION",
+          checks: [
+            { key: "service-entry", name: "服务入口", state: "HEALTHY" },
+            { key: "batch-result", name: "本次运行结果", state: "ATTENTION" },
+          ],
+        }],
+      }),
+    } as Response);
+
+    await expect(getStatusOverview()).resolves.toMatchObject({
+      history_runs: [{ checks: [expect.anything(), { key: "batch-result" }] }],
+    });
+  });
+
   it.each([
     "Pass",
     "Fail",
