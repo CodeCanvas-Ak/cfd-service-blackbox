@@ -174,6 +174,8 @@ describe("status portal", () => {
     expect(screen.getByRole("button", { name: "查看技能包可用性详情" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "查看SSO 登录认证详情" })).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: /^查看.+详情$/ })).toHaveLength(8);
+    expect(screen.queryByText("入口响应符合固定检查要求。")).not.toBeInTheDocument();
+    expect(screen.queryByText("登录认证已完成。")).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "AI 服务连通性" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "查看详细" })).toHaveAttribute("href", "#ai-status");
     expect(screen.getByText("八项检查来自同一完整批次，时间统一更新。")).toBeInTheDocument();
@@ -196,9 +198,13 @@ describe("status portal", () => {
     const dialog = screen.getByRole("dialog", { name: "SSO 登录认证" });
     expect(within(dialog).getByText("确认受保护入口可访问、登录身份有效，并验证固定文字 AI 会话链路。")).toBeInTheDocument();
     expect(within(dialog).getByText("登录认证正常")).toBeInTheDocument();
+    expect(within(dialog).getByText("本次检查链路")).toBeInTheDocument();
     expect(within(dialog).getByText("认证环境已配置")).toBeInTheDocument();
     expect(within(dialog).getByText("受保护入口可访问")).toBeInTheDocument();
     expect(within(dialog).getByText("登录身份已认证")).toBeInTheDocument();
+    expect(within(dialog).getByText("固定文字 AI 会话探测")).toBeInTheDocument();
+    expect(dialog).not.toHaveTextContent("SSO 登录身份已确认，固定文字 AI 会话探测通过。");
+    expect(dialog).not.toHaveTextContent("验收批次中本项检查已通过，且证据已验证。");
     expect(dialog).toHaveTextContent("固定文字 AI 会话链路");
     expect(dialog).not.toHaveTextContent(/Provider|API key/i);
     expect(within(dialog).queryByRole("button", { name: /执行|保存|编辑/ })).not.toBeInTheDocument();
@@ -243,6 +249,7 @@ describe("status portal", () => {
     fireEvent.click(within(chainItem as HTMLElement).getByText("正式入口可访问"));
     expect(checkContent).not.toBeVisible();
     expect(within(dialog).queryByText("最近一次检查获得了预期响应。")).not.toBeInTheDocument();
+    expect(within(dialog).queryByText("入口响应符合固定检查要求。")).not.toBeInTheDocument();
     expect(within(dialog).queryByText("HTTP 成功响应")).not.toBeInTheDocument();
     expect(within(dialog).queryByText("断言满足。")).not.toBeInTheDocument();
     expect(within(dialog).queryByText(/run|scenario|token/i)).not.toBeInTheDocument();

@@ -65,7 +65,8 @@ describe("AuthenticatedBrowserStatus", () => {
 
     expect(screen.getByText("登录认证正常")).toBeInTheDocument();
     expect(screen.getByText("SSO 登录认证")).toBeInTheDocument();
-    expect(screen.getByText("SSO 登录身份已确认，固定文字 AI 会话探测通过。")).toBeInTheDocument();
+    expect(screen.getByText("登录认证已完成。")).toBeInTheDocument();
+    expect(screen.queryByText("SSO 登录身份已确认，固定文字 AI 会话探测通过。")).not.toBeInTheDocument();
     expect(screen.queryByText(/固定文字 AI 流程/)).not.toBeInTheDocument();
     expect(screen.queryByText("Provider / Model / API key 输入")).not.toBeInTheDocument();
   });
@@ -80,7 +81,8 @@ describe("AuthenticatedBrowserStatus", () => {
     }} stale={false} />);
 
     expect(screen.getByText("登录认证正常")).toBeInTheDocument();
-    expect(screen.getByText("SSO 登录身份已确认；固定文字 AI 会话探测需关注。")).toBeInTheDocument();
+    expect(screen.getByText("登录认证已完成。")).toBeInTheDocument();
+    expect(screen.queryByText("SSO 登录身份已确认；固定文字 AI 会话探测需关注。")).not.toBeInTheDocument();
   });
 
   it("shows an unknown result when authentication is not configured", () => {
