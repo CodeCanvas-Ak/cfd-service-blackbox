@@ -743,9 +743,7 @@ a:focus-visible {
   line-height: 1.65;
 }
 
-.metric-card,
-.round-list,
-.empty-state {
+.metric-card {
   border: 1px solid var(--line);
   background: var(--surface);
 }
@@ -780,59 +778,6 @@ a:focus-visible {
   color: var(--muted);
   font-size: 12px;
   line-height: 1.55;
-}
-
-.recent-section {
-  display: grid;
-}
-
-.round-list {
-  overflow: hidden;
-  margin: 0;
-  padding: 0;
-  border-radius: 16px;
-  list-style: none;
-}
-
-.round-list li {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 14px;
-  padding: 15px 18px;
-  border-bottom: 1px solid #edf0ed;
-}
-
-.round-list li:last-child { border-bottom: 0; }
-
-.round-number {
-  display: grid;
-  width: 28px;
-  height: 28px;
-  place-items: center;
-  border-radius: 9px;
-  color: #69766e;
-  background: #f0f3f0;
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.round-copy {
-  display: grid;
-  min-width: 0;
-  gap: 4px;
-}
-
-.round-copy strong { font-size: 13px; font-variant-numeric: tabular-nums; }
-.round-copy span { color: var(--muted); font-size: 12px; }
-
-.empty-state {
-  margin: 0;
-  padding: 24px;
-  border-radius: 16px;
-  color: var(--muted);
-  font-size: 14px;
-  text-align: center;
 }
 
 .dialog-backdrop {
@@ -1295,8 +1240,6 @@ a:focus-visible {
   .authentication-summary { grid-template-columns: 1fr; }
   .authentication-summary-meta { justify-items: start; }
   .stale-notice { align-items: flex-start; flex-direction: column; }
-  .round-list li { grid-template-columns: auto minmax(0, 1fr); }
-  .round-list .state-mark { grid-column: 2; }
   .dialog-backdrop { align-items: end; padding: 0; }
   .detail-dialog {
     width: 100%;
