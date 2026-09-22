@@ -404,31 +404,14 @@ describe("status portal", () => {
     expect(screen.getByText("正在更新")).toBeInTheDocument();
   });
 
-  it("shows an explicit empty state when there are no recent rounds", async () => {
+  it("does not render the redundant recent-completion section", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse({ ...overview, recent_rounds: [], scheduled_plan: null }));
 
     render(<App />);
 
-    expect(await screen.findByText("暂无已完成且结果明确的检查记录。")).toBeInTheDocument();
-  });
-
-  it("does not present incomplete unknown monitor rounds as completed checks", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse({
-      ...overview,
-      scheduled_plan: null,
-      recent_rounds: [{
-        state: "UNKNOWN",
-        checked_at_utc: "2026-09-11T01:42:12Z",
-        duration_ms: null,
-        covered_checks: 2,
-        total_checks: 8,
-      }],
-    }));
-
-    render(<App />);
-
-    expect(await screen.findByText("暂无已完成且结果明确的检查记录。")).toBeInTheDocument();
-    expect(screen.queryByText("2 / 8 项 · 暂无")).not.toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "八项基础检查结果" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "最近完成的检查" })).not.toBeInTheDocument();
+    expect(screen.queryByText("近期记录")).not.toBeInTheDocument();
   });
 
   it("keeps a completed scheduled run visible when it needs attention", async () => {
@@ -450,8 +433,7 @@ describe("status portal", () => {
     const latestCompleteCard = screen.getByText("最近一次检查").closest("article");
     expect(within(latestCompleteCard as HTMLElement).getByText("2026/09/14 12:00:07", { selector: "strong" })).toBeInTheDocument();
     expect(screen.getByText("结果：需关注")).toBeInTheDocument();
-    expect(screen.getByText("2026/09/14 12:00:07 · 8 / 8 项 · 暂无")).toBeInTheDocument();
-    expect(screen.getAllByText("需关注").length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText("2026/09/14 12:00:07 · 8 / 8 项 · 暂无")).not.toBeInTheDocument();
   });
 
   it("does not turn unavailable runtime and evidence into an attention conclusion", async () => {

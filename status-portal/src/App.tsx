@@ -21,7 +21,7 @@ import { DayHistoryDialog, type DayHistoryCheckKey } from "./components/DayHisto
 import { HistoryBar } from "./components/HistoryBar";
 import { PortalSkeleton } from "./components/PortalSkeleton";
 import { StateMark } from "./components/StateMark";
-import { checkSourceLabel, CHECK_NAMES, formatDateTime, formatDuration, STATE_PRESENTATION, toShanghaiDateKey } from "./statusPresentation";
+import { checkSourceLabel, CHECK_NAMES, formatDateTime, STATE_PRESENTATION, toShanghaiDateKey } from "./statusPresentation";
 import { useStatusOverview } from "./useStatusOverview";
 
 const UNKNOWN_CHECK = (key: CheckKey): CheckSummary => ({
@@ -476,30 +476,6 @@ export function App() {
   const authenticatedResultCount = data.authenticated_browser && loginState(data.authenticated_browser) !== "UNKNOWN" ? 1 : 0;
   const resultCoverage = data.covered_checks + authenticatedResultCount;
   const totalResultCount = data.total_checks + 1;
-  const recentRounds = (() => {
-    const rounds = [...data.recent_rounds];
-    // Scheduled runs are the canonical full-suite result. Older snapshots may
-    // not include them in recent_rounds, so add the latest one for continuity.
-    if (terminalScheduledPlan?.checked_at_utc && !rounds.some((round) => round.checked_at_utc === terminalScheduledPlan.checked_at_utc)) {
-      rounds.push({
-        state: terminalScheduledPlan.state,
-        checked_at_utc: terminalScheduledPlan.checked_at_utc,
-        duration_ms: null,
-        covered_checks: data.covered_checks,
-        total_checks: data.total_checks,
-      });
-    }
-    return rounds
-      .sort((left, right) => (right.checked_at_utc ?? "").localeCompare(left.checked_at_utc ?? ""))
-      .slice(0, 5);
-  })();
-  const meaningfulRecentRounds = recentRounds.filter((round) => round.state !== "UNKNOWN");
-  const recentRoundNameByTimestamp = new Map(
-    checks
-      .filter((check) => check.checked_at_utc)
-      .map((check) => [check.checked_at_utc as string, CHECK_NAMES[check.key]]),
-  );
-
   return (
     <div className="portal-shell">
       <SiteHeader onQuickTest={() => void runQuickTest()} quickTestDisabled={quickTestDisabled} quickTestLabel={quickTestLabel} quickTestBusy={quickTestState !== "idle"} refreshing={refreshing} />
@@ -565,31 +541,6 @@ export function App() {
           stale={stale}
           onDayClick={(day, selectedCheckKey) => setSelectedHistory({ day, selectedCheckKey })}
         />
-
-        <section className="recent-section" aria-labelledby="recent-title">
-          <div className="section-heading">
-            <div>
-              <p className="eyebrow">近期记录</p>
-              <h2 id="recent-title">最近完成的检查</h2>
-            </div>
-          </div>
-          {meaningfulRecentRounds.length === 0 ? (
-            <p className="empty-state">暂无已完成且结果明确的检查记录。</p>
-          ) : (
-            <ol className="round-list">
-              {meaningfulRecentRounds.map((round, index) => (
-                <li key={`${round.checked_at_utc ?? "unknown"}-${index}`}>
-                  <span className="round-number">{index + 1}</span>
-                  <div className="round-copy">
-                    <strong>{recentRoundNameByTimestamp.get(round.checked_at_utc ?? "") ?? "综合检查"}</strong>
-                    <span>{formatDateTime(round.checked_at_utc)} · {round.covered_checks} / {round.total_checks} 项 · {formatDuration(round.duration_ms)}</span>
-                  </div>
-                  <StateMark state={stale ? "UNKNOWN" : round.state} compact />
-                </li>
-              ))}
-            </ol>
-          )}
-        </section>
 
       </main>
 
