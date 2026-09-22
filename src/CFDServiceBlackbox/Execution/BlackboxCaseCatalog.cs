@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using CFDServiceBlackbox.Configuration;
 using CFDServiceBlackbox.Models;
 using CFDServiceBlackbox.Transport;
@@ -26,19 +28,39 @@ public static class BlackboxCaseCatalog
     private static BlackboxRequest Get(string path, BlackboxOptions options, BlackboxAuthority authority = BlackboxAuthority.ApprovedFqdn) =>
         new(HttpMethod.Get, path, null, false, options.RequestTimeoutSeconds, Authority: authority);
 
+    // Keep the original case ID for historical evidence. Each additional model
+    // has its own terminal result while sharing the same fixed, no-tool probe.
+    public static IReadOnlyDictionary<string, (string Model, string? Effort)> AiConnectivityModels { get; } =
+        new Dictionary<string, (string, string?)>(StringComparer.Ordinal)
+        {
+            ["AI-P021-CONNECTIVITY"] = ("gpt-5.5", null),
+            ["AI-P021-GPT-5-6-SOL"] = ("gpt-5.6-sol", "low"),
+            ["AI-P021-GPT-5-6-TERRA"] = ("gpt-5.6-terra", "low"),
+            ["AI-P021-GPT-5-6-LUNA"] = ("gpt-5.6-luna", "low"),
+            ["AI-P021-GPT-6-ASTRA"] = ("gpt-6-astra", "low")
+        };
+
     public static IReadOnlyList<BlackboxCase> AiConnectivityCases { get; } =
-    [
-        new("AI-P021-CONNECTIVITY", HttpMethod.Post, "/v1/responses", "AI 服务连通性",
+        AiConnectivityModels.Select(entry => new BlackboxCase(
+            entry.Key, HttpMethod.Post, "/v1/responses", $"AI 服务连通性 · {entry.Value.Model}",
             o => new BlackboxRequest(HttpMethod.Post, "/v1/responses",
-                "{\"model\":\"gpt-5.5\",\"input\":\"回复 OK\",\"max_output_tokens\":8,\"stream\":false}",
-                // AI Responses may take longer to emit a terminal frame than
-                // ordinary HTTP probes. Keep the wait finite and fail-closed,
-                // but do not let the generic five-second probe budget cut off
-                // this fixed connectivity contract prematurely.
-                false, Math.Max(o.RequestTimeoutSeconds, 30), CaptureBody: true, Authority: BlackboxAuthority.ApprovedAiService),
+                JsonSerializer.Serialize(new
+                {
+                    model = entry.Value.Model,
+                    input = "回复 OK",
+                    // Reasoning tokens count toward this ceiling; leave room
+                    // for a short terminal answer at minimum effort.
+                    max_output_tokens = entry.Value.Effort is null ? 8 : 64,
+                    stream = false,
+                    reasoning = entry.Value.Effort is null ? null : new { effort = entry.Value.Effort }
+                }, new JsonSerializerOptions { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull }),
+                // New model routes get a larger, still finite observation
+                // window; the original 5.5 contract keeps its 30s floor.
+                false, Math.Max(o.RequestTimeoutSeconds, entry.Value.Effort is null ? 30 : 90),
+                CaptureBody: true, Authority: BlackboxAuthority.ApprovedAiService),
             o => o.HasAiConnectivityAccess,
-            "AI_CONNECTIVITY_NOT_CONFIGURED", "未登记 Youngala Responses 入口或未启用 AI 连通性测试。")
-    ];
+            "AI_CONNECTIVITY_NOT_CONFIGURED", "未登记 Youngala Responses 入口或未启用 AI 连通性测试。"))
+        .ToArray();
 
     public static IReadOnlyList<BlackboxCase> FoundationCases { get; } =
     [
@@ -214,7 +236,7 @@ public static class BlackboxCaseCatalog
             AgentCommandSurfaceCases,
             ["PLAN2-6.3", "PLAN2-9.1"],
             "AGENT_COMMAND_SURFACE_V1_FIXED_READ_ONLY", requiresAuthenticatedBrowserSession: true),
-        Scenario(BlackboxScenarioIds.AiConnectivity, "AI 服务连通性", "Youngala Responses API gpt-5.5 连通性",
+        Scenario(BlackboxScenarioIds.AiConnectivity, "AI 服务连通性", "Youngala Responses API 五个固定模型连通性",
             "仅发送固定短文本，验证 API Key、模型路由与 Responses 请求链路；禁用工具、联网、文件和图像能力。",
             AiConnectivityCases, ["PLAN2-AI-01"], "AI_CONNECTIVITY_RESPONSES_READ_ONLY")
     ];

@@ -154,6 +154,71 @@ public sealed class BlackboxExecutionTests
     }
 
     [Fact]
+    public async Task Ai_connectivity_runs_five_fixed_models_in_order_without_retry()
+    {
+        var testRoot = NewTempRoot();
+        try
+        {
+            var options = new BlackboxOptions();
+            options.Normalize();
+            using var keys = new InMemoryAiApiKeyStore();
+            keys.Set("fixture-only");
+            var transport = new FakeBlackboxTransport(request =>
+            {
+                using var payload = System.Text.Json.JsonDocument.Parse(request.JsonBody!);
+                var model = payload.RootElement.GetProperty("model").GetString();
+                return TestResponses.Json(200, $"{{\"id\":\"fixture\",\"model\":\"{model}\",\"output\":[{{\"type\":\"message\"}}]}}");
+            });
+            var store = new BlackboxEvidenceStore(testRoot);
+            await store.InitializeAsync();
+            var executor = new BlackboxScenarioExecutor(options, store, transport, aiApiKeyStore: keys);
+            var run = NewRun(BlackboxScenarioIds.AiConnectivity);
+
+            var outcome = await executor.ExecuteAsync(run);
+
+            Assert.Equal(BlackboxRunState.PASSED, outcome.State);
+            Assert.Equal(BlackboxCaseCatalog.AiConnectivityCases.Select(item => item.CaseId), run.Steps.Select(step => step.CaseId));
+            Assert.All(run.Steps, step => Assert.Equal(BlackboxRunState.PASSED, step.State));
+            Assert.Equal(5, transport.Requests.Count);
+        }
+        finally { TryDelete(testRoot); }
+    }
+
+    [Fact]
+    public async Task Ai_connectivity_stops_after_unknown_model_result()
+    {
+        var testRoot = NewTempRoot();
+        try
+        {
+            var options = new BlackboxOptions();
+            options.Normalize();
+            using var keys = new InMemoryAiApiKeyStore();
+            keys.Set("fixture-only");
+            var transport = new FakeBlackboxTransport(request =>
+            {
+                using var payload = System.Text.Json.JsonDocument.Parse(request.JsonBody!);
+                var model = payload.RootElement.GetProperty("model").GetString();
+                return model == "gpt-5.6-sol"
+                    ? new BlackboxResponse(false, null, null, 0, string.Empty, FailureCode: "TARGET_TIMEOUT")
+                    : TestResponses.Json(200, $"{{\"id\":\"fixture\",\"model\":\"{model}\",\"output\":[{{\"type\":\"message\"}}]}}");
+            });
+            var store = new BlackboxEvidenceStore(testRoot);
+            await store.InitializeAsync();
+            var executor = new BlackboxScenarioExecutor(options, store, transport, aiApiKeyStore: keys);
+            var run = NewRun(BlackboxScenarioIds.AiConnectivity);
+
+            var outcome = await executor.ExecuteAsync(run);
+
+            Assert.Equal(BlackboxRunState.INCONCLUSIVE, outcome.State);
+            Assert.Equal(2, transport.Requests.Count);
+            Assert.Equal(BlackboxRunState.PASSED, run.Steps[0].State);
+            Assert.Equal(BlackboxRunState.INCONCLUSIVE, run.Steps[1].State);
+            Assert.All(run.Steps.Skip(2), step => Assert.Equal("PREVIOUS_RESULT_UNKNOWN", step.ObservedCode));
+        }
+        finally { TryDelete(testRoot); }
+    }
+
+    [Fact]
     public async Task Acceptance_suite_stops_after_a_failed_stage()
     {
         var testRoot = NewTempRoot();
@@ -662,7 +727,11 @@ public sealed class BlackboxExecutionTests
         if (request.Path == "/api/commands/execute")
             return TestResponses.Json(200, """{"ok":true,"wait":true,"request_id":"request-single","result":{"status":"completed","content":[{"document_title":"test","revit_version":"2019","active_view":"Level 1"}]}}""");
         if (request.Path == "/v1/responses")
-            return TestResponses.Json(200, """{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"OK"}]}]}""");
+        {
+            using var payload = System.Text.Json.JsonDocument.Parse(request.JsonBody!);
+            var model = payload.RootElement.GetProperty("model").GetString();
+            return TestResponses.Json(200, $"{{\"id\":\"resp-fixture\",\"model\":\"{model}\",\"status\":\"completed\",\"output\":[{{\"type\":\"message\",\"content\":[{{\"type\":\"output_text\",\"text\":\"OK\"}}]}}]}}");
+        }
         if (request.Path == "/api/chat/stream")
             return new BlackboxResponse(true, 200, "text/event-stream", 128,
                 "event:message\ndata:{\"tool\":\"command/run\",\"arguments\":{\"command_id\":\"GetCurrentDocumentInfoCommand\",\"args\":{}},\"status\":\"completed\"}\n\nevent:message\ndata:{\"tool\":\"command/run\",\"arguments\":{\"command_id\":\"revit.command.1\",\"args\":{}},\"status\":\"completed\"}\n\nevent:conversation_id\ndata:{\"conversation_id\":\"conv-suite\"}\n\nevent:done\ndata:{}\n\n");

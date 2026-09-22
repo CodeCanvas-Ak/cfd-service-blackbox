@@ -204,6 +204,18 @@ function unassignedCheckLabel(checkKey: CheckKey): string {
 }
 
 export function buildCheckChain(checkKey: CheckKey, steps: CheckStep[]): CheckChainItem[] {
+  if (checkKey === "ai-service-connectivity" && steps.some((step) => step.name.startsWith("AI 服务连通性 · "))) {
+    const models = steps
+      .filter((step) => step.name.startsWith("AI 服务连通性 · "))
+      .map((step) => ({
+        label: step.name.split(" · ")[1],
+        state: step.state,
+        contents: ["检查固定文字请求能否送达该模型，并形成可验证的完成结果。"],
+      }));
+    const evidence = steps.find((step) => step.name === "证据校验" && step.state !== "HEALTHY");
+    if (evidence) models.push({ label: "证据校验", state: evidence.state, contents: ["检查记录尚未通过完整性校验，不能据此判为正常。"] });
+    return models;
+  }
   const assigned = new Set<CheckStep>();
   const items = CHECK_CHAIN_DEFINITIONS[checkKey].flatMap((definition) => {
     const matched = steps.filter((step) => !assigned.has(step) && definition.matches(step.name));

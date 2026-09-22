@@ -599,6 +599,9 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             var stepState = StateForStep(step.State);
             if (aiConnectivity && (step.State is "PENDING" or "RUNNING"))
                 stepState = PublicStatusState.UNKNOWN;
+            if (definition.Key == "ai-service-connectivity" && step.State == "BLOCKED" &&
+                step.ObservedCode?.StartsWith("PREVIOUS_", StringComparison.Ordinal) == true)
+                stepState = PublicStatusState.UNKNOWN;
             var publicStep = new StatusCheckStep(
                 businessName,
                 stepState,
@@ -1205,7 +1208,11 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             ["A2-P016-ORCHESTRATION"] = "AI 只读命令编排",
             ["A2-P017-CONVERSATIONS-AFTER"] = "新会话绑定",
             ["A2-P018-MESSAGES"] = "会话消息确认",
-            ["AI-P021-CONNECTIVITY"] = "AI 服务连通性",
+            ["AI-P021-CONNECTIVITY"] = "AI 服务连通性 · GPT-5.5",
+            ["AI-P021-GPT-5-6-SOL"] = "AI 服务连通性 · GPT-5.6 Sol",
+            ["AI-P021-GPT-5-6-TERRA"] = "AI 服务连通性 · GPT-5.6 Terra",
+            ["AI-P021-GPT-5-6-LUNA"] = "AI 服务连通性 · GPT-5.6 Luna",
+            ["AI-P021-GPT-6-ASTRA"] = "AI 服务连通性 · GPT-6 Astra",
             ["A1-P016-ORCHESTRATION"] = "AI 只读命令编排",
             ["A1-P017-CONVERSATIONS"] = "会话列表读取",
             ["A1-P018-MESSAGES"] = "会话消息确认",
@@ -1273,6 +1280,7 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             ["request_id_present"] = "请求标识已记录",
             ["response_id_present"] = "响应标识已返回",
             ["model_gpt_5_2"] = "模型路由为 gpt-5.2",
+            ["model_expected"] = "模型路由符合预期",
             ["output_present"] = "响应输出已返回",
             ["retry_absent"] = "未发生自动重试",
             ["zip_readable"] = "压缩包可读取",

@@ -90,7 +90,7 @@ git diff --check
 | 历史分页/索引 | 稳定 cursor 不重不漏、筛选绑定、坏索引回退且原证据字节不变、终态缓存/锁释放、1,000/10,000 容量基准 | BLACKBOX、HISTORY_CAPACITY、handoff |
 | 健康、日志或本机身份 | liveness/readiness/metrics、结构化脱敏日志与 correlation、能力过期/恶意 Origin、第二实例写盘前退出、通知禁用和目标重试 0 | ARCHITECTURE、RUNBOOK、THREAT_MODEL、handoff |
 | 验收批次 | schema v2 固定 7 自动+11 人工/外部轨道（共 18 条，含 AI→Command 编排和技能包下载）、legacy v1 冻结、新状态/风险例外、自动 run 完整性/授权窗/冻结环境校验、读取时重新校验；受控人工证据脚本的固定布尔键、拒绝秘密/自由文本、忽略目录与原子写；`READY_FOR_OWNER_REVIEW` 不映射为 PASS | README、BLACKBOX、REPO_MAP、handoff |
-| 调度配置、计划或台账 | 固定 `automated-suite-v1`/完整 66 项 suite、认证浏览器门禁、四种 cadence、仅 `enabled/cadence/time_local` 配置、occurrence、防重复、无排队/重试/补跑；旧授权字段和旧计划只读兼容 | README、BLACKBOX、TESTING、REPO_MAP、handoff |
+| 调度配置、计划或台账 | 固定 `automated-suite-v1`/完整 70 项 suite、认证浏览器门禁、四种 cadence、仅 `enabled/cadence/time_local` 配置、occurrence、防重复、无排队/重试/补跑；旧授权字段和旧计划只读兼容 | README、BLACKBOX、TESTING、REPO_MAP、handoff |
 | React 前端 | typecheck、lint、Vitest、build；认证摘要 Not configured/重新认证/通过/失败、秘密字段拒绝和刷新失败保留旧快照；桌面网页端 hash 模块导航、单模块显示、刷新和浏览器历史；Playwright 只用模拟 API 或默认阻断态 | 不把页面测试写成现场 PASS |
 | 内网状态门户 | 独立 bundle 只调用固定公共 GET 和一键测试代理；四态、八项历史覆盖、独立认证浏览器脱敏投影、最近五轮、数据过期；任意控制面/capability/runtime/其他写方法不可达 | ARCHITECTURE、THREAT_MODEL、REPO_MAP、handoff |
 | 状态门户部署工具 | 离线 fake portal 验证公共字段白名单、八项键、认证摘要、写方法/控制面/runtime 拒绝及失联 UNKNOWN；Release 包与 43120 apphost 保持分离 | STATUS_PORTAL、THREAT_MODEL、发布 manifest；不构成现场 PASS |
@@ -142,7 +142,7 @@ git diff --check
 6. 只审阅脱敏摘要和最终提交，不输出原始身份或正文。
 7. 超时、断连、响应过大、没有终态、目标不符、证据不完整或执行器异常时停止。
 
-场景 Registry 当前共 12 个版本化场景。历史 46 项兼容 suite 与完整 66 项 suite 及所有 Agent、Executor、Command、SSE、AI 场景均要求认证浏览器 Session；生产 `/api/runs`、RunManager 与 Executor 必须在目标请求前 fail-closed。公开 Foundation 为 PLAN2-7.1 的 4 项，Release 和技能包下载仍属于公开无状态轨道；历史 46 项运行只读兼容。
+场景 Registry 当前共 12 个版本化场景。历史 46 项兼容 suite 与完整 70 项 suite 及所有 Agent、Executor、Command、SSE、AI 场景均要求认证浏览器 Session；生产 `/api/runs`、RunManager 与 Executor 必须在目标请求前 fail-closed。公开 Foundation 为 PLAN2-7.1 的 4 项，Release 和技能包下载仍属于公开无状态轨道；历史 46 项运行只读兼容。
 
 ProofBoard 对认证浏览器轨道显示固定阻断原因和执行轨道，不提供无状态运行按钮；历史 run 仍可查看。浏览器认证摘要卡片只读本机脱敏文件，不通过页面触发真实监测。
 
@@ -152,7 +152,7 @@ ProofBoard 对认证浏览器轨道显示固定阻断原因和执行轨道，不
 
 ### 受控定时计划
 
-定时配置只引用代码登记的 `automated-suite-v1` / `automated-suite.v1` 与完整 66 项 `service.blackbox.full-check-suite.v1`。由于目标场景要求认证浏览器 Session，认证不可用时状态为 `GATE_BLOCKED`，调度不得创建 run 或访问目标；四种固定 cadence、适用的时间窗和旧台账仍按合同解析，不能改成任意场景、Cron 或自定义间隔。
+定时配置只引用代码登记的 `automated-suite-v1` / `automated-suite.v1` 与完整 70 项 `service.blackbox.full-check-suite.v1`。由于目标场景要求认证浏览器 Session，认证不可用时状态为 `GATE_BLOCKED`，调度不得创建 run 或访问目标；四种固定 cadence、适用的时间窗和旧台账仍按合同解析，不能改成任意场景、Cron 或自定义间隔。
 
 该计划只保存 `enabled`、`cadence` 和 `time_local`。旧 `weekday.foundation.v2`、`hourly.foundation.v1` 及更早 `weekday.foundation.v1` 状态和 ledger 全部以 `HISTORICAL_READ_ONLY` 只读保留，旧授权字段不继承到 v3。
 
@@ -163,7 +163,7 @@ ProofBoard 对认证浏览器轨道显示固定阻断原因和执行轨道，不
 - `WEEKDAYS` / `HOURLY_WEEKDAYS` 在周末不执行；`DAILY` / `WEEKDAYS` / `HOURLY_WEEKDAYS` 在 `09:00–18:00` 窗口外不执行；
 - `HOURLY` 在周末和工作日均全天执行，不受 `09:00–18:00` 窗口限制；它以 `time_local` 的分钟位为锚点，每 60 分钟形成一次 occurrence；
 - `HOURLY` 不得解释为任意间隔；
-- 定时计划只登记完整 66 项 suite，认证浏览器 Session 门禁下不能创建无状态 run；任意场景、场景数组、Cron 或自定义间隔都 fail-closed；
+- 定时计划只登记完整 70 项 suite，认证浏览器 Session 门禁下不能创建无状态 run；任意场景、场景数组、Cron 或自定义间隔都 fail-closed；
 - 同一个 `schedule_id + scheduled_for_utc` occurrence 最多启动一次；
 - 已有活动 run 时标记 `SKIPPED_ACTIVE_RUN`，不排队；
 - 服务停机错过的 occurrence 不补跑；

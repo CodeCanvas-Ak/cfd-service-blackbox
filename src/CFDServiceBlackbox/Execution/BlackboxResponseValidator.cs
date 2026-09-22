@@ -148,7 +148,8 @@ public static class BlackboxResponseValidator
             "ACS1-COMMAND-SCHEMA" => WithCaseCode(caseId, ValidateCommandSchema(response, requireAvailableTrue: true)),
             "ACS1-COMPAT-PAGE-POST" => ValidateMethodRejected(response, caseId),
             "ACS1-COMPAT-OTHER-FILE-404" => ValidateStatusOnly(response, 404, caseId, "兼容 Setup 路径的未知文件名被固定拒绝。"),
-            "AI-P021-CONNECTIVITY" => ValidateAiConnectivity(response),
+            var id when BlackboxCaseCatalog.AiConnectivityModels.TryGetValue(id, out var aiModel) =>
+                ValidateAiConnectivity(response, aiModel.Model),
             "F2-01" => ValidateHtmlPage(response, "F2-01", "正式入口页"),
             "F2-02" => ValidateHtmlPage(response, "F2-02", "Floating 页面"),
             "F2-03" => ValidateDownloadPage(response),
@@ -171,7 +172,7 @@ public static class BlackboxResponseValidator
         };
     }
 
-    private static BlackboxValidationResult ValidateAiConnectivity(BlackboxResponse response)
+    private static BlackboxValidationResult ValidateAiConnectivity(BlackboxResponse response, string expectedModel)
     {
         var assertions = new List<BlackboxAssertionSummary>();
         var statusOk = response.StatusCode is 200;
@@ -184,12 +185,20 @@ public static class BlackboxResponseValidator
         if (response.ContentType?.StartsWith("text/event-stream", StringComparison.OrdinalIgnoreCase) == true)
         {
             var sseBody = response.Body ?? string.Empty;
-            var completed = sseBody.Contains("response.completed", StringComparison.OrdinalIgnoreCase);
-            var model = sseBody.Contains("gpt-5.5", StringComparison.OrdinalIgnoreCase);
+            var completedFrames = ParseSseFrames(sseBody)
+                .Where(frame => frame.EventName.Equals("response.completed", StringComparison.OrdinalIgnoreCase) ||
+                    Regex.IsMatch(frame.Text, "\"type\"\\s*:\\s*\"response\\.completed\"", RegexOptions.IgnoreCase))
+                .ToArray();
+            var completed = completedFrames.Length > 0;
+            // The model must be in the same terminal frame. A prior event or
+            // assistant text mentioning the expected model is not evidence.
+            var model = completedFrames.Any(frame =>
+                Regex.Matches(frame.Text, "\"model\"\\s*:\\s*\"(?<model>[^\"]+)\"")
+                    .Any(match => string.Equals(match.Groups["model"].Value, expectedModel, StringComparison.OrdinalIgnoreCase)));
             assertions.Add(new BlackboxAssertionSummary { Name = "sse_response_completed", Passed = completed });
-            assertions.Add(new BlackboxAssertionSummary { Name = "model_gpt_5_5", Passed = model });
+            assertions.Add(new BlackboxAssertionSummary { Name = "model_expected", Passed = model });
             return completed && model
-                ? Result(BlackboxRunState.PASSED, "AI_RESPONSES_HEALTHY", "AI 服务连通性正常。", assertions, ["model=gpt-5.5"])
+                ? Result(BlackboxRunState.PASSED, "AI_RESPONSES_HEALTHY", "AI 服务连通性正常。", assertions, [$"model={expectedModel}"])
                 : Result(BlackboxRunState.FAILED, "AI_RESPONSES_SCHEMA_INVALID", "AI 服务 SSE 响应未形成固定完成终态。", assertions);
         }
 
@@ -198,13 +207,14 @@ public static class BlackboxResponseValidator
             using var doc = JsonDocument.Parse(response.Body);
             var root = doc.RootElement;
             var idOk = root.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(id.GetString());
-            var modelOk = root.TryGetProperty("model", out var model) && string.Equals(model.GetString(), "gpt-5.5", StringComparison.OrdinalIgnoreCase);
+            var modelOk = root.TryGetProperty("model", out var model) && model.ValueKind == JsonValueKind.String &&
+                string.Equals(model.GetString(), expectedModel, StringComparison.OrdinalIgnoreCase);
             var outputOk = root.TryGetProperty("output", out var output) && output.ValueKind == JsonValueKind.Array && output.GetArrayLength() > 0;
             assertions.Add(new BlackboxAssertionSummary { Name = "response_id_present", Passed = idOk });
-            assertions.Add(new BlackboxAssertionSummary { Name = "model_gpt_5_5", Passed = modelOk });
+            assertions.Add(new BlackboxAssertionSummary { Name = "model_expected", Passed = modelOk });
             assertions.Add(new BlackboxAssertionSummary { Name = "output_present", Passed = outputOk });
             return idOk && modelOk && outputOk
-                ? Result(BlackboxRunState.PASSED, "AI_RESPONSES_HEALTHY", "AI 服务连通性正常。", assertions, ["model=gpt-5.5"])
+                ? Result(BlackboxRunState.PASSED, "AI_RESPONSES_HEALTHY", "AI 服务连通性正常。", assertions, [$"model={expectedModel}"])
                 : Result(BlackboxRunState.FAILED, "AI_RESPONSES_SCHEMA_INVALID", "AI 服务 Responses 响应缺少固定模型或输出字段。", assertions);
         }
         catch (JsonException)
