@@ -331,6 +331,49 @@ public sealed class StatusSnapshotAggregatorTests
         Assert.Equal(PublicStatusState.ATTENTION, check.Steps.Single(step => step.Name.EndsWith("Terra", StringComparison.Ordinal)).State);
         Assert.Equal(PublicStatusState.UNKNOWN, check.Steps.Single(step => step.Name.EndsWith("Luna", StringComparison.Ordinal)).State);
         Assert.Equal(PublicStatusState.UNKNOWN, check.Steps.Single(step => step.Name.EndsWith("Astra", StringComparison.Ordinal)).State);
+        Assert.Equal(["gpt-5.5", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-6-astra"],
+            check.Models!.Select(model => model.Key).ToArray());
+        Assert.Equal([PublicStatusState.HEALTHY, PublicStatusState.HEALTHY, PublicStatusState.ATTENTION,
+                PublicStatusState.UNKNOWN, PublicStatusState.UNKNOWN],
+            check.Models!.Select(model => model.State).ToArray());
+        var history = Assert.Single(Aggregate(Source([run])).HistoryRuns,
+            item => item.Checks.Any(item => item.Key == "ai-service-connectivity"));
+        Assert.Equal(check.Models!.Select(model => model.State),
+            history.Checks.Single(item => item.Key == "ai-service-connectivity").Models!.Select(model => model.State));
+        var publicJson = System.Text.Json.JsonSerializer.Serialize(Aggregate(Source([run])));
+        Assert.Contains("gpt-6-astra", publicJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("AI-P021-GPT-6-ASTRA", publicJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("case_id", publicJson, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Ai_model_history_keeps_legacy_missing_models_unknown_and_requires_verified_evidence()
+    {
+        RunnerRunSource OldRun(DateTimeOffset at, string integrity) => new()
+        {
+            ScenarioId = "service.blackbox.ai-service-connectivity.v1",
+            State = "PASSED",
+            StartedAtUtc = at,
+            EndedAtUtc = at.AddMinutes(1),
+            EvidenceIntegrity = integrity,
+            Steps = [new RunnerStepSource { CaseId = "AI-P021-CONNECTIVITY", State = "PASSED" }],
+            Provenance = new RunnerProvenanceSource { RunOrigin = "MANUAL" }
+        };
+        var overview = Aggregate(Source([OldRun(Now.AddDays(-1), "VERIFIED"), OldRun(Now, "FAILED")]));
+        var history = overview.HistoryRuns
+            .Where(run => run.Checks.Any(check => check.Key == "ai-service-connectivity"))
+            .ToArray();
+
+        Assert.Equal(2, history.Length);
+        var newest = history[0].Checks.Single(check => check.Key == "ai-service-connectivity").Models!;
+        Assert.Equal(PublicStatusState.ATTENTION, newest[0].State);
+        Assert.All(newest.Skip(1), model => Assert.Equal(PublicStatusState.UNKNOWN, model.State));
+        var currentCheck = overview.Checks.Single(check => check.Key == "ai-service-connectivity");
+        Assert.Equal(PublicStatusState.ATTENTION,
+            currentCheck.Steps.Single(step => step.Name.EndsWith("GPT-5.5", StringComparison.Ordinal)).State);
+        var older = history[1].Checks.Single(check => check.Key == "ai-service-connectivity").Models!;
+        Assert.Equal(PublicStatusState.HEALTHY, older[0].State);
+        Assert.All(older.Skip(1), model => Assert.Equal(PublicStatusState.UNKNOWN, model.State));
     }
 
     [Fact]
@@ -1034,6 +1077,10 @@ public sealed class StatusSnapshotAggregatorTests
         Assert.Equal(PublicStatusState.ATTENTION, history.State);
         Assert.Equal(PublicStatusState.HEALTHY, history.Checks.Single(check => check.Key == "service-entry").State);
         Assert.Equal(PublicStatusState.HEALTHY, history.Checks.Single(check => check.Key == "ai-service-connectivity").State);
+        Assert.Equal(PublicStatusState.HEALTHY,
+            history.Checks.Single(check => check.Key == "ai-service-connectivity").Models![0].State);
+        Assert.All(history.Checks.Single(check => check.Key == "ai-service-connectivity").Models!.Skip(1),
+            model => Assert.Equal(PublicStatusState.UNKNOWN, model.State));
         Assert.Equal(PublicStatusState.ATTENTION, history.Checks.Single(check => check.Key == "ai-session").State);
     }
 

@@ -127,6 +127,36 @@ describe("public API client", () => {
     });
   });
 
+  it("accepts only the five fixed AI model states in current and historical results", async () => {
+    const models = [
+      { key: "gpt-5.5", name: "GPT-5.5", state: "HEALTHY" },
+      { key: "gpt-5.6-sol", name: "GPT-5.6 Sol", state: "HEALTHY" },
+      { key: "gpt-5.6-terra", name: "GPT-5.6 Terra", state: "HEALTHY" },
+      { key: "gpt-5.6-luna", name: "GPT-5.6 Luna", state: "HEALTHY" },
+      { key: "gpt-6-astra", name: "GPT-6 Astra", state: "ATTENTION" },
+    ];
+    const payload = {
+      ...validOverview(),
+      checks: [{
+        key: "ai-service-connectivity", name: "AI 服务连通性", state: "ATTENTION",
+        checked_at_utc: "2026-09-07T01:01:00Z", duration_ms: null,
+        reason: "需关注", recent_states: ["ATTENTION"], models,
+      }],
+      history_runs: [{
+        started_at_utc: "2026-09-07T01:00:00Z", ended_at_utc: "2026-09-07T01:01:00Z",
+        state: "ATTENTION", checks: [{ key: "ai-service-connectivity", name: "AI 服务连通性", state: "ATTENTION", models }],
+      }],
+    };
+    vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true, json: async () => payload } as Response);
+    await expect(getStatusOverview()).resolves.toMatchObject({ checks: [{ models }], history_runs: [{ checks: [{ models }] }] });
+
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ ...payload, checks: [{ ...payload.checks[0], models: [...models.slice(0, 4), { key: "custom-provider", name: "Secret", state: "HEALTHY" }] }] }),
+    } as Response);
+    await expect(getStatusOverview()).rejects.toThrow("状态接口返回格式无效");
+  });
+
   it.each([
     "Pass",
     "Fail",

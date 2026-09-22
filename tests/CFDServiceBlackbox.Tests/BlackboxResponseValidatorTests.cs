@@ -70,12 +70,29 @@ public sealed class BlackboxResponseValidatorTests
         Assert.Equal(BlackboxRunState.FAILED, crossedResult.State);
         Assert.Contains("completion_model=gpt-other", crossedResult.Evidence ?? []);
         Assert.DoesNotContain(model, string.Join(" ", crossedResult.Evidence ?? []));
+
+        var nestedDecoy = $"event: response.completed\ndata: {{\"response\":{{\"model\":\"gpt-other\"}},\"metadata\":{{\"model\":\"{model}\"}}}}\n\n";
+        var nestedDecoyResult = BlackboxResponseValidator.Validate(caseId,
+            new BlackboxResponse(true, 200, "text/event-stream", nestedDecoy.Length, nestedDecoy));
+        Assert.Equal(BlackboxRunState.FAILED, nestedDecoyResult.State);
+        Assert.Contains("completion_model=gpt-other", nestedDecoyResult.Evidence ?? []);
     }
 
     [Fact]
     public void Astra_completion_routed_to_luna_is_not_counted_as_astra_connectivity()
     {
         const string body = "event: response.completed\ndata: {\"response\":{\"model\":\"gpt-5.6-luna\"}}\n\n";
+        var result = BlackboxResponseValidator.Validate("AI-P021-GPT-6-ASTRA",
+            new BlackboxResponse(true, 200, "text/event-stream", body.Length, body));
+
+        Assert.Equal(BlackboxRunState.FAILED, result.State);
+        Assert.Contains("completion_model=gpt-5.6-luna", result.Evidence ?? []);
+    }
+
+    [Fact]
+    public void Ai_completion_model_must_belong_to_completed_response_not_metadata()
+    {
+        const string body = "event: response.completed\ndata: {\"response\":{\"model\":\"gpt-5.6-luna\",\"status\":\"completed\"},\"metadata\":{\"model\":\"gpt-6-astra\"}}\n\n";
         var result = BlackboxResponseValidator.Validate("AI-P021-GPT-6-ASTRA",
             new BlackboxResponse(true, 200, "text/event-stream", body.Length, body));
 

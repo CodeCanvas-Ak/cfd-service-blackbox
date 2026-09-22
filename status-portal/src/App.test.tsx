@@ -226,6 +226,44 @@ describe("status portal", () => {
     expect(screen.getByRole("heading", { name: "AI 服务连通性检查结果" })).toBeInTheDocument();
   });
 
+  it("shows each fixed AI model and its own timestamped history on the AI page", async () => {
+    window.location.hash = "#ai-status";
+    const models = [
+      { key: "gpt-5.5" as const, name: "GPT-5.5", state: "HEALTHY" as const },
+      { key: "gpt-5.6-sol" as const, name: "GPT-5.6 Sol", state: "HEALTHY" as const },
+      { key: "gpt-5.6-terra" as const, name: "GPT-5.6 Terra", state: "HEALTHY" as const },
+      { key: "gpt-5.6-luna" as const, name: "GPT-5.6 Luna", state: "HEALTHY" as const },
+      { key: "gpt-6-astra" as const, name: "GPT-6 Astra", state: "ATTENTION" as const },
+    ];
+    const aiOverview: StatusOverview = {
+      ...overview,
+      checks: overview.checks.map((check) => check.key === "ai-service-connectivity"
+        ? { ...check, state: "ATTENTION", models } : check),
+      history_runs: [{
+        started_at_utc: "2026-09-07T01:00:00Z", ended_at_utc: "2026-09-07T01:01:00Z",
+        state: "ATTENTION",
+        checks: [{ key: "ai-service-connectivity", name: "AI 服务连通性", state: "ATTENTION", models }],
+      }],
+    };
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(aiOverview));
+    render(<App />);
+
+    expect(await screen.findByRole("heading", { name: "五个模型的检查结果" })).toBeInTheDocument();
+    for (const model of models) {
+      const row = screen.getByRole("listitem", { name: model.name });
+      expect(within(row).getByText(model.name)).toBeInTheDocument();
+      expect(within(row).getByRole("list", { name: `${model.name}，最近 14 天` })).toBeInTheDocument();
+    }
+    const astra = screen.getByRole("listitem", { name: "GPT-6 Astra" });
+    expect(within(astra).getByText("需关注")).toBeInTheDocument();
+    const sol = screen.getByRole("listitem", { name: "GPT-5.6 Sol" });
+    expect(within(sol).getByText("正常")).toBeInTheDocument();
+    fireEvent.click(within(astra).getByRole("button", { name: /9月7日.*需关注/ }));
+    const dialog = screen.getByRole("dialog", { name: /9月7日/ });
+    expect(within(dialog).getByRole("heading", { name: "GPT-6 Astra检查结果" })).toBeInTheDocument();
+    expect(within(dialog).getByText("1 次运行")).toBeInTheDocument();
+  });
+
   it("reveals business check contents from a compact chain without exposing technical assertions", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch");
     fetchMock.mockResolvedValueOnce(jsonResponse(overview));

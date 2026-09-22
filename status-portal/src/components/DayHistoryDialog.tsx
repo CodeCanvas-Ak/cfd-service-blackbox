@@ -61,7 +61,7 @@ function buildRows(
     const history = byKey.get(key)?.history_days?.find((item) => item.date === selectedDay.date);
     return {
       key,
-      name: CHECK_NAMES[key],
+      name: selectedCheckKey === key ? byKey.get(key)?.name ?? CHECK_NAMES[key] : CHECK_NAMES[key],
       state: stale ? "UNKNOWN" as const : history?.state ?? "UNKNOWN" as const,
       summary: stale ? "当前无法确认这一天的最新状态。" : dayRunSummary(history ?? {
         date: selectedDay.date,
