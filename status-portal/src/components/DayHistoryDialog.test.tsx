@@ -119,7 +119,8 @@ describe("DayHistoryDialog", () => {
     expect(within(serviceRow as HTMLElement).getByText("2 次记录：正常 2 次。")).toBeInTheDocument();
     expect(within(serviceRow as HTMLElement).getByText("正常")).toBeInTheDocument();
     const authRow = screen.getByText("SSO 登录认证").closest("li");
-    expect(within(authRow as HTMLElement).getByText("SSO 登录身份已确认，固定文字 AI 会话探测通过。")).toBeInTheDocument();
+    expect(within(authRow as HTMLElement).getByText("登录认证已完成。")).toBeInTheDocument();
+    expect(within(authRow as HTMLElement).queryByText("SSO 登录身份已确认，固定文字 AI 会话探测通过。")).not.toBeInTheDocument();
     expect(within(authRow as HTMLElement).getByText("正常")).toBeInTheDocument();
   });
 

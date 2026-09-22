@@ -14,7 +14,6 @@ import { CHECK_KEYS, getQuickTestRun, getQuickTestStatus, QuickTestApiError, sta
 import { CheckDetailDialog } from "./components/CheckDetailDialog";
 import {
   AuthenticationDetailDialog,
-  authenticationSummary,
   loginState,
 } from "./components/AuthenticatedBrowserStatus";
 import { DayHistoryDialog, type DayHistoryCheckKey } from "./components/DayHistoryDialog";
@@ -81,7 +80,6 @@ function LatestCheckResults({ checks, authenticatedBrowser, stale, onOpen, onOpe
             <button type="button" onClick={() => onOpen(check.key)} aria-label={`查看${CHECK_NAMES[check.key]}详情`}>
               <span className="latest-check-copy">
                 <strong>{CHECK_NAMES[check.key]}</strong>
-                <span>{check.reason || "尚未获得这项检查的有效结果。"}</span>
               </span>
               <span className="latest-check-meta">
                 <span>{formatDateTime(check.checked_at_utc)}{checkSourceLabel(check.source_kind) ? ` · ${checkSourceLabel(check.source_kind)}` : ""}</span>
@@ -95,13 +93,6 @@ function LatestCheckResults({ checks, authenticatedBrowser, stale, onOpen, onOpe
           <button type="button" onClick={onOpenAuthentication} aria-label="查看SSO 登录认证详情">
             <span className="latest-check-copy">
               <strong>SSO 登录认证</strong>
-              <span>
-                {stale
-                  ? "当前无法确认最新的登录认证状态。"
-                  : authenticatedBrowser
-                    ? authenticationSummary(authenticatedBrowser)
-                    : "尚未获得认证浏览器监测结果。"}
-              </span>
             </span>
             <span className="latest-check-meta">
               <span>{formatDateTime(authenticatedBrowser?.observed_at_utc)}</span>

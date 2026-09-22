@@ -101,7 +101,6 @@ export function CheckDetailDialog({ checkKey, onClose }: CheckDetailDialogProps)
             <>
               <div className="detail-summary">
                 <StateMark state={detail.state} />
-                {detail.reason ? <p>{detail.reason}</p> : null}
                 <dl className="detail-facts">
                   <div>
                     <dt>检查时间</dt>
