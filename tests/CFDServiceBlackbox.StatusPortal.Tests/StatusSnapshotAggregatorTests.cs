@@ -999,6 +999,38 @@ public sealed class StatusSnapshotAggregatorTests
     }
 
     [Fact]
+    public void Authentication_history_is_projected_as_hourly_sso_runs()
+    {
+        var source = Source([]) with
+        {
+            AuthenticatedBrowserHistory =
+            [
+                new RunnerAuthenticatedHistoryEntry
+                {
+                    ObservedAtUtc = DateTimeOffset.Parse("2026-09-07T01:00:00Z"),
+                    State = "HEALTHY",
+                    Summary = "认证 Session 与固定文字 AI 流程满足脱敏监测合同。"
+                },
+                new RunnerAuthenticatedHistoryEntry
+                {
+                    ObservedAtUtc = DateTimeOffset.Parse("2026-09-07T02:00:00Z"),
+                    State = "ATTENTION",
+                    Summary = "需要维护人员复核。"
+                }
+            ]
+        };
+
+        var history = Aggregate(source).HistoryRuns
+            .Where(run => run.Checks.Any(check => check.Key == "sso-authentication"))
+            .ToArray();
+
+        Assert.Equal(2, history.Length);
+        Assert.Equal("2026-09-07T02:00:00.0000000+00:00", history[0].StartedAtUtc?.ToString("O"));
+        Assert.Equal(PublicStatusState.ATTENTION, history[0].Checks.Single().State);
+        Assert.Equal(PublicStatusState.HEALTHY, history[1].Checks.Single().State);
+    }
+
+    [Fact]
     public void Safe_step_assertions_are_mapped_without_exposing_internal_names()
     {
         var runs = Round("mon_88888888888888888888888888888888", "PASSED", "VERIFIED").ToList();

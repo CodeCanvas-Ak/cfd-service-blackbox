@@ -213,32 +213,48 @@ function AiStatusPage({ check, stale, onRefresh, refreshing, onQuickTest, quickT
 
 function authenticationHistoryDays(
   overviewDays: StatusHistoryDay[],
+  historyRuns: StatusHistoryRun[],
   authenticatedBrowser: StatusOverview["authenticated_browser"],
 ): StatusHistoryDay[] {
-  const observedDate = toShanghaiDateKey(authenticatedBrowser?.observed_at_utc);
-  const state = authenticatedBrowser ? loginState(authenticatedBrowser) : "UNKNOWN";
+  const entries = historyRuns
+    .flatMap((run) => run.checks.some((check) => check.key === "sso-authentication")
+      ? [{ date: toShanghaiDateKey(run.ended_at_utc ?? run.started_at_utc), state: run.state }]
+      : [])
+    .filter((entry): entry is { date: string; state: StatusHistoryDay["state"] } => Boolean(entry.date));
+  const currentDate = toShanghaiDateKey(authenticatedBrowser?.observed_at_utc);
+  if (currentDate && !entries.some((entry) => entry.date === currentDate))
+    entries.push({ date: currentDate, state: loginState(authenticatedBrowser!) });
   return overviewDays.slice(-14).map((day) => {
-    const hasObservation = Boolean(observedDate && observedDate === day.date && authenticatedBrowser);
+    const dayEntries = entries.filter((entry) => entry.date === day.date);
+    const healthyRuns = dayEntries.filter((entry) => entry.state === "HEALTHY").length;
+    const attentionRuns = dayEntries.filter((entry) => entry.state === "ATTENTION").length;
+    const checkingRuns = dayEntries.filter((entry) => entry.state === "CHECKING").length;
+    const unknownRuns = dayEntries.filter((entry) => entry.state === "UNKNOWN").length;
+    const state = attentionRuns > 0 ? "ATTENTION"
+      : checkingRuns > 0 ? "CHECKING"
+        : healthyRuns > 0 && unknownRuns === 0 ? "HEALTHY"
+          : "UNKNOWN";
     return {
       date: day.date,
-      state: hasObservation ? state : "UNKNOWN",
-      total_runs: hasObservation ? 1 : 0,
-      healthy_runs: hasObservation && state === "HEALTHY" ? 1 : 0,
-      attention_runs: hasObservation && state === "ATTENTION" ? 1 : 0,
-      checking_runs: hasObservation && state === "CHECKING" ? 1 : 0,
-      unknown_runs: hasObservation && state === "UNKNOWN" ? 1 : 0,
+      state,
+      total_runs: dayEntries.length,
+      healthy_runs: healthyRuns,
+      attention_runs: attentionRuns,
+      checking_runs: checkingRuns,
+      unknown_runs: unknownRuns,
     };
   });
 }
 
-function StatusHistorySection({ overviewDays, checks, authenticatedBrowser, stale, onDayClick }: {
+function StatusHistorySection({ overviewDays, checks, authenticatedBrowser, historyRuns, stale, onDayClick }: {
   overviewDays: StatusHistoryDay[];
   checks: CheckSummary[];
   authenticatedBrowser: StatusOverview["authenticated_browser"];
+  historyRuns: StatusHistoryRun[];
   stale: boolean;
   onDayClick: (day: StatusHistoryDay, selectedCheckKey: DayHistoryCheckKey | null) => void;
 }) {
-  const authDays = authenticationHistoryDays(overviewDays, authenticatedBrowser);
+  const authDays = authenticationHistoryDays(overviewDays, historyRuns, authenticatedBrowser);
   const histories = [
     ...checks.map((check) => ({
       key: check.key,
@@ -252,7 +268,7 @@ function StatusHistorySection({ overviewDays, checks, authenticatedBrowser, stal
       name: "SSO 登录认证",
       state: authenticatedBrowser ? loginState(authenticatedBrowser) : "UNKNOWN" as const,
       days: authDays,
-      hint: "仅在实际完成登录认证观测的日期显示结果。",
+      hint: "点击日期查看每小时认证记录；没有可验证结果的小时显示未知。",
     },
   ];
   return (
@@ -538,6 +554,7 @@ export function App() {
           overviewDays={data.history_days ?? []}
           checks={checks}
           authenticatedBrowser={data.authenticated_browser}
+          historyRuns={data.history_runs ?? []}
           stale={stale}
           onDayClick={(day, selectedCheckKey) => setSelectedHistory({ day, selectedCheckKey })}
         />

@@ -151,7 +151,19 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
         var historyDays = state == PublicStatusState.UNKNOWN && !hasHistoryEvidence
             ? BuildUnknownHistoryDays(now)
             : BuildHistoryDays(historyEntries, now, preferKnownState: hasHistoryEvidence);
-        var historyRuns = BuildHistoryRuns(allRounds, source.Runs, now);
+        var authenticatedHistory = (source.AuthenticatedBrowserHistory ?? []).ToList();
+        var currentAuthenticatedBrowser = BuildAuthenticatedBrowser(source.AuthenticatedBrowser, LatestFullCheckRun(source.Runs));
+        if (currentAuthenticatedBrowser.ObservedAtUtc is { } observedAtUtc &&
+            authenticatedHistory.All(entry => entry.ObservedAtUtc != observedAtUtc))
+        {
+            authenticatedHistory.Add(new RunnerAuthenticatedHistoryEntry
+            {
+                ObservedAtUtc = observedAtUtc,
+                State = AuthenticationHistoryState(currentAuthenticatedBrowser.Result),
+                Summary = currentAuthenticatedBrowser.Summary
+            });
+        }
+        var historyRuns = BuildHistoryRuns(allRounds, source.Runs, authenticatedHistory, now);
 
         return new StatusOverview(
             state,
@@ -175,7 +187,7 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
         {
             HistoryDays = historyDays,
             HistoryRuns = historyRuns,
-            AuthenticatedBrowser = BuildAuthenticatedBrowser(source.AuthenticatedBrowser, LatestFullCheckRun(source.Runs)),
+            AuthenticatedBrowser = currentAuthenticatedBrowser,
             ScheduledPlan = scheduledPlan
         };
     }
@@ -365,6 +377,13 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             .Where(run => IsFullCheckSuite(run) && IsTerminal(run.State))
             .OrderByDescending(RunTime)
             .FirstOrDefault();
+
+    private static string AuthenticationHistoryState(string result) => result switch
+    {
+        "Pass" => "HEALTHY",
+        "Fail" or "Re-authentication required" => "ATTENTION",
+        _ => "UNKNOWN"
+    };
 
     private static bool IsFullCheckSuite(RunnerRunSource run) =>
         string.Equals(run.ScenarioId, "service.blackbox.full-check-suite.v1", StringComparison.Ordinal);
@@ -835,6 +854,7 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
     private static IReadOnlyList<StatusHistoryRun> BuildHistoryRuns(
         IReadOnlyList<MonitorRound> monitorRounds,
         IReadOnlyList<RunnerRunSource> sourceRuns,
+        IReadOnlyList<RunnerAuthenticatedHistoryEntry> authenticatedHistory,
         DateTimeOffset now)
     {
         var timeZone = ResolveChinaTimeZone();
@@ -893,6 +913,45 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
                 run.EndedAtUtc,
                 StateFor(run, null),
                 checks));
+        }
+
+        var matchedAuthenticationObservations = new HashSet<DateTimeOffset>();
+        foreach (var scheduledRun in sourceRuns.Where(IsCurrentScheduledRun))
+        {
+            var runTime = RunTime(scheduledRun);
+            var observation = authenticatedHistory
+                .Where(entry => Math.Abs((entry.ObservedAtUtc - runTime).TotalMinutes) <= 10)
+                .OrderBy(entry => Math.Abs((entry.ObservedAtUtc - runTime).Ticks))
+                .FirstOrDefault();
+            var state = observation is null ? PublicStatusState.UNKNOWN : observation.State switch
+            {
+                "HEALTHY" => PublicStatusState.HEALTHY,
+                "ATTENTION" => PublicStatusState.ATTENTION,
+                "CHECKING" => PublicStatusState.CHECKING,
+                _ => PublicStatusState.UNKNOWN
+            };
+            if (observation is not null) matchedAuthenticationObservations.Add(observation.ObservedAtUtc);
+            AddHistoryRun(entries, observation?.ObservedAtUtc ?? runTime, start, today, new StatusHistoryRun(
+                observation?.ObservedAtUtc ?? runTime,
+                observation?.ObservedAtUtc ?? runTime,
+                state,
+                [new StatusHistoryRunCheck("sso-authentication", "SSO 登录认证", state)]));
+        }
+
+        foreach (var entry in authenticatedHistory.Where(entry => !matchedAuthenticationObservations.Contains(entry.ObservedAtUtc)))
+        {
+            var state = entry.State switch
+            {
+                "HEALTHY" => PublicStatusState.HEALTHY,
+                "ATTENTION" => PublicStatusState.ATTENTION,
+                "CHECKING" => PublicStatusState.CHECKING,
+                _ => PublicStatusState.UNKNOWN
+            };
+            AddHistoryRun(entries, entry.ObservedAtUtc, start, today, new StatusHistoryRun(
+                entry.ObservedAtUtc,
+                entry.ObservedAtUtc,
+                state,
+                [new StatusHistoryRunCheck("sso-authentication", "SSO 登录认证", state)]));
         }
 
         return entries

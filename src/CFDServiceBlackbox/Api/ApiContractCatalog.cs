@@ -10,6 +10,7 @@ public static class ApiContractCatalog
         Endpoint("GET", "/scenarios", false),
         Endpoint("GET", "/monitor-profiles", false),
         Endpoint("GET", "/auth-monitor/status", false),
+        Endpoint("GET", "/auth-monitor/history", false),
         Endpoint("GET", "/ai-credentials/status", false),
         Endpoint("PUT", "/ai-credentials", true),
         Endpoint("DELETE", "/ai-credentials", true),
