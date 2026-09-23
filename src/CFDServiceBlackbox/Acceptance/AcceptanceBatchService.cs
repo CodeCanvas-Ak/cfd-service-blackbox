@@ -107,7 +107,7 @@ public sealed partial class AcceptanceBatchService : IAcceptanceBatchService
             if (batch is null)
                 return Failure("ACCEPTANCE_BATCH_NOT_FOUND", "找不到指定验收批次。");
             if (batch.ReadOnly)
-                return Failure("ACCEPTANCE_BATCH_READ_ONLY", "旧契约验收批次已冻结，只允许读取。请为当前 2.0.6 契约创建新批次。");
+                return Failure("ACCEPTANCE_BATCH_READ_ONLY", "旧契约验收批次已冻结，只允许读取。请为当前 2.0.8 契约创建新批次。");
 
             var track = batch.Tracks.SingleOrDefault(item =>
                 string.Equals(item.TrackId, trackId, StringComparison.Ordinal));

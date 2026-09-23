@@ -10,6 +10,10 @@
     <FrontendDistDir>$(MSBuildProjectDirectory)\..\..\frontend\dist</FrontendDistDir>
   </PropertyGroup>
   <ItemGroup>
+    <!-- The Debug apphost uses the generated frontend bundle as its web root.
+         Exclude the local runtime mirror from static-web-asset discovery so
+         it cannot be registered twice when present for manifest bootstrapping. -->
+    <Content Remove="wwwroot\**" />
     <Content Include="$(FrontendDistDir)\**\*"
              LinkBase="wwwroot"
              CopyToOutputDirectory="PreserveNewest"

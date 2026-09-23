@@ -8,12 +8,12 @@ const commonManualStatuses = ["PASSED", "FAILED", "BLOCKED", "INCONCLUSIVE", "NO
 
 const batch: AcceptanceBatch = {
   schema_version: 2,
-  contract_id: "revit-executor-formal-2.0.6",
+  contract_id: "revit-executor-formal-2.0.8",
   legacy: false,
   read_only: false,
   has_exceptions: false,
   batch_id: "ab_0123456789abcdef0123456789abcdef",
-  label: "Executor 2.0.6 验收",
+  label: "Executor 2.0.8 验收",
   device_alias: "device-01",
   test_model_alias: "model-copy-01",
   authorization_reference_fingerprint: "0123456789abcdef",
@@ -25,7 +25,7 @@ const batch: AcceptanceBatch = {
     device_alias: "device-01",
     test_model_alias: "model-copy-01",
     revit_version: "2019",
-    executor_version: "2.0.6",
+    executor_version: "2.0.8",
     authorization_state: "AUTHORIZED",
     last_online_at_utc: "2026-08-26T01:30:00Z",
   },
@@ -82,7 +82,7 @@ const verifiedRun: BlackboxRun = {
     target_endpoint_fingerprint: "sha256:aaaaaaaaaaaaaaaa",
     device_fingerprint: "sha256:1111111111111111",
     expected_revit_version: "2019",
-    expected_executor_version: "2.0.6",
+    expected_executor_version: "2.0.8",
   },
 };
 
@@ -128,7 +128,7 @@ describe("AcceptanceBatchesPage", () => {
     fireEvent.change(screen.getByLabelText("授权生效时间（UTC）"), { target: { value: "2026-08-26T00:00" } });
     fireEvent.change(screen.getByLabelText("授权失效时间（UTC）"), { target: { value: "2026-08-27T00:00" } });
     await user.type(screen.getByLabelText("Revit 版本"), "2019");
-    await user.type(screen.getByLabelText("Executor 版本"), "2.0.6");
+    await user.type(screen.getByLabelText("Executor 版本"), "2.0.8");
     await user.selectOptions(screen.getByLabelText("授权状态"), "AUTHORIZED");
     fireEvent.change(screen.getByLabelText("最后在线时间（UTC）"), { target: { value: "2026-08-26T01:30" } });
     await user.click(screen.getByRole("button", { name: "创建材料组" }));
@@ -141,7 +141,7 @@ describe("AcceptanceBatchesPage", () => {
       authorized_from_utc: "2026-08-26T00:00:00Z",
       authorized_until_utc: "2026-08-27T00:00:00Z",
       revit_version: "2019",
-      executor_version: "2.0.6",
+      executor_version: "2.0.8",
       authorization_state: "AUTHORIZED",
       last_online_at_utc: "2026-08-26T01:30:00Z",
     });
@@ -377,7 +377,7 @@ describe("AcceptanceBatchesPage", () => {
       attribution_category: "EXECUTOR",
       internal_defect_reference: "internal-defect:CFD-123",
     });
-    expect(screen.getByText("Revit 2019 · Executor 2.0.6")).toBeInTheDocument();
+    expect(screen.getByText("Revit 2019 · Executor 2.0.8")).toBeInTheDocument();
   });
 
   it("shows a concise next step when owner review materials are ready", () => {

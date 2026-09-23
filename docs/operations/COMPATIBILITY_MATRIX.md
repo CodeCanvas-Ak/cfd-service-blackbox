@@ -4,7 +4,7 @@
 
 | Runner | 前端 | .NET/OS | Revit / Executor 契约 | runtime | 支持状态 |
 | --- | --- | --- | --- | --- | --- |
-| `0.1.x`（首个发布基线，尚无正式 tag） | 与 Runner 同包同版本 | .NET 8，Windows x64；SDK 构建固定 `8.0.423` | Revit 2019 / Executor 2.0.6 | 新 run / 验收批次使用 `schema_version=2`；v1 与旧无版本格式只读兼容 | 发布流程已建立；正式版本和干净机演练仍需所有者执行 |
+| `0.1.x`（首个发布基线，尚无正式 tag） | 与 Runner 同包同版本 | .NET 8，Windows x64；SDK 构建固定 `8.0.423` | Revit 2019 / Executor 2.0.8 | 新 run / 验收批次使用 `schema_version=2`；v1 与旧无版本格式只读兼容 | 发布流程已建立；正式版本和干净机演练仍需所有者执行 |
 | 未打 tag 的任意 commit | 与候选 Runner 同包 | 仅开发/候选验证 | 不形成现场契约结论 | 只对 runtime 副本验证 | 不支持作为正式部署 |
 | 未来更高的未知 runtime 格式 | 不适用 | 不适用 | 不适用 | 未知 `schema_version` | 必须 fail-closed，不猜测解析、不降级写回 |
 

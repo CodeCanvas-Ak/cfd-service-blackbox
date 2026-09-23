@@ -1349,7 +1349,7 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             ["identity_match"] = "身份信息匹配",
             ["input_schema_object"] = "输入参数结构正确",
             ["invalid_json_error"] = "非法 JSON 已受控",
-            ["latest_version_2_0_6"] = "最新版本为 2.0.6",
+            ["latest_version_2_0_8"] = "最新版本为 2.0.8",
             ["no_store"] = "禁止缓存",
             ["noindex"] = "禁止索引",
             ["object_object_absent"] = "响应对象结构正确",

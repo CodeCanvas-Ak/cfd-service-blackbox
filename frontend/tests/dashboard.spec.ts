@@ -9,7 +9,7 @@ test.beforeEach(async ({ page }) => {
 
 test("dashboard renders only mocked same-origin data", async ({ page }) => {
   await page.route("**/api/status", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ service: "online", state: "READY", active_run_id: null, target_access_enabled: false, target_service_configured: false, target_access_blocked_reason: "BLACKBOX_NOT_ENABLED" }) }));
-  await page.route("**/api/scenarios", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([{ id: "service.blackbox.foundation.v3", contract_id: "revit-executor-formal-2.0.6", requirement_ids: ["P0-01"], title: "Foundation", description: "固定场景", case_ids: ["F3-01"], enabled: false, blocked_reason: "BLACKBOX_NOT_ENABLED" }]) }));
+  await page.route("**/api/scenarios", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([{ id: "service.blackbox.foundation.v3", contract_id: "revit-executor-formal-2.0.8", requirement_ids: ["P0-01"], title: "Foundation", description: "固定场景", case_ids: ["F3-01"], enabled: false, blocked_reason: "BLACKBOX_NOT_ENABLED" }]) }));
   await page.route(/\/api\/runs(?:\?.*)?$/, (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ runs: [], warnings: [] }) }));
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "质量总览" })).toBeVisible();
@@ -37,7 +37,7 @@ test("running a scenario opens the detail modal in the viewport", async ({ page 
     steps: [{ step_id: "F3-01", state: "RUNNING", message: "正在检查" }],
   };
   await page.route("**/api/status", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ service: "online", state: "READY", active_run_id: null, target_access_enabled: true, target_service_configured: true }) }));
-  await page.route("**/api/scenarios", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([{ id: run.scenario_id, contract_id: "revit-executor-formal-2.0.6", requirement_ids: ["P0-01"], title: "Foundation", description: "固定场景", case_ids: ["F3-01"], enabled: true }]) }));
+  await page.route("**/api/scenarios", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([{ id: run.scenario_id, contract_id: "revit-executor-formal-2.0.8", requirement_ids: ["P0-01"], title: "Foundation", description: "固定场景", case_ids: ["F3-01"], enabled: true }]) }));
   await page.route(/\/api\/runs(?:\?.*)?$/, (route) => route.request().method() === "POST"
     ? route.fulfill({ status: 202, contentType: "application/json", body: JSON.stringify(run) })
     : route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ runs: [], warnings: [] }) }));
@@ -129,7 +129,7 @@ test("the frozen suite stays visible but cannot start without an authenticated b
     { id: "service.blackbox.command-readonly.v3", title: "Command", case_ids: [...executorCaseIds, "C3-P012-EXECUTE"] },
   ];
   const caseIds = [...foundationCaseIds, ...compatibilityCaseIds, ...releaseCaseIds, ...childScenarios[3].case_ids];
-  const suite = { id: "service.blackbox.acceptance-suite.v2", contract_id: "revit-executor-formal-2.0.6", requirement_ids: ["P0-01", "P0-12"], title: "正式服务器主线验收批次", is_suite: true, included_scenario_ids: childScenarios.map((item) => item.id), case_ids: caseIds, enabled: false, execution_surface: "AUTHENTICATED_BROWSER", requires_authenticated_browser_session: true, blocked_reason: "AUTHENTICATED_BROWSER_SESSION_REQUIRED" };
+  const suite = { id: "service.blackbox.acceptance-suite.v2", contract_id: "revit-executor-formal-2.0.8", requirement_ids: ["P0-01", "P0-12"], title: "正式服务器主线验收批次", is_suite: true, included_scenario_ids: childScenarios.map((item) => item.id), case_ids: caseIds, enabled: false, execution_surface: "AUTHENTICATED_BROWSER", requires_authenticated_browser_session: true, blocked_reason: "AUTHENTICATED_BROWSER_SESSION_REQUIRED" };
   let runPosts = 0;
   await page.route("**/api/status", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ service: "online", state: "READY", active_run_id: null, target_access_enabled: true, target_service_configured: true, readonly_access_enabled: true }) }));
   await page.route("**/api/scenarios", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([suite, ...childScenarios]) }));
@@ -200,7 +200,7 @@ test("scheduled complete suite is configured once, discovered in the background,
   const suiteId = "service.blackbox.full-check-suite.v1";
   const scheduledRun = { run_id: "scheduled-suite-run", scenario_id: suiteId, state: "RUNNING", started_at_utc: "2026-09-02T02:00:02Z", target_accessed: true, steps: [] };
   let schedule = {
-    contract_id: "revit-executor-formal-2.0.6",
+    contract_id: "revit-executor-formal-2.0.8",
     legacy: false,
     read_only: false,
     schedule_id: "automated-suite-v1",
@@ -305,12 +305,12 @@ test("acceptance batch workspace uses only mocked controlled APIs", async ({ pag
     status: kind === "AUTOMATED" ? "NOT_LINKED" : "NOT_REVIEWED",
   }));
   const batch = {
-    schema_version: 2, contract_id: "revit-executor-formal-2.0.6", legacy: false, read_only: false, has_exceptions: false,
-    batch_id: "ab_0123456789abcdef0123456789abcdef", label: "Executor 2.0.6 验收", device_alias: "device-01", test_model_alias: "model-copy-01",
+    schema_version: 2, contract_id: "revit-executor-formal-2.0.8", legacy: false, read_only: false, has_exceptions: false,
+    batch_id: "ab_0123456789abcdef0123456789abcdef", label: "Executor 2.0.8 验收", device_alias: "device-01", test_model_alias: "model-copy-01",
     authorization_reference_fingerprint: "0123456789abcdef", authorized_from_utc: "2026-08-26T00:00:00Z", authorized_until_utc: "2026-08-27T00:00:00Z",
     created_at_utc: "2026-08-26T00:00:00Z", updated_at_utc: "2026-08-26T00:00:00Z", status: "INCOMPLETE", tracks,
   };
-  const verifiedRun = { run_id: "run-verified", scenario_id: "service.blackbox.foundation.v3", state: "PASSED", evidence_integrity: "VERIFIED", started_at_utc: "2026-08-26T01:00:00Z", ended_at_utc: "2026-08-26T01:01:00Z", provenance: { target_alias: "approved-formal-server", target_endpoint_fingerprint: "sha256:aaaaaaaaaaaaaaaa", device_fingerprint: "sha256:1111111111111111", expected_revit_version: "2019", expected_executor_version: "2.0.6" } };
+  const verifiedRun = { run_id: "run-verified", scenario_id: "service.blackbox.foundation.v3", state: "PASSED", evidence_integrity: "VERIFIED", started_at_utc: "2026-08-26T01:00:00Z", ended_at_utc: "2026-08-26T01:01:00Z", provenance: { target_alias: "approved-formal-server", target_endpoint_fingerprint: "sha256:aaaaaaaaaaaaaaaa", device_fingerprint: "sha256:1111111111111111", expected_revit_version: "2019", expected_executor_version: "2.0.8" } };
   let batches: typeof batch[] = [];
   let createPayload: Record<string, unknown> | null = null;
   const updatePayloads: Array<{ url: string; body: Record<string, unknown> }> = [];
@@ -344,14 +344,14 @@ test("acceptance batch workspace uses only mocked controlled APIs", async ({ pag
   await page.getByLabel("授权生效时间（UTC）").fill("2026-08-26T00:00");
   await page.getByLabel("授权失效时间（UTC）").fill("2026-08-27T00:00");
   await page.getByLabel("Revit 版本").fill("2019");
-  await page.getByLabel("Executor 版本").fill("2.0.6");
+  await page.getByLabel("Executor 版本").fill("2.0.8");
   await page.getByLabel("授权状态").selectOption("AUTHORIZED");
   await page.getByLabel("最后在线时间（UTC）").fill("2026-08-26T01:30");
   await page.getByRole("button", { name: "创建材料组" }).click();
   await expect(page.locator(".acceptance-materials-workspace")).not.toHaveAttribute("open", "");
   await page.locator(".acceptance-materials-workspace > summary").click();
   await expect(page.getByLabel("当前材料组")).toHaveValue(batch.batch_id);
-  expect(createPayload).toMatchObject({ authorization_reference: "approval-ticket-secret-value", authorized_from_utc: "2026-08-26T00:00:00Z", revit_version: "2019", executor_version: "2.0.6", authorization_state: "AUTHORIZED", last_online_at_utc: "2026-08-26T01:30:00Z" });
+  expect(createPayload).toMatchObject({ authorization_reference: "approval-ticket-secret-value", authorized_from_utc: "2026-08-26T00:00:00Z", revit_version: "2019", executor_version: "2.0.8", authorization_state: "AUTHORIZED", last_online_at_utc: "2026-08-26T01:30:00Z" });
   await expect(page.getByLabel("授权引用")).toHaveCount(0);
   await expect(page.getByText("自动检查证据 0/5 已关联")).toBeVisible();
   await page.locator(".acceptance-automated-evidence > summary").click();

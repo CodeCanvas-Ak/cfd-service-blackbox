@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Security.Cryptography;
 using System.Text;
+using CFDServiceBlackbox.Configuration;
 using CFDServiceBlackbox.Models;
 using CFDServiceBlackbox.Transport;
 using CFDServiceBlackbox.Security;
@@ -18,6 +19,8 @@ public sealed record BlackboxValidationResult(
 public static class BlackboxResponseValidator
 {
     private const string ExpectedCanonicalSetupFileName = "CopilotForDesign-Setup.exe";
+    // Retained for archived F2 compatibility validation; the current 2.0.8
+    // release uses the canonical setup filename on both registered paths.
     private const string ExpectedCompatibleSetupFileName = "CopilotForDesign-ProductionNext-Setup.exe";
     private const string ExpectedUpdateFileName = "CopilotForDesign-Update.zip";
 
@@ -63,7 +66,7 @@ public static class BlackboxResponseValidator
         string caseId,
         BlackboxResponse response,
         string expectedRevitVersion = "2019",
-        string expectedExecutorVersion = "2.0.6",
+        string expectedExecutorVersion = BlackboxOptions.CurrentExecutorVersion,
         long? expectedSetupSizeBytes = null,
         string? expectedSetupSha256 = null,
         long? expectedUpdateSizeBytes = null,
@@ -108,7 +111,7 @@ public static class BlackboxResponseValidator
                 ExpectedCanonicalSetupFileName, expectedSetupSizeBytes, expectedSetupSha256, caseId),
             "R1-P006-COMPAT-PAGE" => ValidateCompatibleDownloadPage(response),
             "R1-P006-SETUP-COMPAT" => ValidateArtifact(response, BlackboxArtifactKind.SetupExecutable,
-                ExpectedCompatibleSetupFileName, expectedSetupSizeBytes, expectedSetupSha256, caseId, identityMatch: true),
+                ExpectedCanonicalSetupFileName, expectedSetupSizeBytes, expectedSetupSha256, caseId, identityMatch: true),
             "R1-P007-UPDATE-ZIP" => ValidateArtifact(response, BlackboxArtifactKind.UpdateZip,
                 ExpectedUpdateFileName, expectedUpdateSizeBytes, expectedUpdateSha256, caseId),
             var id when id.StartsWith("R1-P008-", StringComparison.Ordinal) && id.EndsWith("-404", StringComparison.Ordinal) =>
@@ -125,10 +128,10 @@ public static class BlackboxResponseValidator
             "R1-P009-METADATA-MISMATCH" or "R1-P009-UNAVAILABLE" =>
                 WithCaseCode(caseId, ValidateUpdateUnavailable(response)),
             "E3-P010-STATUS" => WithCaseCode(caseId, ValidateExecutorStatus(response, expectedRevitVersion, expectedExecutorVersion)),
-            "E3-P011-REGISTRY" => WithCaseCode(caseId, ValidateCapabilitiesList(response, requireV206Baseline: true, expectedSecondCommandId)),
+            "E3-P011-REGISTRY" => WithCaseCode(caseId, ValidateCapabilitiesList(response, requireV206Baseline: false, requireOutputSchema: true, expectedSecondCommandId: expectedSecondCommandId)),
             "C3-P012-EXECUTE" => WithCaseCode(caseId, ValidateReadonlyCommandExecution(response, requireV206Shape: true, expectedCommandOutputFields)),
             "CC1-PRE-STATUS" => WithCaseCode(caseId, ValidateExecutorStatus(response, expectedRevitVersion, expectedExecutorVersion)),
-            "CC1-PRE-REGISTRY" => WithCaseCode(caseId, ValidateCapabilitiesList(response, requireV206Baseline: true, expectedSecondCommandId)),
+            "CC1-PRE-REGISTRY" => WithCaseCode(caseId, ValidateCapabilitiesList(response, requireV206Baseline: false, requireOutputSchema: true, expectedSecondCommandId: expectedSecondCommandId)),
             "CC1-FIRST" or "CC1-SECOND" => ValidateConcurrentCommand(response, caseId),
             "S2-P014-OPTIONS" => WithCaseCode(caseId, ValidateSseOptions(response)),
             "S2-P015-EMPTY" => WithCaseCode(caseId, ValidateSseV2EmptyRequest(response)),
@@ -332,7 +335,9 @@ public static class BlackboxResponseValidator
         {
             $"sse_frame_count={frames.Count}",
             $"sse_event_names={string.Join(',', frames.Select(frame => SanitizeEventName(frame.EventName)).Where(name => name.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Take(24))}",
+            $"sse_data_types={string.Join(',', frames.SelectMany(ExtractDataTypes).Distinct(StringComparer.OrdinalIgnoreCase).Take(24))}",
             $"command_frame_count={commandRuns.Length}",
+            $"command_ids={string.Join(',', commandIds.Where(id => !string.IsNullOrWhiteSpace(id)).Select(id => SanitizeEventName(id!)).Where(id => id.Length > 0).Distinct(StringComparer.Ordinal))}",
             $"assistant_frame_count={frames.Count(IsAssistantFrame)}",
             "conversation_persistence=manual_browser_track"
         };
@@ -388,6 +393,9 @@ public static class BlackboxResponseValidator
     private static bool IsCommandRunFrame(SseFrame frame) =>
         frame.EventName.Equals("command/run", StringComparison.OrdinalIgnoreCase) ||
         frame.EventName.Equals("run_command", StringComparison.OrdinalIgnoreCase) ||
+        frame.EventName.Equals("response.function_call_arguments.done", StringComparison.OrdinalIgnoreCase) ||
+        (frame.Text.Contains("function_call", StringComparison.OrdinalIgnoreCase) &&
+         Regex.IsMatch(frame.Text, "(?i)[\\\"']?name[\\\"']?\\s*[:=]\\s*[\\\"']?revit\\.")) ||
         Regex.IsMatch(frame.Text, "(?i)[\\\"']?endpoint[\\\"']?\\s*[:=]\\s*[\\\"']?command/run") ||
         Regex.IsMatch(frame.Text, "(?i)[\\\"']?(?:tool|name|action|type)[\\\"']?\\s*[:=]\\s*[\\\"']?command/run");
 
@@ -413,6 +421,9 @@ public static class BlackboxResponseValidator
         commandId = string.Empty;
         var match = Regex.Match(frame.Text,
             "(?i)[\\\"']?(?:command_id|commandId)[\\\"']?\\s*[:=]\\s*[\\\"']?(?<id>[A-Za-z0-9._:-]{1,200})");
+        if (!match.Success && frame.Text.Contains("function_call", StringComparison.OrdinalIgnoreCase))
+            match = Regex.Match(frame.Text,
+                "(?i)[\\\"']?name[\\\"']?\\s*[:=]\\s*[\\\"']?(?<id>revit\\.[A-Za-z0-9._:-]{1,200})");
         if (!match.Success)
             match = Regex.Match(frame.Text, "(?i)command[_-]?id.{0,80}?(?<id>revit\\.[A-Za-z0-9._:-]{1,200})");
         if (!match.Success) return false;
@@ -466,12 +477,14 @@ public static class BlackboxResponseValidator
     }
 
     private static bool ContainsCompletedStatus(SseFrame frame) =>
+        frame.EventName.EndsWith(".done", StringComparison.OrdinalIgnoreCase) ||
         Regex.IsMatch(frame.Text, "(?i)[\\\"']?status[\\\"']?\\s*[:=]\\s*[\\\"']?completed") ||
         frame.Text.Contains("completed", StringComparison.OrdinalIgnoreCase) ||
         frame.Text.Contains("status=completed", StringComparison.OrdinalIgnoreCase);
 
     private static bool IsTerminalFrame(SseFrame frame) =>
         frame.EventName.Equals("done", StringComparison.OrdinalIgnoreCase) ||
+        frame.EventName.Equals("response.completed", StringComparison.OrdinalIgnoreCase) ||
         frame.EventName.Equals("terminal", StringComparison.OrdinalIgnoreCase) ||
         frame.EventName.Equals("end", StringComparison.OrdinalIgnoreCase) ||
         Regex.IsMatch(frame.Text, "(?i)(?:type|event|status)\\s*[:=]\\s*[\\\"']?(?:done|terminal|end)") ||
@@ -481,11 +494,17 @@ public static class BlackboxResponseValidator
     private static bool IsAssistantFrame(SseFrame frame) =>
         frame.EventName.Equals("assistant", StringComparison.OrdinalIgnoreCase) ||
         frame.EventName.Equals("text", StringComparison.OrdinalIgnoreCase) ||
+        frame.EventName.StartsWith("response.output_text.", StringComparison.OrdinalIgnoreCase) ||
         Regex.IsMatch(frame.Text, @"(?i)""(?:role|type|message_type)""\s*:\s*""assistant(?:[_-][^""]+)?""") ||
         Regex.IsMatch(frame.Text, @"(?i)""(?:event|type)""\s*:\s*""text""");
 
     private static string SanitizeEventName(string value) =>
         Regex.IsMatch(value, "^[A-Za-z0-9_./:-]{1,64}$") ? value : string.Empty;
+
+    private static IEnumerable<string> ExtractDataTypes(SseFrame frame) =>
+        Regex.Matches(frame.Text, @"(?i)[""']?type[""']?\s*[:=]\s*[""'](?<value>[A-Za-z0-9_.:-]{1,64})")
+            .Select(match => match.Groups["value"].Value)
+            .Where(value => value.Length > 0);
 
     private static int FrameIndex(IReadOnlyList<SseFrame> frames, SseFrame target)
     {
@@ -677,13 +696,13 @@ public static class BlackboxResponseValidator
                 [A("http_400", response.StatusCode == 400), A("error_expected", GetString(root, "error") == expectedError)]);
         var packageUrl = GetString(root, "package_url") ?? GetString(root, "url");
         var packageCorrect = !updateAvailable || string.Equals(packageUrl,
-            "http://XZA000766616.lhwork.net/downloads/revit/updates/production/2.0.6/CopilotForDesign-Update.zip", StringComparison.OrdinalIgnoreCase);
+            "http://XZA000766616.lhwork.net/downloads/revit/updates/production/2.0.8/CopilotForDesign-Update.zip", StringComparison.OrdinalIgnoreCase);
         var packageSize = GetInteger(root, "size") ?? GetInteger(root, "package_size_bytes") ?? GetInteger(root, "package_size");
         var packageSha256 = GetString(root, "sha256") ?? GetString(root, "package_sha256");
         var assertions = new List<BlackboxAssertionSummary>
         {
             A("http_200", response.StatusCode == 200), A("channel_production", GetString(root, "channel") == "production"),
-            A("latest_version_2_0_6", GetString(root, "latest_version") == "2.0.6"),
+            A("latest_version_2_0_8", GetString(root, "latest_version") == "2.0.8"),
             A("update_available_expected", GetBool(root, "update_available") == updateAvailable), A("package_url_canonical", packageCorrect),
             A("sensitive_fields_empty", SensitiveValuesEmpty(root))
         };
@@ -694,7 +713,7 @@ public static class BlackboxResponseValidator
                 string.Equals(packageSha256, expectedUpdateSha256, StringComparison.OrdinalIgnoreCase)));
         }
         return Contract(assertions.All(a => a.Passed), "R1-P009",
-            "production update 通道满足 2.0.6 URL、版本、大小、摘要和不降级契约；源码、部署和代理行为由独立轨道复核。", assertions);
+            "production update 通道满足 2.0.8 URL、版本、大小、摘要和不降级契约；源码、部署和代理行为由独立轨道复核。", assertions);
     }
 
     private static BlackboxValidationResult ValidateNonRevitUpdateIsolation(BlackboxResponse response)
@@ -804,9 +823,9 @@ public static class BlackboxResponseValidator
         var body = response.Body ?? string.Empty;
         var hasRevit2019 = body.Contains("Revit", StringComparison.OrdinalIgnoreCase) &&
                            body.Contains("2019", StringComparison.OrdinalIgnoreCase);
-        var hasExecutor206 = body.Contains("Executor", StringComparison.OrdinalIgnoreCase) &&
-                             body.Contains("2.0.6", StringComparison.OrdinalIgnoreCase);
-        var hasSetupFileName = body.Contains(ExpectedCompatibleSetupFileName, StringComparison.OrdinalIgnoreCase);
+        var hasExecutor208 = body.Contains("Executor", StringComparison.OrdinalIgnoreCase) &&
+                             body.Contains("2.0.8", StringComparison.OrdinalIgnoreCase);
+        var hasSetupFileName = body.Contains(ExpectedCanonicalSetupFileName, StringComparison.OrdinalIgnoreCase);
         var nonEmpty = response.ResponseBytes > 0 && !string.IsNullOrWhiteSpace(body);
         var assertions = new[]
         {
@@ -814,11 +833,11 @@ public static class BlackboxResponseValidator
             A("content_type_html", html),
             A("body_non_empty", nonEmpty),
             A("revit_2019_present", hasRevit2019),
-            A("executor_2_0_6_present", hasExecutor206),
+            A("executor_2_0_8_present", hasExecutor208),
             A("setup_filename_present", hasSetupFileName)
         };
         return Contract(assertions.All(item => item.Passed), "R1-P006-COMPAT-PAGE",
-            "隐藏兼容下载页明确说明 Revit 2019、Executor 2.0.6 和固定兼容安装包文件名。", assertions);
+            "当前 production 下载页明确说明 Revit 2019、Executor 2.0.8 和固定安装包文件名。", assertions);
     }
 
     private static BlackboxValidationResult ValidateDownloadPage(BlackboxResponse response)
@@ -982,7 +1001,7 @@ public static class BlackboxResponseValidator
             assertions);
     }
 
-    private static BlackboxValidationResult ValidateCapabilitiesList(BlackboxResponse response, bool requireV206Baseline, string? expectedSecondCommandId = null)
+    private static BlackboxValidationResult ValidateCapabilitiesList(BlackboxResponse response, bool requireV206Baseline, bool requireOutputSchema = false, string? expectedSecondCommandId = null)
     {
         if (!TryParseObject(response.Body, out var root))
             return InvalidJson("Command Registry 响应不是可解析 JSON。");
@@ -1039,16 +1058,20 @@ public static class BlackboxResponseValidator
                 .Where(name => !string.IsNullOrWhiteSpace(name))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .Count();
+        var commandTotalsConsistent = totalCommands is not null &&
+                                      totalCommands == commandsInPayload &&
+                                      totalCommands == onlineRevit.Length &&
+                                      totalCommands == uniqueOnlineCommandIds;
         var outputSchemaAvailable = TryGetReadOnlyCommandOutputFields(response, out _);
         var sensitiveValuesEmpty = SensitiveValuesEmpty(root);
         var assertions = new[]
         {
             A("http_200", response.StatusCode == 200),
             A("ok_true", GetBool(root, "ok") == true),
-            A(requireV206Baseline ? "command_total_66" : "total_positive", requireV206Baseline
+            A(requireV206Baseline ? "command_total_66" : "command_totals_consistent", requireV206Baseline
                 ? totalCommands == 66 && commandsInPayload == 66 && onlineRevit.Length == 66 && uniqueOnlineCommandIds == 66
-                : totalCommands > 0),
-            A(requireV206Baseline ? "addin_total_9" : "addin_baseline_not_required", !requireV206Baseline || addinGroups == 9),
+                : commandTotalsConsistent && totalCommands > 0),
+            A(requireV206Baseline ? "addin_total_9" : "addin_groups_present", requireV206Baseline ? addinGroups == 9 : addinGroups > 0),
             A("commands_array_non_empty", commands is { } items && items.GetArrayLength() > 0),
             A("online_revit_command_present", onlineRevit.Length > 0),
             A("online_descriptors_complete", descriptorsComplete),
@@ -1056,7 +1079,7 @@ public static class BlackboxResponseValidator
             A("fixed_readonly_command_registered", fixedReadOnlyCommandRegistered),
             A("fixed_readonly_command_non_destructive", fixedReadOnlyCommandNonDestructive),
             A("fixed_readonly_command_tier_compatible", !requireV206Baseline || fixedReadOnlyCommandTierCompatible),
-            A("fixed_readonly_output_schema_fields", !requireV206Baseline || outputSchemaAvailable),
+            A("fixed_readonly_output_schema_fields", !requireOutputSchema || outputSchemaAvailable),
             A("second_input_schema_object_without_required", string.IsNullOrWhiteSpace(expectedSecondCommandId) || secondInputObjectNoRequired),
             A("second_output_schema_object", string.IsNullOrWhiteSpace(expectedSecondCommandId) || secondOutputObject),
             A("second_readonly_metadata", string.IsNullOrWhiteSpace(expectedSecondCommandId) || secondReadOnlyMetadata),
@@ -1066,7 +1089,9 @@ public static class BlackboxResponseValidator
         return Contract(
             assertions.All(assertion => assertion.Passed),
             "E2-02",
-            "Registry 返回 9 个 Addin 分组、66 个在线 Command，并确认固定只读 Command 为 registered/online/non-destructive；缺失的来源或 tier 由独立轨道复核。",
+            requireV206Baseline
+                ? "Registry 返回 9 个 Addin 分组、66 个在线 Command，并确认固定只读 Command 为 registered/online/non-destructive；缺失的来源或 tier 由独立轨道复核。"
+                : "当前 Executor Registry 返回数量自洽的在线 Revit Command，并确认固定只读 Command 为 registered/online/non-destructive；缺失的来源或 tier 由独立轨道复核。",
             assertions);
     }
 

@@ -226,7 +226,7 @@ function CreateBatchForm({ onCreate, onCreated, onCancel }: { onCreate: Acceptan
       <label>授权生效时间（UTC）<input required type="datetime-local" step="1" value={draft.authorized_from_utc} onChange={(event) => set("authorized_from_utc", event.target.value)} /></label>
       <label>授权失效时间（UTC）<input required type="datetime-local" step="1" value={draft.authorized_until_utc} onChange={(event) => set("authorized_until_utc", event.target.value)} /></label>
       <label>Revit 版本<input required pattern="[A-Za-z0-9][A-Za-z0-9._+-]{0,31}" placeholder="2019" value={draft.revit_version} onChange={(event) => set("revit_version", event.target.value)} /></label>
-      <label>Executor 版本<input required pattern="[A-Za-z0-9][A-Za-z0-9._+-]{0,31}" placeholder="2.0.6" value={draft.executor_version} onChange={(event) => set("executor_version", event.target.value)} /></label>
+      <label>Executor 版本<input required pattern="[A-Za-z0-9][A-Za-z0-9._+-]{0,31}" placeholder="2.0.8" value={draft.executor_version} onChange={(event) => set("executor_version", event.target.value)} /></label>
       <label>授权状态<select value={draft.authorization_state} onChange={(event) => set("authorization_state", event.target.value)}><option value="AUTHORIZED">已授权</option><option value="EXPIRED">已过期</option><option value="REVOKED">已撤销</option><option value="NOT_VERIFIED">未核验</option></select></label>
       <label>最后在线时间（UTC）<input required type="datetime-local" step="1" value={draft.last_online_at_utc} onChange={(event) => set("last_online_at_utc", event.target.value)} /></label>
     </div>

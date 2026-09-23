@@ -5,7 +5,7 @@ using CFDServiceBlackbox.Transport;
 namespace CFDServiceBlackbox.Tests;
 
 /// <summary>
-/// Offline fixture for the 2.0.6 direct-intranet update contract.
+/// Offline fixture for the 2.0.8 direct-intranet update contract.
 /// It never changes Windows proxy settings and does not contact the formal
 /// server; the handler policy and request paths are asserted in-process.
 /// </summary>
@@ -33,7 +33,7 @@ public sealed class IntranetUpdateNetworkFixtureTests : IClassFixture<IntranetUp
 
     [Theory]
     [InlineData("/api/update/check?software=revit&current_version=2.0.5&channel=production")]
-    [InlineData("/downloads/revit/updates/production/2.0.6/CopilotForDesign-Update.zip")]
+    [InlineData("/downloads/revit/updates/production/2.0.8/CopilotForDesign-Update.zip")]
     public async Task Floating_and_updater_update_requests_use_fixed_direct_transport(string path)
     {
         var options = new BlackboxOptions

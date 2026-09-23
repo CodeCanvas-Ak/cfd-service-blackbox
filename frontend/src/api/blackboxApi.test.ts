@@ -126,7 +126,7 @@ describe("blackboxApi.getSchedules", () => {
 
   it("reads the server-owned schedule snapshot", async () => {
     const payload = { schedules: [{
-      contract_id: "revit-executor-formal-2.0.6", legacy: false, read_only: false,
+      contract_id: "revit-executor-formal-2.0.8", legacy: false, read_only: false,
       schedule_id: "automated-suite-v1", plan_id: "automated-suite.v1",
       scenario_ids: ["service.blackbox.acceptance-suite.v2"], allowed_scenario_ids: ["service.blackbox.acceptance-suite.v2"],
       enabled: false, state: "DISABLED", cadence: "WEEKDAYS", timezone: "Asia/Shanghai", time_local: "10:00",
@@ -141,7 +141,7 @@ describe("blackboxApi.getSchedules", () => {
 
   it("updates one fixed schedule without accepting arbitrary request fields", async () => {
     const updated = {
-      contract_id: "revit-executor-formal-2.0.6",
+      contract_id: "revit-executor-formal-2.0.8",
       legacy: false,
       read_only: false,
       schedule_id: "automated-suite-v1",
@@ -190,7 +190,7 @@ describe("blackboxApi.getSchedules", () => {
 
   it("rejects a schedule response that echoes raw authorization input", async () => {
     requestJsonMock.mockResolvedValueOnce({ schedules: [{
-      contract_id: "revit-executor-formal-2.0.6", legacy: false, read_only: false,
+      contract_id: "revit-executor-formal-2.0.8", legacy: false, read_only: false,
       schedule_id: "automated-suite-v1", plan_id: "automated-suite.v1",
       scenario_ids: ["service.blackbox.acceptance-suite.v2"], allowed_scenario_ids: ["service.blackbox.acceptance-suite.v2"],
       enabled: true, state: "READY", cadence: "DAILY", timezone: "Asia/Shanghai", time_local: "10:00",
@@ -222,11 +222,11 @@ describe("blackboxApi acceptance batches", () => {
   const batch = {
     batch_id: "ab_0123456789abcdef0123456789abcdef",
     schema_version: 2,
-    contract_id: "revit-executor-formal-2.0.6",
+    contract_id: "revit-executor-formal-2.0.8",
     legacy: false,
     read_only: false,
     has_exceptions: false,
-    label: "Executor 2.0.6 验收",
+    label: "Executor 2.0.8 验收",
     device_alias: "device-01",
     test_model_alias: "model-copy-01",
     authorization_reference_fingerprint: "0123456789abcdef",

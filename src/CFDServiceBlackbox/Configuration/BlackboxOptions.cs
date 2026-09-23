@@ -6,6 +6,7 @@ namespace CFDServiceBlackbox.Configuration;
 
 public sealed class BlackboxOptions
 {
+    public const string CurrentExecutorVersion = "2.0.8";
     public const string DefaultServerUrl = "http://127.0.0.1:43120";
     public const string ApprovedTargetUrl = "http://XZA000766616.lhwork.net";
     public const string ApprovedAiServiceUrl = "https://sub.youngala.com";
@@ -38,7 +39,7 @@ public sealed class BlackboxOptions
     public string? ExpectedSkillPackageSha256 { get; set; }
     public bool RequireSkillPackageZip { get; set; } = true;
     public string ExpectedRevitVersion { get; set; } = "2019";
-    public string ExpectedExecutorVersion { get; set; } = "2.0.6";
+    public string ExpectedExecutorVersion { get; set; } = CurrentExecutorVersion;
     public long? ExpectedSetupSizeBytes { get; set; }
     public string? ExpectedSetupSha256 { get; set; }
     public long? ExpectedUpdateSizeBytes { get; set; }
@@ -186,7 +187,7 @@ public sealed class BlackboxOptions
             ? "2019"
             : ExpectedRevitVersion.Trim();
         ExpectedExecutorVersion = string.IsNullOrWhiteSpace(ExpectedExecutorVersion)
-            ? "2.0.6"
+            ? CurrentExecutorVersion
             : ExpectedExecutorVersion.Trim();
         var secondCommandId = string.IsNullOrWhiteSpace(AiOrchestrationSecondCommandId)
             ? null : AiOrchestrationSecondCommandId.Trim();

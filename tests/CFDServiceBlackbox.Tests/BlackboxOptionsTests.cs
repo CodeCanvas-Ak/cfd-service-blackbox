@@ -15,7 +15,7 @@ public sealed class BlackboxOptionsTests
         Assert.False(options.IsApprovedTarget);
         Assert.True(BlackboxOptions.IsApprovedLoopbackServerUrl(options.ServerUrl));
         Assert.Equal("2019", options.ExpectedRevitVersion);
-        Assert.Equal("2.0.6", options.ExpectedExecutorVersion);
+        Assert.Equal("2.0.8", options.ExpectedExecutorVersion);
         Assert.False(options.AllowExecutorObservation);
         Assert.False(options.AllowCommandTests);
         Assert.False(options.AllowSseNegativeTests);
