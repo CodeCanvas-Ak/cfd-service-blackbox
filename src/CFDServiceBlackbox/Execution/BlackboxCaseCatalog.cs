@@ -19,11 +19,11 @@ public sealed record BlackboxCase(
 
 public static class BlackboxCaseCatalog
 {
-    public const string CanonicalSetupPath = "/downloads/revit/2.0.6/CopilotForDesign-Setup.exe";
-    public const string CompatibleDownloadPagePath = "/downloads/revit/production-next/";
-    public const string CompatibleSetupPath = "/downloads/revit/production-next/2.0.6/CopilotForDesign-ProductionNext-Setup.exe";
-    public const string CompatibleOtherSetupPath = "/downloads/revit/production-next/2.0.6/other.exe";
-    public const string CanonicalUpdatePath = "/downloads/revit/updates/production/2.0.6/CopilotForDesign-Update.zip";
+    public const string CanonicalSetupPath = "/downloads/revit/2.0.11/CopilotForDesign-Setup.exe";
+    public const string CompatibleDownloadPagePath = "/downloads/revit/production/";
+    public const string CompatibleSetupPath = "/downloads/revit/production/2.0.11/CopilotForDesign-Setup.exe";
+    public const string CompatibleOtherSetupPath = "/downloads/revit/production/2.0.11/other.exe";
+    public const string CanonicalUpdatePath = "/downloads/revit/updates/production/2.0.11/CopilotForDesign-Update.zip";
 
     private static BlackboxRequest Get(string path, BlackboxOptions options, BlackboxAuthority authority = BlackboxAuthority.ApprovedFqdn) =>
         new(HttpMethod.Get, path, null, false, options.RequestTimeoutSeconds, Authority: authority);
@@ -210,11 +210,11 @@ public static class BlackboxCaseCatalog
         Scenario(BlackboxScenarioIds.Foundation, "正式服务器 Foundation v3 黑盒基线", "双入口、Floating shell、health 与公开 404 基线",
             "只使用 canonical FQDN、固定路径和方法；Floating 同时校验禁止缓存边界。", FoundationCases,
             ["PLAN2-7.1"], "FOUNDATION_V3_PUBLIC_HTTP"),
-        Scenario(BlackboxScenarioIds.ReleaseContract, "Executor 2.0.6 Release contract v1", "canonical Setup、Update ZIP 与 production 更新通道",
+        Scenario(BlackboxScenarioIds.ReleaseContract, "Executor 2.0.11 Release contract v1", "canonical Setup、Update ZIP 与 production 更新通道",
             "制品仅流式验证标记、大小和摘要；正文及完整摘要不进入运行证据。", ReleaseContractCases,
             ["P0-06","P0-07","P0-08","P0-09"], "RELEASE_V1_STREAMING_READ_ONLY"),
-        Scenario(BlackboxScenarioIds.ExecutorReadOnly, "Executor/Registry v3 前置验收", "Revit 2019、Executor 2.0.6 与 Registry 9/66",
-            "读取状态与 Registry，不执行 Command，不保存完整 descriptor。", ExecutorReadOnlyCases,
+        Scenario(BlackboxScenarioIds.ExecutorReadOnly, "Executor/Registry v3 连通性检查", "Revit 2019、Executor 在线与 Registry 9/66",
+            "读取在线状态与 Registry，不比较 Executor 具体版本，不执行 Command，不保存完整 descriptor。", ExecutorReadOnlyCases,
             ["PLAN2-6.2", "PLAN2-9.1"], "EXECUTOR_V3_READ_ONLY", requiresAuthenticatedBrowserSession: true),
         Scenario(BlackboxScenarioIds.CommandReadOnly, "固定只读 Command v3 验收", "Executor/Registry 前置与固定只读执行",
             "只允许登记的 GetCurrentDocumentInfoCommand；业务值由独立 Revit Oracle 判定。", CommandReadOnlyCases,
@@ -247,32 +247,32 @@ public static class BlackboxCaseCatalog
         {
             new("R1-P006-COMPAT-PAGE", HttpMethod.Get, CompatibleDownloadPagePath, "隐藏兼容下载页",
                 o => Get(CompatibleDownloadPagePath, o)),
-            new("R1-P006-SETUP-CANONICAL", HttpMethod.Get, CanonicalSetupPath, "canonical 2.0.6 Setup",
+            new("R1-P006-SETUP-CANONICAL", HttpMethod.Get, CanonicalSetupPath, "canonical 2.0.11 Setup",
                 o => Artifact(CanonicalSetupPath, o, BlackboxArtifactKind.SetupExecutable)),
-            new("R1-P006-SETUP-COMPAT", HttpMethod.Get, CompatibleSetupPath, "兼容 2.0.6 Setup 与 canonical 字节一致",
+            new("R1-P006-SETUP-COMPAT", HttpMethod.Get, CompatibleSetupPath, "production 2.0.11 Setup 与 canonical 字节一致",
                 o => Artifact(CompatibleSetupPath, o, BlackboxArtifactKind.SetupExecutable)),
-            new("R1-P007-UPDATE-ZIP", HttpMethod.Get, CanonicalUpdatePath, "canonical 2.0.6 Update ZIP",
+            new("R1-P007-UPDATE-ZIP", HttpMethod.Get, CanonicalUpdatePath, "canonical 2.0.11 Update ZIP",
                 o => Artifact(CanonicalUpdatePath, o, BlackboxArtifactKind.UpdateZip)),
             new("R1-P008-OLD-VERSION-404", HttpMethod.Get, "/downloads/revit/2.0.5/CopilotForDesign-Setup.exe", "旧版本 Setup 固定拒绝",
                 o => Get("/downloads/revit/2.0.5/CopilotForDesign-Setup.exe", o)),
             new("R1-P008-OLD-UPDATE-404", HttpMethod.Get, "/downloads/revit/updates/production/2.0.5/CopilotForDesign-Update.zip", "旧版本 Update 固定拒绝",
                 o => Get("/downloads/revit/updates/production/2.0.5/CopilotForDesign-Update.zip", o)),
-            new("R1-P008-FUTURE-SETUP-404", HttpMethod.Get, "/downloads/revit/2.0.7/CopilotForDesign-Setup.exe", "未来版本 Setup 固定拒绝",
-                o => Get("/downloads/revit/2.0.7/CopilotForDesign-Setup.exe", o)),
-            new("R1-P008-FUTURE-VERSION-404", HttpMethod.Get, "/downloads/revit/updates/production/2.0.7/CopilotForDesign-Update.zip", "未来版本 Update 固定拒绝",
-                o => Get("/downloads/revit/updates/production/2.0.7/CopilotForDesign-Update.zip", o)),
-            new("R1-P008-STATIC-BYPASS-404", HttpMethod.Get, "/static/updates/revit/production/2.0.6/CopilotForDesign-Update.zip", "静态旁路固定拒绝",
-                o => Get("/static/updates/revit/production/2.0.6/CopilotForDesign-Update.zip", o)),
-            new("R1-P008-OTHER-FILE-404", HttpMethod.Get, "/downloads/revit/2.0.6/other.exe", "其他文件名固定拒绝",
-                o => Get("/downloads/revit/2.0.6/other.exe", o)),
-            new("R1-P008-OTHER-UPDATE-FILE-404", HttpMethod.Get, "/downloads/revit/updates/production/2.0.6/other.zip", "其他 Update 文件名固定拒绝",
-                o => Get("/downloads/revit/updates/production/2.0.6/other.zip", o)),
-            new("R1-P009-UPGRADE", HttpMethod.Get, "/api/update/check?software=revit&current_version=2.0.5&channel=production", "2.0.5 可升级到 2.0.6",
-                o => Get("/api/update/check?software=revit&current_version=2.0.5&channel=production", o)),
-            new("R1-P009-CURRENT", HttpMethod.Get, "/api/update/check?software=revit&current_version=2.0.6&channel=production", "2.0.6 不重复更新",
-                o => Get("/api/update/check?software=revit&current_version=2.0.6&channel=production", o)),
-            new("R1-P009-NO-DOWNGRADE", HttpMethod.Get, "/api/update/check?software=revit&current_version=2.0.7&channel=production", "2.0.7 不降级",
-                o => Get("/api/update/check?software=revit&current_version=2.0.7&channel=production", o)),
+            new("R1-P008-FUTURE-SETUP-404", HttpMethod.Get, "/downloads/revit/2.0.12/CopilotForDesign-Setup.exe", "未来版本 Setup 固定拒绝",
+                o => Get("/downloads/revit/2.0.12/CopilotForDesign-Setup.exe", o)),
+            new("R1-P008-FUTURE-VERSION-404", HttpMethod.Get, "/downloads/revit/updates/production/2.0.12/CopilotForDesign-Update.zip", "未来版本 Update 固定拒绝",
+                o => Get("/downloads/revit/updates/production/2.0.12/CopilotForDesign-Update.zip", o)),
+            new("R1-P008-STATIC-BYPASS-404", HttpMethod.Get, "/static/updates/revit/production/2.0.11/CopilotForDesign-Update.zip", "静态旁路固定拒绝",
+                o => Get("/static/updates/revit/production/2.0.11/CopilotForDesign-Update.zip", o)),
+            new("R1-P008-OTHER-FILE-404", HttpMethod.Get, "/downloads/revit/2.0.11/other.exe", "其他文件名固定拒绝",
+                o => Get("/downloads/revit/2.0.11/other.exe", o)),
+            new("R1-P008-OTHER-UPDATE-FILE-404", HttpMethod.Get, "/downloads/revit/updates/production/2.0.11/other.zip", "其他 Update 文件名固定拒绝",
+                o => Get("/downloads/revit/updates/production/2.0.11/other.zip", o)),
+            new("R1-P009-UPGRADE", HttpMethod.Get, "/api/update/check?software=revit&current_version=2.0.10&channel=production", "2.0.10 可升级到 2.0.11",
+                o => Get("/api/update/check?software=revit&current_version=2.0.10&channel=production", o)),
+            new("R1-P009-CURRENT", HttpMethod.Get, "/api/update/check?software=revit&current_version=2.0.11&channel=production", "2.0.11 不重复更新",
+                o => Get("/api/update/check?software=revit&current_version=2.0.11&channel=production", o)),
+            new("R1-P009-NO-DOWNGRADE", HttpMethod.Get, "/api/update/check?software=revit&current_version=2.0.12&channel=production", "2.0.12 不降级",
+                o => Get("/api/update/check?software=revit&current_version=2.0.12&channel=production", o)),
             new("R1-P009-UNKNOWN-CHANNEL", HttpMethod.Get, "/api/update/check?software=revit&current_version=2.0.5&channel=unknown", "未知通道安全失败",
                 o => Get("/api/update/check?software=revit&current_version=2.0.5&channel=unknown", o)),
             new("R1-P009-UNSUPPORTED-SOFTWARE", HttpMethod.Get, "/api/update/check?software=autocad&current_version=2.0.5&channel=production", "AutoCAD production 更新信息安全隔离",

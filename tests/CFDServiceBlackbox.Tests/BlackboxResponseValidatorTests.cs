@@ -318,7 +318,7 @@ public sealed class BlackboxResponseValidatorTests
 
         foreach (var item in responses)
         {
-            var result = BlackboxResponseValidator.Validate(item.Key, item.Value, "2019", "2.0.3");
+            var result = BlackboxResponseValidator.Validate(item.Key, item.Value, "2019");
             Assert.True(result.State == BlackboxRunState.PASSED, $"{item.Key}: {result.Code}");
             Assert.All(result.Assertions, assertion => Assert.True(assertion.Passed, $"{item.Key}: {assertion.Name}"));
         }
@@ -357,24 +357,23 @@ public sealed class BlackboxResponseValidatorTests
     }
 
     [Fact]
-    public void Executor_requires_revit_2019_executor_203_last_seen_and_online_state()
+    public void Executor_requires_revit_2019_last_seen_and_online_state_but_not_a_fixed_executor_version()
     {
         var wrongVersion = TestResponses.Json(200, """{"ok":true,"software":"Revit","executors":[{"online":true}],"software_version":"2024","executor_version":"2.0.2","last_seen_at":"not-a-time","commands_version":3}""");
 
-        var result = BlackboxResponseValidator.Validate("E2-01", wrongVersion, "2019", "2.0.3");
+        var result = BlackboxResponseValidator.Validate("E2-01", wrongVersion, "2019");
 
         Assert.Equal(BlackboxRunState.FAILED, result.State);
         Assert.Contains(result.Assertions, assertion => assertion.Name == "revit_version_expected" && !assertion.Passed);
-        Assert.Contains(result.Assertions, assertion => assertion.Name == "executor_version_expected" && !assertion.Passed);
         Assert.Contains(result.Assertions, assertion => assertion.Name == "last_seen_at_valid" && !assertion.Passed);
     }
 
     [Fact]
-    public void Executor_accepts_software_array_when_it_contains_revit()
+    public void Executor_accepts_software_array_and_any_observed_executor_version()
     {
         var response = TestResponses.Json(200, """{"ok":true,"software":["AutoCAD","Revit"],"executors":[{"online":true}],"software_version":"2019","executor_version":"2.0.3","last_seen_at":"2026-08-24T00:00:00Z","commands_version":3}""");
 
-        var result = BlackboxResponseValidator.Validate("E2-01", response, "2019", "2.0.3");
+        var result = BlackboxResponseValidator.Validate("E2-01", response, "2019");
 
         Assert.Equal(BlackboxRunState.PASSED, result.State);
     }

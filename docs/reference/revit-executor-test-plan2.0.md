@@ -2,7 +2,7 @@
 
 
 
-> 当前客户端：Revit 2019 / Executor `2.0.6` / production
+> 当前客户端：Revit 2019 / Executor `2.0.11` / production
 >
 > 状态更新时间：2026-09-21（Asia/Shanghai）
 >
@@ -72,7 +72,7 @@ ws://xza000766616.lhwork.net/ws/executor/
 
 ```text
 Autodesk Revit：2019
-Executor：2.0.6
+Executor：2.0.11
 更新通道：production
 内置 Addin：9
 内置 Command：66
@@ -85,7 +85,7 @@ Executor：2.0.6
 Setup：
 
 ```text
-GET /downloads/revit/2.0.6/CopilotForDesign-Setup.exe
+GET /downloads/revit/2.0.11/CopilotForDesign-Setup.exe
 size:   795648
 sha256: 4ba4c4ffc13b01c781e088e9430d43b0c940a6ae1b789eef42cc54b1e6c2f0bd
 ```
@@ -93,7 +93,7 @@ sha256: 4ba4c4ffc13b01c781e088e9430d43b0c940a6ae1b789eef42cc54b1e6c2f0bd
 Update：
 
 ```text
-GET /downloads/revit/updates/production/2.0.6/CopilotForDesign-Update.zip
+GET /downloads/revit/updates/production/2.0.11/CopilotForDesign-Update.zip
 size:   784114
 sha256: 4dd030a816b65b2a0b8a7ab3fcd0cb1bab79921a5b4039385655e9dc364bbd36
 ```
@@ -356,7 +356,7 @@ Copilot Session 清除
 
 通过标准：
 
-- 安装程序显示 2.0.6；
+- 安装程序显示 2.0.11；
 - 安装完成提示明确；
 - 不需要手工复制 DLL、Credential 或 device identity；
 - 安装失败时 fail closed 并恢复旧版本；
@@ -384,7 +384,7 @@ Copilot Session 清除
 - 登录后再次打开 Floating 不要求无故重复登录；
 - HTTP 为 `http://xza000766616.lhwork.net`；
 - WebSocket 为 `ws://xza000766616.lhwork.net/ws/executor/`；
-- Executor 2.0.6 online；
+- Executor 2.0.11 online；
 - WebSocket connected 且 Authority granted；
 - 内置能力至少为 9/66；
 - Settings、Commands 和服务端状态一致；
@@ -541,8 +541,8 @@ curl.exe --noproxy "*" -sS -o NUL -w "ready=%{http_code}`n" "$BASE/health/ready"
 ### 7.2 Setup 和 Update
 
 ```powershell
-$SETUP = "$BASE/downloads/revit/2.0.6/CopilotForDesign-Setup.exe"
-$UPDATE = "$BASE/downloads/revit/updates/production/2.0.6/CopilotForDesign-Update.zip"
+$SETUP = "$BASE/downloads/revit/2.0.11/CopilotForDesign-Setup.exe"
+$UPDATE = "$BASE/downloads/revit/updates/production/2.0.11/CopilotForDesign-Update.zip"
 
 curl.exe --noproxy "*" -sS -o "$env:TEMP\CopilotForDesign-Setup.exe" "$SETUP"
 curl.exe --noproxy "*" -sS -o "$env:TEMP\CopilotForDesign-Update.zip" "$UPDATE"
@@ -712,7 +712,7 @@ Floating 看不到 Executor
 - 只有 Entry 发布 `192.168.198.10:80`，`:18000` 未发布；
 - Setup/Update 在 checkout、镜像、容器和三种入口的大小与 SHA-256 一致；
 - Setup 在目标 Windows/Revit 2019 工作站安装成功；
-- `Main.dll` FileVersion `2.0.6.0`；
+- `Main.dll` FileVersion `2.0.11.0`；
 - 用户级 Revit 2019 manifest 指向正式安装根；
 - canonical HTTP/WS 配置正确；
 - 设备身份、Credential 和 WebView2 Profile 保留；
@@ -806,4 +806,3 @@ P2/P3：
 最终结论：
 是否具备进入下一阶段的基础：是 / 否
 ```
-

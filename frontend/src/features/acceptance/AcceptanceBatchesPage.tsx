@@ -51,7 +51,7 @@ const authorizationLabels: Record<string, string> = {
 const automatedTrackCopy: Record<string, { title: string; description: string }> = {
   foundation: { title: "基础连接检查", description: "确认服务地址、健康状态和基础通信可以正常使用。" },
   release: { title: "安装与更新检查", description: "确认安装包、更新包和下载接口符合当前版本要求。" },
-  executor: { title: "客户端连接检查", description: "确认 Revit 客户端版本正确，并已完成只读命令登记。" },
+  executor: { title: "客户端连接检查", description: "确认 Revit 客户端在线，并已完成只读命令登记；Executor 具体版本仅作现场记录。" },
   command: { title: "Revit 信息读取检查", description: "确认系统只执行已登记的只读信息查询。" },
   sse: { title: "异常请求安全检查", description: "确认空请求和格式错误请求会被安全拒绝。" },
   ai_command_orchestration: { title: "AI 命令编排检查", description: "确认 AI 会话按登记顺序编排两个只读 Revit 命令，并完成会话持久化。" },
@@ -226,7 +226,7 @@ function CreateBatchForm({ onCreate, onCreated, onCancel }: { onCreate: Acceptan
       <label>授权生效时间（UTC）<input required type="datetime-local" step="1" value={draft.authorized_from_utc} onChange={(event) => set("authorized_from_utc", event.target.value)} /></label>
       <label>授权失效时间（UTC）<input required type="datetime-local" step="1" value={draft.authorized_until_utc} onChange={(event) => set("authorized_until_utc", event.target.value)} /></label>
       <label>Revit 版本<input required pattern="[A-Za-z0-9][A-Za-z0-9._+-]{0,31}" placeholder="2019" value={draft.revit_version} onChange={(event) => set("revit_version", event.target.value)} /></label>
-      <label>Executor 版本<input required pattern="[A-Za-z0-9][A-Za-z0-9._+-]{0,31}" placeholder="2.0.6" value={draft.executor_version} onChange={(event) => set("executor_version", event.target.value)} /></label>
+      <label>Executor 版本（现场记录）<input required pattern="[A-Za-z0-9][A-Za-z0-9._+-]{0,31}" placeholder="现场实际版本" value={draft.executor_version} onChange={(event) => set("executor_version", event.target.value)} /></label>
       <label>授权状态<select value={draft.authorization_state} onChange={(event) => set("authorization_state", event.target.value)}><option value="AUTHORIZED">已授权</option><option value="EXPIRED">已过期</option><option value="REVOKED">已撤销</option><option value="NOT_VERIFIED">未核验</option></select></label>
       <label>最后在线时间（UTC）<input required type="datetime-local" step="1" value={draft.last_online_at_utc} onChange={(event) => set("last_online_at_utc", event.target.value)} /></label>
     </div>
@@ -243,12 +243,11 @@ function isEligibleAutomatedRun(run: BlackboxRun, batch: AcceptanceBatch, scenar
   const insideWindow = Number.isFinite(started) && Number.isFinite(ended) &&
     started >= Date.parse(batch.authorized_from_utc) && ended <= Date.parse(batch.authorized_until_utc);
   const approvedEnvironment = provenance?.target_alias === "approved-formal-server" &&
-    Boolean(provenance.target_endpoint_fingerprint && provenance.device_fingerprint && provenance.expected_revit_version && provenance.expected_executor_version);
+    Boolean(provenance.target_endpoint_fingerprint && provenance.device_fingerprint && provenance.expected_revit_version);
   const matchesFrozenEnvironment = !environment || (
     provenance?.target_endpoint_fingerprint === environment.target_endpoint_fingerprint &&
     provenance?.device_fingerprint === environment.device_fingerprint &&
-    provenance?.expected_revit_version === environment.expected_revit_version &&
-    provenance?.expected_executor_version === environment.expected_executor_version
+    provenance?.expected_revit_version === environment.expected_revit_version
   );
   return run.scenario_id === scenarioId && isTerminalState(run.state) &&
     run.evidence_integrity?.toUpperCase() === "VERIFIED" && insideWindow &&

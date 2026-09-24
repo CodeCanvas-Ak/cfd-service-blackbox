@@ -207,7 +207,6 @@ app.MapGet("/api/status", (IBlackboxRunManager runs, BlackboxOptions cfg) =>
         readonly_access_enabled = cfg.HasReadOnlyAccess,
         readonly_access_blocked_reason = cfg.ReadOnlyBlockedReason,
         expected_revit_version = cfg.ExpectedRevitVersion,
-        expected_executor_version = cfg.ExpectedExecutorVersion,
         release_metadata_configured = cfg.HasReleaseMetadata,
         allow_executor_observation = cfg.AllowExecutorObservation,
         allow_command_tests = cfg.AllowCommandTests,

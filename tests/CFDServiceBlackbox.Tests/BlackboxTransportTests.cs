@@ -123,8 +123,8 @@ public sealed class BlackboxTransportTests
     }
 
     [Theory]
-    [InlineData("/downloads/revit/2.0.6/../release.json")]
-    [InlineData("/downloads/revit/2.0.6/%2e%2e/release.json")]
+    [InlineData("/downloads/revit/2.0.11/../release.json")]
+    [InlineData("/downloads/revit/2.0.11/%2e%2e/release.json")]
     public async Task Encoded_or_literal_traversal_paths_are_rejected_before_network(string path)
     {
         var options = EnabledOptions();
@@ -164,7 +164,7 @@ public sealed class BlackboxTransportTests
 
         var response = await transport.SendAsync(new BlackboxRequest(
             HttpMethod.Get,
-            "/downloads/revit/production-next/2.0.6/CopilotForDesign-ProductionNext-Setup.exe",
+            "/downloads/revit/production-next/2.0.11/CopilotForDesign-ProductionNext-Setup.exe",
             null,
             false,
             3,
@@ -194,7 +194,7 @@ public sealed class BlackboxTransportTests
 
         var response = await transport.SendAsync(new BlackboxRequest(
             HttpMethod.Get,
-            "/downloads/revit/production-next/2.0.6/CopilotForDesign-ProductionNext-Setup.exe",
+            "/downloads/revit/production-next/2.0.11/CopilotForDesign-ProductionNext-Setup.exe",
             null,
             false,
             3,

@@ -4,7 +4,7 @@ import type { BlackboxSchedule } from "../../api/types";
 import { ScheduleStatus } from "./ScheduleStatus";
 
 const baseSchedule: BlackboxSchedule = {
-  contract_id: "revit-executor-formal-2.0.6",
+  contract_id: "revit-executor-formal-2.0.11",
   legacy: false,
   read_only: false,
   schedule_id: "automated-suite-v1",

@@ -377,7 +377,7 @@ public sealed class StatusSnapshotAggregatorTests
     }
 
     [Fact]
-    public void Full_check_blocked_before_skill_package_keeps_latest_independent_skill_result()
+    public void Full_check_blocked_before_skill_package_keeps_batch_timestamp_and_requires_attention()
     {
         var batchEnded = Now.AddMinutes(30);
         var full = new RunnerRunSource
@@ -409,10 +409,58 @@ public sealed class StatusSnapshotAggregatorTests
         var overview = Aggregate(Source([full, independentSkill]));
         var skill = overview.Checks.Single(check => check.Key == "skill-package");
 
-        Assert.Equal(PublicStatusState.HEALTHY, skill.State);
-        Assert.Equal("INDEPENDENT_CHECK", skill.SourceKind);
-        Assert.Equal(Now.AddMinutes(11), skill.CheckedAtUtc);
-        Assert.Equal("最近一次检查未发现异常。", skill.Reason);
+        Assert.Equal(PublicStatusState.ATTENTION, skill.State);
+        Assert.Equal("MANUAL_BATCH", skill.SourceKind);
+        Assert.Equal(batchEnded, skill.CheckedAtUtc);
+        Assert.Contains("本次一键测试未执行到本项", skill.Reason);
+        Assert.Null(skill.DurationMs);
+    }
+
+    [Fact]
+    public void Newer_manual_full_check_keeps_command_isolation_on_batch_timestamp_when_blocked()
+    {
+        var batchEnded = Now.AddMinutes(30);
+        var full = new RunnerRunSource
+        {
+            ScenarioId = "service.blackbox.full-check-suite.v1",
+            State = "FAILED",
+            StartedAtUtc = batchEnded.AddMinutes(-2),
+            EndedAtUtc = batchEnded,
+            EvidenceIntegrity = "VERIFIED",
+            Steps =
+            [
+                new RunnerStepSource { CaseId = "R1-P006-COMPAT-PAGE", State = "FAILED" },
+                new RunnerStepSource { CaseId = "CC1-PRE-STATUS", State = "BLOCKED", ObservedCode = "PREVIOUS_RESULT_UNKNOWN" },
+                new RunnerStepSource { CaseId = "CC1-PRE-REGISTRY", State = "BLOCKED", ObservedCode = "PREVIOUS_RESULT_UNKNOWN" },
+                new RunnerStepSource { CaseId = "CC1-FIRST", State = "BLOCKED", ObservedCode = "PREVIOUS_RESULT_UNKNOWN" },
+                new RunnerStepSource { CaseId = "CC1-SECOND", State = "BLOCKED", ObservedCode = "PREVIOUS_RESULT_UNKNOWN" }
+            ],
+            Provenance = new RunnerProvenanceSource { RunOrigin = "MANUAL" }
+        };
+        var independent = new RunnerRunSource
+        {
+            ScenarioId = "service.blackbox.command-concurrency.v1",
+            State = "PASSED",
+            StartedAtUtc = Now.AddMinutes(10),
+            EndedAtUtc = Now.AddMinutes(11),
+            EvidenceIntegrity = "VERIFIED",
+            Steps =
+            [
+                new RunnerStepSource { CaseId = "CC1-PRE-STATUS", State = "PASSED" },
+                new RunnerStepSource { CaseId = "CC1-PRE-REGISTRY", State = "PASSED" },
+                new RunnerStepSource { CaseId = "CC1-FIRST", State = "PASSED" },
+                new RunnerStepSource { CaseId = "CC1-SECOND", State = "PASSED" }
+            ],
+            Provenance = new RunnerProvenanceSource { RunOrigin = "MANUAL" }
+        };
+
+        var commandIsolation = Aggregate(Source([full, independent])).Checks
+            .Single(check => check.Key == "command-isolation");
+
+        Assert.Equal(PublicStatusState.ATTENTION, commandIsolation.State);
+        Assert.Equal("MANUAL_BATCH", commandIsolation.SourceKind);
+        Assert.Equal(batchEnded, commandIsolation.CheckedAtUtc);
+        Assert.Contains("本次一键测试未执行到本项", commandIsolation.Reason);
     }
 
     [Fact]

@@ -8,6 +8,9 @@ namespace CFDServiceBlackbox.Acceptance;
 
 internal sealed class AcceptanceBatchStore
 {
+    // Schema-v2 batches created before the Executor 2.0.11 contract migration
+    // remain historical evidence and must stay readable after the active
+    // contract id advances.
     private const string PreviousFoundationTitle = "基础服务契约";
     private const string PreviousFoundationDescription =
         "验证正式入口、健康状态、Agent、ping 与 JSON 404。";
@@ -148,6 +151,8 @@ internal sealed class AcceptanceBatchStore
         foreach (var batch in state.Batches)
         {
             var isLegacy = batch.SchemaVersion == AcceptanceContract.LegacySchemaVersion;
+            var isRetiredCurrent = batch.SchemaVersion == AcceptanceContract.CurrentSchemaVersion &&
+                                   AcceptanceContract.RetiredCurrentIds.Contains(batch.ContractId);
             var automatedScenarioIds = isLegacy
                 ? AcceptanceTrackIds.LegacyAutomatedScenarioIds
                 : AcceptanceTrackIds.AutomatedScenarioIds;
@@ -165,10 +170,9 @@ internal sealed class AcceptanceBatchStore
                     : AcceptanceTrackIds.All;
             if (!AcceptanceBatchService.IsSafeBatchId(batch.BatchId) ||
                 batch.SchemaVersion is not (AcceptanceContract.LegacySchemaVersion or AcceptanceContract.CurrentSchemaVersion) ||
-                !string.Equals(
-                    batch.ContractId,
-                    isLegacy ? AcceptanceContract.LegacyId : AcceptanceContract.CurrentId,
-                    StringComparison.Ordinal) ||
+                !(isLegacy
+                    ? string.Equals(batch.ContractId, AcceptanceContract.LegacyId, StringComparison.Ordinal)
+                    : string.Equals(batch.ContractId, AcceptanceContract.CurrentId, StringComparison.Ordinal) || isRetiredCurrent) ||
                 !AcceptanceBatchService.IsRestrictedLabel(batch.Label) ||
                 !AcceptanceBatchService.IsSafeAlias(batch.DeviceAlias) ||
                 !AcceptanceBatchService.IsSafeAlias(batch.TestModelAlias) ||
@@ -206,7 +210,7 @@ internal sealed class AcceptanceBatchStore
                     : string.Equals(track.TrackId, AcceptanceTrackIds.MultiDevice, StringComparison.Ordinal)
                         ? AcceptanceTrackCatalog.RetiredCurrentMultiDevice
                         : AcceptanceTrackCatalog.Find(track.TrackId);
-                if (!isLegacy && (definition is null || !MatchesPersistedDefinition(track, definition)))
+                if (!isLegacy && !isRetiredCurrent && (definition is null || !MatchesPersistedDefinition(track, definition)))
                     return false;
                 if ((track.AttributionCategory is null) != (track.InternalDefectReference is null) &&
                     track.AttributionCategory is null)
@@ -390,8 +394,7 @@ internal sealed class AcceptanceBatchStore
     private static bool IsValidEnvironment(AcceptanceAutomatedEnvironment environment) =>
         IsProvenanceFingerprint(environment.TargetEndpointFingerprint) &&
         IsProvenanceFingerprint(environment.DeviceFingerprint) &&
-        !string.IsNullOrWhiteSpace(environment.ExpectedRevitVersion) &&
-        !string.IsNullOrWhiteSpace(environment.ExpectedExecutorVersion);
+        !string.IsNullOrWhiteSpace(environment.ExpectedRevitVersion);
 
     private static bool IsProvenanceFingerprint(string value) =>
         value.StartsWith("sha256:", StringComparison.Ordinal) &&

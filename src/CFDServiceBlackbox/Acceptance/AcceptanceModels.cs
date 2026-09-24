@@ -150,10 +150,16 @@ public static class AcceptanceContract
 {
     public const int CurrentSchemaVersion = 2;
     public const int LegacySchemaVersion = 1;
-    public const string CurrentId = "revit-executor-formal-2.0.6";
+    public const string CurrentId = "revit-executor-formal-2.0.11";
     public const string LegacyId = "revit-executor-formal-2.0.3";
     public const string CurrentRevitVersion = "2019";
-    public const string CurrentExecutorVersion = "2.0.6";
+    public static IReadOnlySet<string> RetiredCurrentIds { get; } = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "revit-executor-formal-2.0.6",
+        "revit-executor-formal-2.0.8",
+        "revit-executor-formal-2.0.9",
+        "revit-executor-formal-2.0.10"
+    };
 }
 
 public sealed record AcceptanceTrackDefinition(
@@ -171,16 +177,16 @@ public static class AcceptanceTrackCatalog
     [
         Automated(AcceptanceTrackIds.Foundation, "公开入口与健康契约", "验证正式入口、Floating shell 与公开健康状态；不访问 Agent 或其他受保护 API。", BlackboxScenarioIds.Foundation, "PLAN2-7.1"),
         Automated(AcceptanceTrackIds.Release, "发布与更新契约", "验证 canonical Setup、Update ZIP、方法矩阵与 production 更新接口。", BlackboxScenarioIds.ReleaseContract, "P0-06", "P0-07", "P0-08", "P0-09"),
-        Automated(AcceptanceTrackIds.Executor, "Executor 与 Registry", "验证 Executor 2.0.6 状态以及固定 Registry 约束。", BlackboxScenarioIds.ExecutorReadOnly, "P0-10", "P0-11"),
+        Automated(AcceptanceTrackIds.Executor, "Executor 与 Registry", "验证 Executor 2.0.11 状态以及固定 Registry 约束。", BlackboxScenarioIds.ExecutorReadOnly, "P0-10", "P0-11"),
         Automated(AcceptanceTrackIds.Command, "只读 Command", "关联固定 GetCurrentDocumentInfoCommand 自动化证据。", BlackboxScenarioIds.CommandReadOnly, "P0-12"),
         Automated(AcceptanceTrackIds.Sse, "SSE 安全负例", "仅关联 OPTIONS、空对象和非法 JSON 安全负例。", BlackboxScenarioIds.SseNegative, "P0-14", "P0-15"),
         Automated(AcceptanceTrackIds.AiCommandOrchestration, "AI → Command 编排", "验证对话中按顺序调用两个只读 Revit Command 并形成终态。", BlackboxScenarioIds.AiCommandOrchestration, "P0-18"),
         Automated(AcceptanceTrackIds.SkillPackage, "Revit 命令开发技能包", "验证固定 canonical 接口返回非空 ZIP 技能包。", BlackboxScenarioIds.RevitCommandSkillPackage, "P0-20"),
-        Manual(AcceptanceTrackIds.ReleaseDeployment, "发布与部署复核", "复核黑盒测试机可验证的 2.0.6 最终制品、release metadata、安装结果与外部部署行为；executor_source_commit 与 release_commit 仅作为提供方声明的 provenance 保留，测试机未独立验证。", "P0-06", "P0-07", "P0-08", "P0-09"),
-        Manual(AcceptanceTrackIds.CleanInstallEnrollment, "干净安装与首次连接", "复核 Revit 2019 上的 2.0.6 干净安装、enrollment 与首次连接。"),
-        Manual(AcceptanceTrackIds.LegacyBootstrap, "旧版本 Bootstrap", "复核受代理影响的旧版本通过 canonical 2.0.6 Setup 完成 bootstrap；可经受控复核标记不适用。"),
+        Manual(AcceptanceTrackIds.ReleaseDeployment, "发布与部署复核", "复核黑盒测试机可验证的 2.0.11 最终制品、release metadata、安装结果与外部部署行为；executor_source_commit 与 release_commit 仅作为提供方声明的 provenance 保留，测试机未独立验证。", "P0-06", "P0-07", "P0-08", "P0-09"),
+        Manual(AcceptanceTrackIds.CleanInstallEnrollment, "干净安装与首次连接", "复核 Revit 2019 上的 2.0.11 干净安装、enrollment 与首次连接。"),
+        Manual(AcceptanceTrackIds.LegacyBootstrap, "旧版本 Bootstrap", "复核受代理影响的旧版本通过 canonical 2.0.11 Setup 完成 bootstrap；可经受控复核标记不适用。"),
         Manual(AcceptanceTrackIds.ProxyBypassRestore, "代理绕过与恢复", "复核隔离环境中的 direct-intranet 行为以及代理现场恢复。"),
-        Manual(AcceptanceTrackIds.UpdateE2E, "后续版本更新 E2E", "复核从 2.0.6 到后续批准版本的完整更新，或记录直接风险授权。"),
+        Manual(AcceptanceTrackIds.UpdateE2E, "后续版本更新 E2E", "复核从 2.0.10 到 2.0.11 的完整更新，或记录直接风险授权。"),
         Manual(AcceptanceTrackIds.CommandSafetyFailure, "Command 安全失败", "链接外部受控的未知或不允许 Command 安全失败证据。", "P0-13"),
         Manual(AcceptanceTrackIds.CommandOracle, "Command Revit Oracle", "由独立 Revit Oracle 复核只读 Command 业务值。", "P0-12"),
         Manual(AcceptanceTrackIds.WebsocketRecovery, "WebSocket 恢复", "复核认证、断线恢复与兼容边界。"),
@@ -433,7 +439,9 @@ public sealed class AcceptanceBatch
     public bool Legacy => SchemaVersion == AcceptanceContract.LegacySchemaVersion;
 
     [JsonPropertyName("read_only")]
-    public bool ReadOnly => Legacy;
+    public bool ReadOnly => Legacy ||
+        SchemaVersion == AcceptanceContract.CurrentSchemaVersion &&
+        !string.Equals(ContractId, AcceptanceContract.CurrentId, StringComparison.Ordinal);
 
     [JsonPropertyName("batch_id")]
     public string BatchId { get; set; } = string.Empty;

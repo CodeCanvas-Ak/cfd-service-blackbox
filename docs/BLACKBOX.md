@@ -11,11 +11,11 @@
 | 正式审计入口 | `http://XZA000766616.lhwork.net/`，默认 HTTP 80 |
 | 历史短主机入口 | 仅兼容读取冻结的旧 suite 证据，不属于当前客户端或正式监测目标 |
 | 服务拓扑 | XZA 内网入口/NAT → 已完成当前版本切流的 Ubuntu 正式服务器 |
-| 客户端 | Autodesk Revit 2019、Executor 2.0.6 |
+| 客户端 | Autodesk Revit 2019、Executor 2.0.11 |
 | 测试模型 | 非生产项目或项目副本 |
-| canonical Setup | `/downloads/revit/2.0.6/CopilotForDesign-Setup.exe` |
-| canonical Update | `/downloads/revit/updates/production/2.0.6/CopilotForDesign-Update.zip` |
-| 兼容 Setup | `/downloads/revit/production-next/2.0.6/CopilotForDesign-ProductionNext-Setup.exe` |
+| canonical Setup | `/downloads/revit/2.0.11/CopilotForDesign-Setup.exe` |
+| canonical Update | `/downloads/revit/updates/production/2.0.11/CopilotForDesign-Update.zip` |
+| 兼容 Setup | `/downloads/revit/production/2.0.11/CopilotForDesign-Setup.exe` |
 
 `production-next` 只是隐藏兼容路径，不是服务器名称或正式主下载入口。旧 `:18000` 和 `10.30.1.106:8000` 只允许出现在历史来源或历史证据说明中。
 
@@ -69,8 +69,7 @@
 | `allow_command_tests=true` | 在 Executor/Registry 前置通过后，查询并执行固定只读 Command |
 | `allow_sse_negative_tests=true` | 只执行 OPTIONS、空对象和非法 JSON SSE 安全负例 |
 | `allow_ai_command_orchestration=true` / `ai_orchestration_second_command_id` | 固定 AI 两 Command 编排及第二个已批准只读 Command；不接受任意 Prompt 或 Command ID |
-| `expected_revit_version=2019` | Executor 状态的目标 Revit 版本 |
-| `expected_executor_version=2.0.6` | Executor 状态的目标客户端版本 |
+| `expected_revit_version=2019` | Executor 状态的目标 Revit 版本；Executor 具体版本不固定，仅检查在线连通性 |
 | `expected_*_size_bytes` / `expected_*_sha256` | 未跟踪配置中的 Setup/Update release metadata；缺失时发布场景阻断 |
 | `skill_package_path` / `expected_skill_package_*` | 固定 `/revit-command-template.zip`、文件名、`application/zip`、20160 字节和受控 SHA-256；任一不符时技能包场景阻断 |
 
@@ -189,7 +188,7 @@ Setup/ZIP 只在内存中流式检查 PE/ZIP 标记、大小、SHA-256 和响应
 
 ### `service.blackbox.executor-readonly.v3`
 
-- `E3-P010-STATUS`：Revit 2019、Executor 2.0.6、online Executor、有效 `last_seen_at` 和非零 `commands_version`；不假设顶层 `online` 字段。
+- `E3-P010-STATUS`：Revit 2019、online Executor、有效 `last_seen_at` 和非零 `commands_version`；Executor 具体版本只作观察，不作为通过条件；不假设顶层 `online` 字段。
 - `E3-P011-REGISTRY`：9 个 Addin 分组 / 66 个 online Command，固定只读 Command 为 registered、online、non-destructive，并包含可校验的 input/output schema。当前 API 的 `plugin_is_built_in=false` 且不返回 tier，因此来源和 tier 不由该自动轨道推断，仍由独立发布/人工轨道复核；显式返回非 `best` tier 时继续拒绝。
 
 请求统一发送 `X-Device-MAC` 与 `X-CFD-Client: floating-ui`。Runner 只保存计数和字段断言，不保存完整 Registry descriptor。
