@@ -6,7 +6,7 @@ import { AcceptanceSuitePanel } from "./AcceptanceSuitePanel";
 const suite: BlackboxScenario = {
   id: "service.blackbox.acceptance-suite.v2",
   title: "正式服务器主线验收批次",
-  contract_id: "revit-executor-formal-2.0.6",
+  contract_id: "revit-executor-formal-2.0.11",
   requirement_ids: ["P0-01", "P0-12"],
   enabled: true,
   is_suite: true,

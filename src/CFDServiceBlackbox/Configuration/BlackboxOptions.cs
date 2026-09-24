@@ -38,7 +38,6 @@ public sealed class BlackboxOptions
     public string? ExpectedSkillPackageSha256 { get; set; }
     public bool RequireSkillPackageZip { get; set; } = true;
     public string ExpectedRevitVersion { get; set; } = "2019";
-    public string ExpectedExecutorVersion { get; set; } = "2.0.6";
     public long? ExpectedSetupSizeBytes { get; set; }
     public string? ExpectedSetupSha256 { get; set; }
     public long? ExpectedUpdateSizeBytes { get; set; }
@@ -185,9 +184,6 @@ public sealed class BlackboxOptions
         ExpectedRevitVersion = string.IsNullOrWhiteSpace(ExpectedRevitVersion)
             ? "2019"
             : ExpectedRevitVersion.Trim();
-        ExpectedExecutorVersion = string.IsNullOrWhiteSpace(ExpectedExecutorVersion)
-            ? "2.0.6"
-            : ExpectedExecutorVersion.Trim();
         var secondCommandId = string.IsNullOrWhiteSpace(AiOrchestrationSecondCommandId)
             ? null : AiOrchestrationSecondCommandId.Trim();
         AiOrchestrationSecondCommandId = IsApprovedSecondCommandId(secondCommandId)
@@ -389,7 +385,6 @@ public sealed class BlackboxOptions
                 case "expected_skill_package_sha256": options.ExpectedSkillPackageSha256 = property.Value.ValueKind == JsonValueKind.Null ? null : property.Value.ToString(); break;
                 case "require_skill_package_zip": options.RequireSkillPackageZip = ReadBool(property.Value, options.RequireSkillPackageZip); break;
                 case "expected_revit_version": options.ExpectedRevitVersion = property.Value.ToString(); break;
-                case "expected_executor_version": options.ExpectedExecutorVersion = property.Value.ToString(); break;
                 case "expected_setup_size_bytes": options.ExpectedSetupSizeBytes = ReadLong(property.Value, options.ExpectedSetupSizeBytes); break;
                 case "expected_setup_sha256": options.ExpectedSetupSha256 = property.Value.ValueKind == JsonValueKind.Null ? null : property.Value.ToString(); break;
                 case "expected_update_size_bytes": options.ExpectedUpdateSizeBytes = ReadLong(property.Value, options.ExpectedUpdateSizeBytes); break;

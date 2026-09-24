@@ -178,7 +178,9 @@ Assert-Contains $options 'public bool BlackboxEnabled \{ get; set; \}(?!\s*=)' '
 Assert-Contains $options 'public string TargetServiceBaseUrl \{ get; set; \} = string\.Empty;' 'source default target address must be empty'
 Assert-Contains $options 'DefaultServerUrl = "http://127\.0\.0\.1:43120"' 'default listener must remain 127.0.0.1:43120'
 Assert-Contains $options 'ApprovedTargetUrl = "http://XZA000766616\.lhwork\.net"' 'approved target must use the formal FQDN on default HTTP 80'
-Assert-Contains $options 'ExpectedExecutorVersion \{ get; set; \} = "2\.0\.6"' 'default Executor contract must be 2.0.6'
+if ($options -match 'ExpectedExecutorVersion|CurrentExecutorVersion') {
+    Fail 'active options must not fix an Executor version'
+}
 if ($options -match '10\.30\.1\.106|AllowAiTests|AllowBrowserTests|TestConversationId') {
     Fail 'obsolete target or AI/conversation/browser execution controls remain in active options'
 }
@@ -194,8 +196,8 @@ Assert-Contains $catalog 'AcceptanceSuiteCases \{ get; \} =\s*\[\.\. FoundationC
 Assert-Contains $catalog '\[BlackboxScenarioIds\.Foundation, BlackboxScenarioIds\.ReleaseContract, BlackboxScenarioIds\.ExecutorReadOnly, BlackboxScenarioIds\.CommandReadOnly\]' 'acceptance suite must identify the four mainline scenario groups'
 Assert-Contains $catalog '\{"software":"Revit"\}' 'Registry request must keep the fixed Revit request body'
 Assert-Contains $catalog 'ReadOnlyCommandId' 'Command execution must keep the fixed registered read-only Command id'
-Assert-Contains $catalog '/static/updates/revit/production/2\.0\.6/' 'Release contract must include the static update bypass rejection'
-Assert-Contains $catalog '/api/update/check\?software=revit&amp;current_version=2\.0\.5&amp;channel=production|/api/update/check\?software=revit&current_version=2\.0\.5&channel=production' 'Release contract must include the production update check'
+Assert-Contains $catalog '/static/updates/revit/production/2\.0\.11/' 'Release contract must include the static update bypass rejection'
+Assert-Contains $catalog '/api/update/check\?software=revit&amp;current_version=2\.0\.10&amp;channel=production|/api/update/check\?software=revit&current_version=2\.0\.10&channel=production' 'Release contract must include the production update check'
 Assert-Contains $catalog 'AiCommandOrchestrationCases' 'fixed AI-to-Command orchestration scenario is missing'
 Assert-Contains $catalog 'ArtifactKind: BlackboxArtifactKind\.SkillPackageZip' 'skill package scenario must keep streaming ZIP validation'
 Assert-Contains $catalog 'AgentCommandSurfaceCases' 'plan2 Agent/Command external surface scenario is missing'

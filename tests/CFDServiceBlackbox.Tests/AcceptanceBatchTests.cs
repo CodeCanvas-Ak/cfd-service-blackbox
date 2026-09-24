@@ -15,7 +15,7 @@ public sealed class AcceptanceBatchTests
         Assert.NotNull(track);
         Assert.Equal(AcceptanceTrackKinds.Manual, track.Kind);
         Assert.Equal(
-            "复核黑盒测试机可验证的 2.0.6 最终制品、release metadata、安装结果与外部部署行为；executor_source_commit 与 release_commit 仅作为提供方声明的 provenance 保留，测试机未独立验证。",
+            "复核黑盒测试机可验证的 2.0.11 最终制品、release metadata、安装结果与外部部署行为；executor_source_commit 与 release_commit 仅作为提供方声明的 provenance 保留，测试机未独立验证。",
             track.Description);
         Assert.Equal(["P0-06", "P0-07", "P0-08", "P0-09"], track.RequirementIds);
         Assert.Null(track.ScenarioId);
@@ -359,7 +359,7 @@ public sealed class AcceptanceBatchTests
             var request = ValidCreateRequest() with
             {
                 RevitVersion = "2019",
-                ExecutorVersion = "2.0.6",
+                ExecutorVersion = "2.0.11",
                 AuthorizationState = AcceptanceAuthorizationStates.Authorized,
                 LastOnlineAtUtc = Utc("2026-08-26T15:45:00Z")
             };
@@ -368,7 +368,7 @@ public sealed class AcceptanceBatchTests
 
             Assert.True(created.Succeeded);
             Assert.Equal("device-01", created.Batch!.EnvironmentProfile?.DeviceAlias);
-            Assert.Equal("2.0.6", created.Batch.EnvironmentProfile?.ExecutorVersion);
+            Assert.Equal("2.0.11", created.Batch.EnvironmentProfile?.ExecutorVersion);
             Assert.Equal(AcceptanceAuthorizationStates.Authorized, created.Batch.EnvironmentProfile?.AuthorizationState);
             var state = await File.ReadAllTextAsync(Path.Combine(store.RootDirectory, "acceptance-batches", "state.json"));
             Assert.DoesNotContain("AUTH-secret-value", state, StringComparison.Ordinal);
@@ -378,9 +378,8 @@ public sealed class AcceptanceBatchTests
             Assert.False(partial.Succeeded);
             Assert.Equal("ACCEPTANCE_BATCH_INPUT_INVALID", partial.ErrorCode);
 
-            var legacyVersion = await service.CreateAsync(ValidCreateRequest() with { ExecutorVersion = "2.0.3" });
-            Assert.False(legacyVersion.Succeeded);
-            Assert.Equal("ACCEPTANCE_BATCH_INPUT_INVALID", legacyVersion.ErrorCode);
+            var changedVersion = await service.CreateAsync(ValidCreateRequest() with { ExecutorVersion = "2.0.3" });
+            Assert.True(changedVersion.Succeeded);
 
             var unsupportedRevit = await service.CreateAsync(ValidCreateRequest() with { RevitVersion = "2020" });
             Assert.False(unsupportedRevit.Succeeded);
@@ -1063,7 +1062,7 @@ public sealed class AcceptanceBatchTests
         Utc("2026-08-26T17:00:00Z"))
     {
         RevitVersion = AcceptanceContract.CurrentRevitVersion,
-        ExecutorVersion = AcceptanceContract.CurrentExecutorVersion,
+        ExecutorVersion = "2.0.11",
         AuthorizationState = AcceptanceAuthorizationStates.Authorized,
         LastOnlineAtUtc = Utc("2026-08-26T15:45:00Z")
     };
@@ -1147,7 +1146,7 @@ public sealed class AcceptanceBatchTests
             TargetEndpointFingerprint = "sha256:aaaaaaaaaaaaaaaa",
             DeviceFingerprint = "sha256:1111111111111111",
             ExpectedRevitVersion = "2019",
-            ExpectedExecutorVersion = "2.0.6"
+            ExpectedExecutorVersion = "2.0.11"
         }
     };
 

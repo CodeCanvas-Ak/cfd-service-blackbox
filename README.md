@@ -2,7 +2,7 @@
 
 这是独立的 Windows/.NET 8 本机黑盒与证据服务。当前被测正式服务器已完成本版本切流；ProofBoard 控制面固定监听 `127.0.0.1:43120`，独立的内网状态门户固定监听 `127.0.0.1:43121`，只能由同机企业反向代理发布，并仅提供固定的一键测试代理。项目现在承担正式服务器切流后的持续验收与固定 HTTP 自动化，但状态门户、客户端安装、真实 Revit UI、WebSocket 协议、断线恢复或独立业务 Oracle 都不能单独替代完整业务验收。当前正式范围为单机 Revit 2019，多设备已从必需验收轨道退休。
 
-当前唯一 canonical 正式入口是 `http://XZA000766616.lhwork.net/`，使用默认 HTTP 80；短主机、IP 和历史端口不进入当前客户端或监测配置。目标版本为 Autodesk Revit 2019、Executor 2.0.6。正式接口与总标准见唯一方案 [`docs/reference/revit-executor-test-plan2.0.md`](./docs/reference/revit-executor-test-plan2.0.md)，Runner 固定契约见 [`docs/BLACKBOX.md`](./docs/BLACKBOX.md)。无状态 HTTP Runner 仅覆盖公开入口/下载和本机固定契约，受保护 API 必须转到持久浏览器会话轨道；项目所有者的持续执行授权与仍保留的硬边界见 [`docs/NEXT_SESSION_HANDOFF.md`](./docs/NEXT_SESSION_HANDOFF.md)。
+当前唯一 canonical 正式入口是 `http://XZA000766616.lhwork.net/`，使用默认 HTTP 80；短主机、IP 和历史端口不进入当前客户端或监测配置。测试端固定 Revit 2019 基线，但不固定 Executor 具体版本，在线检查只验证连通性和已登记能力。正式接口与总标准见唯一方案 [`docs/reference/revit-executor-test-plan2.0.md`](./docs/reference/revit-executor-test-plan2.0.md)，Runner 固定契约见 [`docs/BLACKBOX.md`](./docs/BLACKBOX.md)。无状态 HTTP Runner 仅覆盖公开入口/下载和本机固定契约，受保护 API 必须转到持久浏览器会话轨道；项目所有者的持续执行授权与仍保留的硬边界见 [`docs/NEXT_SESSION_HANDOFF.md`](./docs/NEXT_SESSION_HANDOFF.md)。
 
 项目默认 fail-closed：源码默认目标为空且 `blackbox_enabled=false`；未获得本次授权、未配置精确目标或缺少专用测试设备身份时，只返回 `BLOCKED`，不会访问正式服务器。
 
@@ -16,7 +16,7 @@
 “检查场景”页面会把该冻结 suite 和全部受保护场景显示为“持久浏览器认证轨道 / 当前不可运行”，不会提交无状态 run；仍可单独运行已启用的公开场景。
 - `service.blackbox.foundation.v3`：4 项公开 canonical Landing、Floating、目标 live/ready 契约；Floating 还校验 `no-store/no-cache`，不再包含短主机、Agent、未知受保护 API 或登录态断言。
 - `service.blackbox.release-contract.v1`：canonical/兼容 Setup、Update ZIP、GET-only、固定拒绝和 production update API；制品只做流式观察，不保存正文或完整摘要。
-- `service.blackbox.executor-readonly.v3`：Revit 2019、Executor 2.0.6、9 Addin / 66 Command 和 `software=Revit` 在线 Registry。
+- `service.blackbox.executor-readonly.v3`：Revit 2019、Executor 在线连通性、在线 Registry 与固定只读 Command 约束；不比较 Executor 具体版本。
 - `service.blackbox.command-readonly.v3`：紧邻 Executor/Registry 前置和固定 `GetCurrentDocumentInfoCommand` 只读执行；需要独立 Oracle 才能判定业务正确。
 - `service.blackbox.command-concurrency.v1`：冻结两个已批准只读 Command 后近同时提交，分别校验独立 `request_id`、成功终态和结果隔离；没有可靠服务端执行时间字段时，不把它写成产品侧“不重入 Revit”的证明。
 - `service.blackbox.sse-negative.v2`：OPTIONS、空对象、非法 JSON；不发送真实 Prompt。
@@ -24,7 +24,7 @@
 - `service.blackbox.revit-command-skill-package.v1`：只允许 `/revit-command-template.zip`，固定 20160 字节、文件名、`application/zip`、受控 SHA-256、ZIP 模板/README、安全头和方法矩阵；旧 `/static/revit-command-template.zip` 所有方法必须为 404。
 - `service.blackbox.agent-command-surface.v1`：固定覆盖 Agent action 非法 JSON、`command/list`、`command/schema`、兼容下载页 POST 405 和兼容 Setup 未知文件名 404。
 
-旧 Foundation v1/v2、Executor/Command v2、SSE v1 与主线 suite v1 只保留在历史证据中，不再登记为新运行。历史结果不能外推为 2.0.6/default-80 契约 PASS。
+旧 Foundation v1/v2、Executor/Command v2、SSE v1 与主线 suite v1 只保留在历史证据中，不再登记为新运行。历史结果不能外推为 2.0.11/default-80 契约 PASS。
 
 正式方案公开入口阶段的落地边界：PLAN2-7.1 已由 `foundation.v3` 固定 HTTP 场景覆盖，Setup/Update 与方法矩阵由 `release-contract.v1` 覆盖；两者都必须在配置批准目标和 release metadata 后才可形成现场证据。2.0.6 干净安装、首次 Revit 启动与 enrollment 不由本机 HTTP Runner 执行，`scripts/Test-CleanInstallFixture.ps1` 只验证脱敏离线清单，真实安装必须在 Revit 2019 + WebView2 隔离设备上人工复核。公开 Runner 的本地 `PASSED`、服务 `READY`、下载响应或离线 fixture 均不等于正式服务器切流后的完整业务验收 PASS。
 
@@ -104,7 +104,7 @@ Copy-Item .\blackbox.config.example.json .\blackbox.config.local.json
 - `allow_sse_negative_tests`：无 Prompt SSE 负例门禁；
 - `allow_ai_command_orchestration`、`ai_orchestration_second_command_id`：固定 AI 两 Command 编排门禁与第二个已批准只读 Command；
 - `skill_package_path`、`expected_skill_package_*`：必须登记 canonical 路径、固定文件名/类型/20160 字节和受控 SHA-256；
-- `expected_revit_version`、`expected_executor_version`：当前版本断言；
+- `expected_revit_version`：当前 Revit 版本断言；Executor 具体版本不配置、不作为连通性通过条件；
 - `schedule_time_local`、`schedule_window_start_local`、`schedule_window_end_local`：v3 计划首次初始时间、小时 cadence 的分钟锚点和原有 cadence 的固定工作窗口；计划 API 只写入 `enabled`、`cadence` 和 `time_local`；
 - `local_availability_monitor_enabled`、`local_availability_monitor_interval_seconds`：默认关闭的本机可用性观察。
 

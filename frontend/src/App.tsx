@@ -17,8 +17,6 @@ import { RunComparisonPanel } from "./features/runs/RunComparisonPanel";
 import { StepResult } from "./features/runs/StepResult";
 import { ScheduleStatus } from "./features/schedules/ScheduleStatus";
 import { useScheduleOccurrences, useSchedules, useUpdateSchedule } from "./features/schedules/useSchedules";
-import { AcceptanceBatchesPage } from "./features/acceptance/AcceptanceBatchesPage";
-import { useAcceptanceBatches, useCreateAcceptanceBatch, useUpdateAcceptanceTrack } from "./features/acceptance/useAcceptanceBatches";
 import { useBlackboxStatus } from "./hooks/useBlackboxStatus";
 import { useAuthMonitorStatus } from "./hooks/useAuthMonitorStatus";
 import { useScenarios } from "./hooks/useScenarios";
@@ -32,12 +30,12 @@ import { AuthenticatedMonitorStatus } from "./features/authentication/Authentica
 import { isAuthenticatedBrowserSessionReady, isScenarioEnabledForSession } from "./features/authentication/authenticationGate";
 
 const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 2_000 } } });
-const dashboardSections = ["overview", "scenarios", "schedules", "runs", "comparison", "evidence"] as const;
+const dashboardSections = ["overview", "scenarios", "schedules", "runs", "comparison"] as const;
 type DashboardSection = (typeof dashboardSections)[number];
 
 function sectionFromHash(): DashboardSection {
   const candidate = window.location.hash.replace(/^#/, "");
-  if (candidate === "acceptance") return "evidence";
+  if (candidate === "acceptance" || candidate === "evidence") return "overview";
   return dashboardSections.includes(candidate as DashboardSection) ? candidate as DashboardSection : "overview";
 }
 
@@ -54,9 +52,6 @@ function Dashboard() {
   const runsQuery = useRuns();
   const schedules = useSchedules(activeSection === "schedules");
   const scheduleOccurrences = useScheduleOccurrences(AutomatedSuiteScheduleId, activeSection === "schedules");
-  const acceptanceBatches = useAcceptanceBatches();
-  const createAcceptanceBatch = useCreateAcceptanceBatch();
-  const updateAcceptanceTrack = useUpdateAcceptanceTrack();
   const updateSchedule = useUpdateSchedule();
   const createRun = useCreateRun();
   const queryClient = useQueryClient();
@@ -136,22 +131,16 @@ function Dashboard() {
       void queryClient.invalidateQueries({ queryKey: ["blackbox", "status"] });
       void queryClient.invalidateQueries({ queryKey: ["blackbox", "scenarios"] });
       void queryClient.invalidateQueries({ queryKey: ["blackbox", "schedules"] });
-      void queryClient.invalidateQueries({ queryKey: ["blackbox", "acceptance-batches"] });
       void queryClient.invalidateQueries({ queryKey: ["blackbox", "auth-monitor-status"] });
     }
   }, [activeQuery.data, queryClient]);
   useEffect(() => {
     const syncSection = () => {
-      const legacyAcceptanceHash = window.location.hash === "#acceptance";
       const section = sectionFromHash();
       const expectedHash = `#${section}`;
       if (window.location.hash !== expectedHash) window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}${expectedHash}`);
       setActiveSection(section);
-      if (legacyAcceptanceHash) window.requestAnimationFrame(() => {
-        const materials = document.getElementById("acceptance-materials");
-        if (typeof materials?.scrollIntoView === "function") materials.scrollIntoView({ block: "start", behavior: "auto" });
-      });
-      else window.scrollTo({ top: 0, behavior: "auto" });
+      window.scrollTo({ top: 0, behavior: "auto" });
     };
     syncSection();
     window.addEventListener("hashchange", syncSection);
@@ -159,7 +148,7 @@ function Dashboard() {
     return () => { window.removeEventListener("hashchange", syncSection); window.removeEventListener("popstate", syncSection); };
   }, []);
 
-  const refresh = async () => { setActionError(null); const results = await Promise.allSettled([status.refetch(), authMonitor.refetch(), scenarios.refetch(), runsQuery.refetch(), historyQuery.refetch(), schedules.refetch(), acceptanceBatches.refetch()]); if (results.some((result) => result.status === "rejected" || result.value.isError)) setActionError("最新数据读取失败，请稍后重试。"); else setRefreshedAt(new Date().toLocaleTimeString("zh-CN", { hour12: false })); };
+  const refresh = async () => { setActionError(null); const results = await Promise.allSettled([status.refetch(), authMonitor.refetch(), scenarios.refetch(), runsQuery.refetch(), historyQuery.refetch(), schedules.refetch()]); if (results.some((result) => result.status === "rejected" || result.value.isError)) setActionError("最新数据读取失败，请稍后重试。"); else setRefreshedAt(new Date().toLocaleTimeString("zh-CN", { hour12: false })); };
   const runScenario = (id: string) => { if (activeId || pendingScenarioId || runAllActive || createRun.isPending) return; setActionError(null); setPendingScenarioId(id); void createRun.mutateAsync({ scenario_id: id }).then((run) => { setSelectedRunSnapshot(run); setSelectedRunId(run.run_id); }).catch((error: unknown) => setActionError(error instanceof Error ? error.message : "创建运行失败，请稍后重试。")).finally(() => setPendingScenarioId(null)); };
   const runQuickTest = async () => {
     if (quickTestStatusLoading || activeId || pendingScenarioId || runAllActive || createRun.isPending || quickTestState !== "idle" || quickTestCooldownSeconds > 0 || !suiteScenario) return;
@@ -192,7 +181,7 @@ function Dashboard() {
       setActionError(error instanceof Error ? error.message : "一键测试启动失败，请稍后重试。");
     } finally {
       setQuickTestState("idle");
-      await Promise.all([runsQuery.refetch(), historyQuery.refetch(), status.refetch(), authMonitor.refetch(), scenarios.refetch(), schedules.refetch(), acceptanceBatches.refetch()]);
+      await Promise.all([runsQuery.refetch(), historyQuery.refetch(), status.refetch(), authMonitor.refetch(), scenarios.refetch(), schedules.refetch()]);
     }
   };
   const runAllScenarios = async () => {
@@ -248,7 +237,6 @@ function Dashboard() {
         status.refetch(),
         authMonitor.refetch(),
         scenarios.refetch(),
-        acceptanceBatches.refetch(),
       ]);
     }
   };
@@ -272,7 +260,7 @@ function Dashboard() {
 
   const quickTestLabel = quickTestStatusLoading ? "正在读取…" : quickTestState === "starting" ? "正在启动…" : quickTestState === "running" ? "一键测试进行中" : quickTestCooldownSeconds > 0 ? `冷却中（${quickTestCooldownSeconds} 秒）` : "运行一键测试";
   const quickTestDisabled = Boolean(quickTestStatusLoading || activeId || pendingScenarioId || runAllActive || createRun.isPending || quickTestState !== "idle" || quickTestCooldownSeconds > 0 || !suiteScenario);
-  return <AppShell activeSection={activeSection} onNavigate={navigateSection} onQuickTest={() => void runQuickTest()} quickTestDisabled={quickTestDisabled} quickTestBusy={quickTestState !== "idle"} quickTestLabel={quickTestLabel} onRefresh={refresh} refreshing={status.isFetching || authMonitor.isFetching || scenarios.isFetching || runsQuery.isFetching || historyQuery.isFetching || schedules.isFetching || acceptanceBatches.isFetching} lastUpdated={refreshedAt ? `更新时间 ${refreshedAt}` : undefined}>
+  return <AppShell activeSection={activeSection} onNavigate={navigateSection} onQuickTest={() => void runQuickTest()} quickTestDisabled={quickTestDisabled} quickTestBusy={quickTestState !== "idle"} quickTestLabel={quickTestLabel} onRefresh={refresh} refreshing={status.isFetching || authMonitor.isFetching || scenarios.isFetching || runsQuery.isFetching || historyQuery.isFetching || schedules.isFetching} lastUpdated={refreshedAt ? `更新时间 ${refreshedAt}` : undefined}>
     {actionError && <div className="inline-alert" role="alert"><CircleAlert size={16} /><span>{actionError}</span><button type="button" className="button-quiet" onClick={() => setActionError(null)}>关闭</button></div>}
     <div className="module-page" hidden={activeSection !== "overview"}>
     <section id="overview" className="page-intro"><div><span className="eyebrow">QUALITY OVERVIEW</span><h1>质量总览</h1></div></section>
@@ -301,10 +289,6 @@ function Dashboard() {
       <div className="table-wrap"><table><caption className="sr-only">运行历史记录</caption><thead><tr><th>结论</th><th>场景</th><th>通过情况</th><th>开始时间</th><th>目标访问</th><th>操作</th></tr></thead><tbody>{historyQuery.isLoading && !historyQuery.data ? <tr><td colSpan={6}><LoadingState message="正在读取运行历史…" /></td></tr> : historyQuery.error && !historyQuery.data ? <tr><td colSpan={6}><ErrorState message="运行历史读取失败。" onRetry={() => void historyQuery.refetch()} /></td></tr> : filtered.length ? filtered.map((run) => <tr key={run.run_id}><td><StateBadge state={run.state} /></td><td>{scenarioTitles.get(run.scenario_id) || "未识别的检查场景"}</td><td>{countStepStates(run.steps || []).PASSED || 0}/{run.steps?.length || 0}</td><td>{formatDateTime(run.started_at_utc)}</td><td>{run.target_accessed === true ? "已访问" : run.target_accessed === false ? "未访问" : "未确认"}</td><td><button type="button" className="table-action" onClick={() => setSelectedRunId(run.run_id)}>查看详情</button></td></tr>) : <tr><td colSpan={6}><EmptyState message={historyIsFiltered ? "当前筛选条件下没有运行记录。" : "暂无检查历史。"} actionLabel={historyIsFiltered ? "清除筛选" : undefined} onAction={historyIsFiltered ? clearFilters : undefined} /></td></tr>}</tbody></table></div>
       {historyQuery.hasNextPage && !historyQuery.isShowingPreviousData ? <div className="history-page-actions"><button type="button" className="button-quiet" disabled={historyQuery.isFetchingNextPage} onClick={() => void historyQuery.fetchNextPage()}>{historyQuery.isFetchingNextPage ? "读取中…" : "加载下一页"}</button></div> : null}
     </section>
-    </div>
-    <div className="module-page" hidden={activeSection !== "evidence"}>
-    <section id="evidence" className="evidence-strip"><div><span className="eyebrow">EVIDENCE</span><h2>证据索引</h2><p>结果、事件和最终提交文件由本机黑盒服务管理；本页面不展示完整响应正文或秘密。</p></div><a className="secondary-link" href="/api/runs" target="_blank" rel="noreferrer">打开运行 API ↗</a></section>
-    <AcceptanceBatchesPage batches={acceptanceBatches.data?.batches} runs={runs} loading={acceptanceBatches.isLoading && !acceptanceBatches.data} refreshing={acceptanceBatches.isFetching && Boolean(acceptanceBatches.data)} error={acceptanceBatches.error} onRetry={() => void acceptanceBatches.refetch()} onCreate={(request) => createAcceptanceBatch.mutateAsync(request)} onUpdateTrack={(batchId, trackId, request) => updateAcceptanceTrack.mutateAsync({ batchId, trackId, request })} />
     </div>
     <RunDetailDialog run={selected} unknownRunId={unknownRunId} scenarios={scenarioItems} onClose={() => setSelectedRunId(null)} />
   </AppShell>;

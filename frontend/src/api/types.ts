@@ -24,7 +24,6 @@ export interface BlackboxStatus {
   readonly_access_enabled?: boolean;
   readonly_access_blocked_reason?: string | null;
   expected_revit_version?: string | null;
-  expected_executor_version?: string | null;
   allow_executor_observation?: boolean;
   allow_command_tests?: boolean;
   allow_sse_negative_tests?: boolean;

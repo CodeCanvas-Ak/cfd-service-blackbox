@@ -4,7 +4,7 @@
 
 `cfd-service-blackbox` 包含固定监听 `127.0.0.1:43120` 的 Windows/.NET 8 本机控制面，以及固定监听 `127.0.0.1:43121` 的独立状态门户。控制面把正式服务器切流方案中适合固定 HTTP 自动化的部分转成版本化场景并保存脱敏、不可变证据；门户投影已有结果，并只代理固定的一键测试启动/状态路径。
 
-当前唯一 canonical 正式审计目标是 `http://XZA000766616.lhwork.net/`（默认 HTTP 80）；短主机只存在于冻结历史证据，不用于当前客户端或监测。版本基线为 Revit 2019 / Executor 2.0.6。正式接口权威见唯一方案 [`reference/revit-executor-test-plan2.0.md`](./reference/revit-executor-test-plan2.0.md)。人工安装、代理、真实 Revit UI、WebSocket 认证、SSO/受保护浏览器会话、正常 AI 和独立业务 Oracle 不由无状态 HTTP Runner 单独完成；多设备已从当前单机 Revit 2019 验收范围退休。
+当前唯一 canonical 正式审计目标是 `http://XZA000766616.lhwork.net/`（默认 HTTP 80）；短主机只存在于冻结历史证据，不用于当前客户端或监测。测试基线为 Revit 2019，Executor 具体版本不固定，在线轨道只验证连通性和已登记能力。正式接口权威见唯一方案 [`reference/revit-executor-test-plan2.0.md`](./reference/revit-executor-test-plan2.0.md)。人工安装、代理、真实 Revit UI、WebSocket 认证、SSO/受保护浏览器会话、正常 AI 和独立业务 Oracle 不由无状态 HTTP Runner 单独完成；多设备已从当前单机 Revit 2019 验收范围退休。
 
 客户端 UIA、安装和真实 Revit 操作属于独立的外部验收轨道；本项目不依赖其他 checkout 的源码、解决方案或运行时。
 
@@ -139,7 +139,7 @@ IIS/ARR 示例位于 [`deploy/iis/CFDServiceBlackbox.StatusPortal.web.config.exa
 | `service.blackbox.acceptance-suite.v2` | Foundation 兼容 9 + Release 34 + Executor 2 + Command 1，共 46 项 | 冻结兼容形状；认证浏览器轨道；生产无状态 Runner 拒绝创建新 run |
 | `service.blackbox.foundation.v3` | PLAN2-7.1，4 项 | canonical Landing、带 no-store/no-cache 的 Floating 与目标 health；不包含短主机、Agent/受保护 API |
 | `service.blackbox.release-contract.v1` | P0-06～P0-09 固定映射 | canonical/兼容制品、GET-only、固定拒绝和 production update |
-| `service.blackbox.executor-readonly.v3` | P0-10～P0-11 | Revit 2019 / Executor 2.0.6、9 Addin / 66 Command Registry |
+| `service.blackbox.executor-readonly.v3` | P0-10～P0-11 | Revit 2019、Executor 在线连通性、在线 Registry 与固定只读 Command |
 | `service.blackbox.command-readonly.v3` | E3 前置、P0-12 | 固定只读执行与新响应 shape |
 | `service.blackbox.command-concurrency.v1` | PLAN2-6.5，4 项 | 冻结两个只读 Command、近同时发送、独立 request ID 和终态；可靠服务端时间缺失时不宣称产品侧不重入 |
 | `service.blackbox.sse-negative.v2` | P0-14～P0-15 | OPTIONS、空对象、非法 JSON；不发送 Prompt |
@@ -185,8 +185,7 @@ Registry 共 12 个场景。`acceptance-suite.v2` 与 schema v2 验收批次保�
 - `allow_command_tests`；
 - `allow_sse_negative_tests`；
 - `allow_ai_command_orchestration`、`ai_orchestration_second_command_id`：固定 AI 编排门禁和第二个批准只读 Command；
-- `expected_revit_version`：默认 `2019`；
-- `expected_executor_version`：默认 `2.0.6`；
+- `expected_revit_version`：默认 `2019`；Executor 具体版本不在配置中固定，只作为现场观察信息；
 - `expected_setup_*`、`expected_update_*`：未跟踪 release metadata，完整摘要不进入公开状态或证据；
 - `skill_package_path`、`expected_skill_package_file_name`、`expected_skill_package_content_type`、`expected_skill_package_size_bytes`、`expected_skill_package_sha256`：canonical 路径、文件名、`application/zip`、20160 字节和受控摘要必须全部匹配；
 - `request_timeout_seconds`、`agent_state_timeout_seconds`；

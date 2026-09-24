@@ -164,7 +164,7 @@ public sealed class BlackboxApiIntegrationTests
             authorized_from_utc = DateTimeOffset.UtcNow.AddMinutes(-5),
             authorized_until_utc = DateTimeOffset.UtcNow.AddMinutes(30),
             revit_version = AcceptanceContract.CurrentRevitVersion,
-            executor_version = AcceptanceContract.CurrentExecutorVersion,
+            executor_version = "2.0.3",
             authorization_state = AcceptanceAuthorizationStates.Authorized,
             last_online_at_utc = DateTimeOffset.UtcNow
         });

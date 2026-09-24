@@ -25,6 +25,8 @@ describe("AuthenticatedMonitorStatus", () => {
   it("shows not configured gate without any input controls", () => {
     render(<AuthenticatedMonitorStatus {...props()} />);
     expect(screen.getByText("未配置")).toBeInTheDocument();
+    expect(screen.getByRole("article", { name: "浏览器认证轨道" }).querySelector("details")).not.toHaveAttribute("open");
+    expect(screen.getByText("查看认证检查详情")).toBeInTheDocument();
     expect(screen.getByText("Profile 已配置").nextElementSibling).toHaveTextContent("否");
     expect(screen.getByText("无需用户输入 Provider / Model / API key")).toHaveTextContent("未检查");
     expect(screen.getByText("未登录门禁")).toHaveTextContent("未检查");
@@ -51,7 +53,7 @@ describe("AuthenticatedMonitorStatus", () => {
     expect(screen.getByText("会话已恢复")).toHaveTextContent("是");
     expect(screen.getByText("无需用户输入 Provider / Model / API key")).toHaveTextContent("是");
     expect(screen.getByText("未检测到工具调用")).toHaveTextContent("是");
-    expect(screen.getByText(/不提供 API key 输入控件/)).toBeInTheDocument();
+    expect(screen.getByText(/仅显示脱敏状态/)).toBeInTheDocument();
     expect(screen.getByText("认证后 Floating 主界面")).toHaveTextContent("是");
   });
 

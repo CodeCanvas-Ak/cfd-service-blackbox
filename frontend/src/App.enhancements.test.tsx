@@ -13,9 +13,6 @@ const hookMocks = vi.hoisted(() => ({
   schedules: vi.fn(),
   scheduleOccurrences: vi.fn(),
   updateSchedule: vi.fn(),
-  acceptanceBatches: vi.fn(),
-  createAcceptanceBatch: vi.fn(),
-  updateAcceptanceTrack: vi.fn(),
 }));
 
 const quickTestApiMocks = vi.hoisted(() => ({
@@ -31,7 +28,6 @@ vi.mock("./hooks/useScenarios", () => ({ useScenarios: hookMocks.scenarios }));
 vi.mock("./hooks/useRuns", () => ({ useRuns: hookMocks.runs, useRunHistory: hookMocks.runHistory, useCreateRun: hookMocks.createRun }));
 vi.mock("./hooks/useActiveRunPolling", () => ({ useActiveRunPolling: hookMocks.activeRun }));
 vi.mock("./features/schedules/useSchedules", () => ({ useSchedules: hookMocks.schedules, useScheduleOccurrences: hookMocks.scheduleOccurrences, useUpdateSchedule: hookMocks.updateSchedule }));
-vi.mock("./features/acceptance/useAcceptanceBatches", () => ({ useAcceptanceBatches: hookMocks.acceptanceBatches, useCreateAcceptanceBatch: hookMocks.createAcceptanceBatch, useUpdateAcceptanceTrack: hookMocks.updateAcceptanceTrack }));
 vi.mock("./api/blackboxApi", () => ({ blackboxApi: quickTestApiMocks }));
 
 const queryResult = (data: unknown) => ({
@@ -63,9 +59,6 @@ beforeEach(() => {
   hookMocks.schedules.mockReturnValue(queryResult({ schedules: [] }));
   hookMocks.scheduleOccurrences.mockReturnValue(queryResult({ occurrences: [] }));
   hookMocks.updateSchedule.mockReturnValue({ isPending: false, variables: undefined, mutateAsync: vi.fn() });
-  hookMocks.acceptanceBatches.mockReturnValue(queryResult({ batches: [] }));
-  hookMocks.createAcceptanceBatch.mockReturnValue({ mutateAsync: vi.fn() });
-  hookMocks.updateAcceptanceTrack.mockReturnValue({ mutateAsync: vi.fn() });
   quickTestApiMocks.getQuickTestStatus.mockResolvedValue({ available: true, retry_after_seconds: 0 });
 });
 
@@ -185,19 +178,20 @@ describe("ProofBoard enhancement regressions", () => {
     expect(screen.getByRole("heading", { name: "质量总览" })).toBeInTheDocument();
   });
 
-  it("redirects the retired acceptance hash to the evidence index", () => {
+  it("redirects retired evidence hashes to the quality overview", () => {
     window.history.replaceState(null, "", "/#acceptance");
 
     render(<App />);
 
-    expect(window.location.hash).toBe("#evidence");
-    expect(screen.getByRole("heading", { name: "证据索引" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "人工验收材料" })).toBeInTheDocument();
+    expect(window.location.hash).toBe("#overview");
+    expect(screen.getByRole("heading", { name: "质量总览" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "证据索引" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "证据索引" })).not.toBeInTheDocument();
   });
 
   it("does not publish a successful refresh timestamp when one query reports an error", async () => {
-    hookMocks.acceptanceBatches.mockReturnValue({
-      ...queryResult({ batches: [] }),
+    hookMocks.schedules.mockReturnValue({
+      ...queryResult({ schedules: [] }),
       refetch: vi.fn().mockResolvedValue({ data: undefined, error: new Error("offline"), isError: true }),
     });
     render(<App />);

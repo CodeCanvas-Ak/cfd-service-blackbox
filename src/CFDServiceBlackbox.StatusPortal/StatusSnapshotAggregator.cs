@@ -458,58 +458,55 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             .Where(run => IsUsableIndependentRun(definition, run))
             .OrderByDescending(run => run.EndedAtUtc ?? run.StartedAtUtc)
             .FirstOrDefault();
-        // Every public card follows the latest scheduled batch. If the batch
-        // stopped before this component, keep the batch timestamp and surface
-        // ATTENTION instead of carrying an older healthy result forward.
-        var effectiveScheduledRun = scheduledRun ?? LatestUsableScheduledRun(definition, sourceRuns, scheduledRun);
-        var scheduledState = StateForScheduled(definition, effectiveScheduledRun);
-        var followsLatestScheduledBatch = scheduledRun is not null && FollowsLatestScheduledBatch(definition);
-        var scheduledComponentState = followsLatestScheduledBatch && scheduledState == PublicStatusState.UNKNOWN
-            ? PublicStatusState.ATTENTION
-            : scheduledState;
+        var latestBatchRun = sourceRuns
+            .Where(run => IsAcceptanceSuite(run) && IsRunForDefinition(definition, run))
+            .OrderByDescending(RunTime)
+            .FirstOrDefault();
+        var effectiveScheduledRun = scheduledRun is not null &&
+            (StateForScheduled(definition, scheduledRun) != PublicStatusState.UNKNOWN ||
+             FollowsLatestScheduledBatch(definition))
+                ? scheduledRun
+                : LatestUsableScheduledRun(definition, sourceRuns, scheduledRun);
         var latestRun = new[]
             {
                 monitorRun,
                 directRun,
-                scheduledRun is not null && (followsLatestScheduledBatch ||
-                    !(scheduledState == PublicStatusState.UNKNOWN && directRun is not null))
-                    ? scheduledRun
-                    : scheduledState == PublicStatusState.UNKNOWN ? null : effectiveScheduledRun
+                latestBatchRun,
+                effectiveScheduledRun
             }
             .Where(run => run is not null)
             .OrderByDescending(run => RunTime(run!))
             .FirstOrDefault();
-        var useScheduled = effectiveScheduledRun is not null && ReferenceEquals(latestRun, effectiveScheduledRun);
+        var useScheduled = latestRun is not null && IsCurrentScheduledRun(latestRun);
         var useMonitor = monitorRun is not null && ReferenceEquals(latestRun, monitorRun);
-        var state = useScheduled && followsLatestScheduledBatch && scheduledComponentState != PublicStatusState.UNKNOWN
-            ? scheduledComponentState
-            : useScheduled || (latestRun is not null && IsAcceptanceSuite(latestRun))
-                ? StateForAcceptanceSuite(definition, latestRun)
+        var useBatch = latestRun is not null && IsAcceptanceSuite(latestRun);
+        var batchState = useBatch ? StateForAcceptanceSuite(definition, latestRun) : PublicStatusState.UNKNOWN;
+        var batchWasNotExecuted = useBatch && batchState == PublicStatusState.UNKNOWN &&
+            IsTerminal(latestRun!.State);
+        var state = useBatch
+            ? batchWasNotExecuted ? PublicStatusState.ATTENTION : batchState
             : latestRun is not null ? StateFor(latestRun, useMonitor ? latest : null)
                 : StateFor(null, latest);
         state = NormalizeCheckState(definition, state);
         var selectedRound = useMonitor || latestRun is null ? latest : null;
-        var reason = useScheduled && followsLatestScheduledBatch && scheduledState == PublicStatusState.UNKNOWN
-            ? "本轮定时批次未执行到本项，需要关注。"
-            : useScheduled || (latestRun is not null && IsAcceptanceSuite(latestRun))
+        var reason = batchWasNotExecuted
+            ? useScheduled ? "本轮定时批次未执行到本项，需要关注。" : "本次一键测试未执行到本项，需要关注。"
+            : useBatch
                 ? ReasonForAcceptanceSuite(state)
             : ReasonFor(latestRun, selectedRound);
         var sourceKind = useScheduled
             ? "SCHEDULED_BATCH"
             : useMonitor
                 ? "MONITOR_ROUND"
-                : latestRun is not null && IsAcceptanceSuite(latestRun)
+                : useBatch
                     ? "MANUAL_BATCH"
                     : latestRun is not null && IsIndependentPublicRun(latestRun)
                         ? "INDEPENDENT_CHECK"
                         : "NONE";
-        if (sourceKind == "INDEPENDENT_CHECK" && scheduledRun is not null &&
-            StateForScheduled(definition, scheduledRun) == PublicStatusState.UNKNOWN)
-            reason = $"本项使用最近一次可验证结果。{reason}";
         var recentStates = rounds
             .Select(round => (round.SortTime, State: NormalizeCheckState(definition, StateFor(round.RunFor(definition.ScenarioId), round))))
-            .Concat(scheduledRun is not null && scheduledState != PublicStatusState.UNKNOWN
-                ? [(RunTime(scheduledRun), scheduledState)]
+            .Concat(scheduledRun is not null && StateForScheduled(definition, scheduledRun) != PublicStatusState.UNKNOWN
+                ? [(RunTime(scheduledRun), StateForScheduled(definition, scheduledRun))]
                 : [])
             .Concat(sourceRuns
                 .Where(run => IsIndependentPublicRun(run) && IsRunForDefinition(definition, run))
@@ -531,9 +528,7 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             definition.Key,
             definition.BusinessName,
             state,
-            sourceKind == "SCHEDULED_BATCH" && followsLatestScheduledBatch && scheduledRun is not null
-                ? RunTime(scheduledRun)
-                : effectiveRun?.EndedAtUtc ?? effectiveRun?.StartedAtUtc,
+            effectiveRun?.EndedAtUtc ?? effectiveRun?.StartedAtUtc,
             durationMs,
             reason,
             sourceKind,
@@ -1300,7 +1295,7 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             ["ok_true"] = "成功标记正确",
             ["sensitive_fields_empty"] = "敏感字段未泄露",
             ["executor_online"] = "Executor 在线",
-            ["executor_version_expected"] = "Executor 版本符合预期",
+            ["executor_version_expected"] = "Executor 版本（历史证据）",
             ["revit_version_expected"] = "Revit 版本符合预期",
             ["fixed_readonly_command_online"] = "只读命令在线",
             ["fixed_readonly_command_registered"] = "只读命令已登记",
@@ -1349,7 +1344,7 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             ["identity_match"] = "身份信息匹配",
             ["input_schema_object"] = "输入参数结构正确",
             ["invalid_json_error"] = "非法 JSON 已受控",
-            ["latest_version_2_0_6"] = "最新版本为 2.0.6",
+            ["latest_version_2_0_11"] = "最新版本为 2.0.11",
             ["no_store"] = "禁止缓存",
             ["noindex"] = "禁止索引",
             ["object_object_absent"] = "响应对象结构正确",

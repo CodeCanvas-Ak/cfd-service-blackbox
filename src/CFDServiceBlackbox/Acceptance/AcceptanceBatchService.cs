@@ -107,7 +107,7 @@ public sealed partial class AcceptanceBatchService : IAcceptanceBatchService
             if (batch is null)
                 return Failure("ACCEPTANCE_BATCH_NOT_FOUND", "找不到指定验收批次。");
             if (batch.ReadOnly)
-                return Failure("ACCEPTANCE_BATCH_READ_ONLY", "旧契约验收批次已冻结，只允许读取。请为当前 2.0.6 契约创建新批次。");
+                return Failure("ACCEPTANCE_BATCH_READ_ONLY", "旧契约验收批次已冻结，只允许读取。请为当前 2.0.11 契约创建新批次。");
 
             var track = batch.Tracks.SingleOrDefault(item =>
                 string.Equals(item.TrackId, trackId, StringComparison.Ordinal));
@@ -252,8 +252,7 @@ public sealed partial class AcceptanceBatchService : IAcceptanceBatchService
             !string.Equals(provenance.TargetAlias, "approved-formal-server", StringComparison.Ordinal) ||
             string.IsNullOrWhiteSpace(provenance.TargetEndpointFingerprint) ||
             string.IsNullOrWhiteSpace(provenance.DeviceFingerprint) ||
-            string.IsNullOrWhiteSpace(provenance.ExpectedRevitVersion) ||
-            string.IsNullOrWhiteSpace(provenance.ExpectedExecutorVersion))
+            string.IsNullOrWhiteSpace(provenance.ExpectedRevitVersion))
         {
             environment = new AcceptanceAutomatedEnvironment();
             return false;
@@ -274,8 +273,7 @@ public sealed partial class AcceptanceBatchService : IAcceptanceBatchService
         AcceptanceAutomatedEnvironment right) =>
         string.Equals(left.TargetEndpointFingerprint, right.TargetEndpointFingerprint, StringComparison.Ordinal) &&
         string.Equals(left.DeviceFingerprint, right.DeviceFingerprint, StringComparison.Ordinal) &&
-        string.Equals(left.ExpectedRevitVersion, right.ExpectedRevitVersion, StringComparison.Ordinal) &&
-        string.Equals(left.ExpectedExecutorVersion, right.ExpectedExecutorVersion, StringComparison.Ordinal);
+        string.Equals(left.ExpectedRevitVersion, right.ExpectedRevitVersion, StringComparison.Ordinal);
 
     private static AcceptanceBatchOperationResult? UpdateManualTrack(
         AcceptanceBatch batch,
@@ -450,7 +448,6 @@ public sealed partial class AcceptanceBatchService : IAcceptanceBatchService
         };
         return valuesPresent.All(present => present) &&
                string.Equals(request.RevitVersion!.Trim(), AcceptanceContract.CurrentRevitVersion, StringComparison.Ordinal) &&
-               string.Equals(request.ExecutorVersion!.Trim(), AcceptanceContract.CurrentExecutorVersion, StringComparison.Ordinal) &&
                AcceptanceAuthorizationStates.All.Contains(request.AuthorizationState!.Trim()) &&
                request.LastOnlineAtUtc!.Value.Offset == TimeSpan.Zero &&
                request.LastOnlineAtUtc >= request.AuthorizedFromUtc &&

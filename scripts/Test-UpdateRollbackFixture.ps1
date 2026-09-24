@@ -135,8 +135,8 @@ function Compare-SemVer([string] $Left, [string] $Right) {
     return $l.CompareTo($r)
 }
 
-function Invoke-FutureVersionAutoUpdate($Fixture, [string] $TargetVersion = '2.0.7', [switch] $TamperMetadata) {
-    # Offline model of the 11.5 gate: a running 2.0.6 client observes a
+function Invoke-FutureVersionAutoUpdate($Fixture, [string] $TargetVersion = '2.0.11', [switch] $TamperMetadata) {
+    # Offline model of the 11.5 gate: a running 2.0.10 client observes a
     # higher semantic production version, persists pending state, verifies an
     # immutable partial package, applies it, then removes transient state.
     $pending = Join-Path $Fixture.Updater 'pending-update.json'
@@ -188,24 +188,24 @@ function Test-FutureVersionAutoUpdate($Root) {
     Remove-Item -LiteralPath $Root -Recurse -Force -ErrorAction SilentlyContinue
     [IO.Directory]::CreateDirectory($Root) | Out-Null
     $fixture = New-Fixture $Root
-    # Start the lifecycle from a fully installed 2.0.6 client.
-    Write-Utf8NoBom (Join-Path $fixture.Revit 'config.json') '{"version":"2.0.6","channel":"production"}'
-    Write-Utf8NoBom (Join-Path $fixture.Revit 'Main.dll') 'old-main-2.0.6'
-    Write-Utf8NoBom (Join-Path $fixture.Updater 'Updater.exe') 'old-updater-2.0.6'
-    Assert-Condition (Invoke-FutureVersionAutoUpdate $fixture) '2.0.6 to 2.0.7 offline update did not apply.'
+    # Start the lifecycle from a fully installed 2.0.10 client.
+    Write-Utf8NoBom (Join-Path $fixture.Revit 'config.json') '{"version":"2.0.10","channel":"production"}'
+    Write-Utf8NoBom (Join-Path $fixture.Revit 'Main.dll') 'old-main-2.0.10'
+    Write-Utf8NoBom (Join-Path $fixture.Updater 'Updater.exe') 'old-updater-2.0.10'
+    Assert-Condition (Invoke-FutureVersionAutoUpdate $fixture) '2.0.10 to 2.0.11 offline update did not apply.'
     $config = Get-Content -LiteralPath (Join-Path $fixture.Revit 'config.json') -Raw | ConvertFrom-Json
-    Assert-Condition ($config.version -eq '2.0.7') 'Future update did not commit target version.'
+    Assert-Condition ($config.version -eq '2.0.11') 'Future update did not commit target version.'
     Assert-Condition (-not (Test-Path -LiteralPath (Join-Path $fixture.Updater 'pending-update.json'))) 'Pending state was not cleaned after success.'
     Assert-Condition (-not (Test-Path -LiteralPath (Join-Path $fixture.Updater 'CopilotForDesign-Update.zip.partial'))) 'Partial package was not cleaned after success.'
     Assert-Condition (-not (Test-Path -LiteralPath (Join-Path $fixture.Updater 'apply-staging'))) 'Apply staging was not cleaned after success.'
-    [void](Invoke-FutureVersionAutoUpdate $fixture '2.0.7')
+    [void](Invoke-FutureVersionAutoUpdate $fixture '2.0.11')
     $repeatConfig = Get-Content -LiteralPath (Join-Path $fixture.Revit 'config.json') -Raw | ConvertFrom-Json
-    Assert-Condition ($repeatConfig.version -eq '2.0.7' -and -not (Test-Path -LiteralPath (Join-Path $fixture.Updater 'pending-update.json'))) 'Same-version metadata incorrectly triggered a repeat update.'
+    Assert-Condition ($repeatConfig.version -eq '2.0.11' -and -not (Test-Path -LiteralPath (Join-Path $fixture.Updater 'pending-update.json'))) 'Same-version metadata incorrectly triggered a repeat update.'
     $tamperRejected = $false
-    # Rewind only the synthetic client version so the tampered 2.0.8 metadata
+    # Rewind only the synthetic client version so the tampered 2.0.11 metadata
     # reaches the digest gate; this does not alter user data or production state.
-    Write-Utf8NoBom (Join-Path $fixture.Revit 'config.json') '{"version":"2.0.6","channel":"production"}'
-    try { [void](Invoke-FutureVersionAutoUpdate $fixture '2.0.8' -TamperMetadata) } catch { $tamperRejected = $true }
+    Write-Utf8NoBom (Join-Path $fixture.Revit 'config.json') '{"version":"2.0.10","channel":"production"}'
+    try { [void](Invoke-FutureVersionAutoUpdate $fixture '2.0.11' -TamperMetadata) } catch { $tamperRejected = $true }
     Assert-Condition $tamperRejected 'Tampered future package metadata was accepted.'
 }
 
@@ -259,7 +259,7 @@ try {
         Assert-Condition (-not (Invoke-SyntheticUpdate $fixture '' $mutation)) "Mutation '$($mutation.name)' unexpectedly passed."
     }
     Test-FutureVersionAutoUpdate $testRoot
-    Write-Output "Update rollback fixture tests passed: injected_stages=$($stages.Count); safety_mutations=$($mutations.Count); future_version_gate=2.0.6-to-2.0.7; field_acceptance=NOT_EXECUTED"
+    Write-Output "Update rollback fixture tests passed: injected_stages=$($stages.Count); safety_mutations=$($mutations.Count); future_version_gate=2.0.10-to-2.0.11; field_acceptance=NOT_EXECUTED"
 }
 finally {
     if (($createdRoot -or $ownedRunRoot) -and (Test-Path -LiteralPath $testRoot)) {

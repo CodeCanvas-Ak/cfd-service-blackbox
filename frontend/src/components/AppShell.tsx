@@ -13,7 +13,7 @@ interface AppShellProps {
   quickTestLabel?: string;
 }
 
-const links = [["overview", "质量总览"], ["scenarios", "检查场景"], ["schedules", "定时计划"], ["runs", "运行历史"], ["comparison", "回归对比"], ["evidence", "证据索引"]] as const;
+const links = [["overview", "质量总览"], ["scenarios", "检查场景"], ["schedules", "定时计划"], ["runs", "运行历史"], ["comparison", "回归对比"]] as const;
 
 export function AppShell({ children, onRefresh, refreshing = false, lastUpdated, activeSection = "overview", onNavigate, onQuickTest, quickTestDisabled = false, quickTestBusy = false, quickTestLabel = "运行一键测试" }: AppShellProps) {
   const activeLabel = links.find(([id]) => id === activeSection)?.[1] || links[0][1];

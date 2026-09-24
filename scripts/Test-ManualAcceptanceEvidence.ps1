@@ -145,7 +145,7 @@ try {
     }
     if ($record.record_schema_version -ne 1 -or
         $record.acceptance_schema_version -ne 2 -or
-        $record.contract_id -ne 'revit-executor-formal-2.0.6' -or
+        $record.contract_id -ne 'revit-executor-formal-2.0.11' -or
         $record.batch_id -ne $testBatchId -or
         $record.track_id -ne 'command_safety_failure' -or
         $record.status -ne 'PASSED' -or
