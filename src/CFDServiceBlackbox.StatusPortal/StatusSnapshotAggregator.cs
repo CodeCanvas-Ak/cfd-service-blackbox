@@ -343,7 +343,7 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
         // redacted browser summary, but its displayed observation time must
         // follow the same batch timestamp even when a later standalone
         // browser probe has updated the source summary.
-        var observedAtUtc = latestFullCheckRun is not null
+        var observedAtUtc = source.ObservedAtUtc is not null && latestFullCheckRun is not null
             ? RunTime(latestFullCheckRun)
             : source.ObservedAtUtc;
 
@@ -953,17 +953,19 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
                 .Where(entry => Math.Abs((entry.ObservedAtUtc - runTime).TotalMinutes) <= 10)
                 .OrderBy(entry => Math.Abs((entry.ObservedAtUtc - runTime).Ticks))
                 .FirstOrDefault();
-            var state = observation is null ? PublicStatusState.UNKNOWN : observation.State switch
+            if (observation is null) continue;
+
+            var state = observation.State switch
             {
                 "HEALTHY" => PublicStatusState.HEALTHY,
                 "ATTENTION" => PublicStatusState.ATTENTION,
                 "CHECKING" => PublicStatusState.CHECKING,
                 _ => PublicStatusState.UNKNOWN
             };
-            if (observation is not null) matchedAuthenticationObservations.Add(observation.ObservedAtUtc);
-            AddHistoryRun(entries, observation?.ObservedAtUtc ?? runTime, start, today, new StatusHistoryRun(
-                observation?.ObservedAtUtc ?? runTime,
-                observation?.ObservedAtUtc ?? runTime,
+            matchedAuthenticationObservations.Add(observation.ObservedAtUtc);
+            AddHistoryRun(entries, observation.ObservedAtUtc, start, today, new StatusHistoryRun(
+                observation.ObservedAtUtc,
+                observation.ObservedAtUtc,
                 state,
                 [new StatusHistoryRunCheck("sso-authentication", "SSO 登录认证", state)]));
         }

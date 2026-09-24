@@ -750,6 +750,31 @@ public sealed class StatusSnapshotAggregatorTests
     }
 
     [Fact]
+    public void Scheduled_batch_without_authentication_observation_does_not_create_unknown_sso_history()
+    {
+        var scheduled = new RunnerRunSource
+        {
+            ScenarioId = "service.blackbox.full-check-suite.v1",
+            State = "PASSED",
+            StartedAtUtc = Now.AddMinutes(-1),
+            EndedAtUtc = Now,
+            EvidenceIntegrity = "VERIFIED",
+            Steps = [new RunnerStepSource { CaseId = "F3-P001-LANDING", State = "PASSED" }],
+            Provenance = new RunnerProvenanceSource
+            {
+                RunOrigin = "SCHEDULED",
+                ScheduleId = "automated-suite-v1"
+            }
+        };
+
+        var overview = Aggregate(Source([scheduled]));
+
+        Assert.DoesNotContain(
+            overview.HistoryRuns,
+            run => run.Checks.Any(check => check.Key == "sso-authentication"));
+    }
+
+    [Fact]
     public void Unknown_authenticated_browser_values_fail_closed_without_exposing_source_text()
     {
         var source = Source([]) with
