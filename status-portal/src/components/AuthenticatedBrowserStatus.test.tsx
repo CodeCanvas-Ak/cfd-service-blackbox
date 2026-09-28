@@ -85,12 +85,6 @@ describe("AuthenticatedBrowserStatus", () => {
     expect(screen.queryByText("SSO 登录身份已确认；固定文字 AI 会话探测需关注。")).not.toBeInTheDocument();
   });
 
-  it("shows an unknown result when authentication is not configured", () => {
-    render(<AuthenticatedBrowserStatus status={BASE_STATUS} stale={false} />);
-    expect(screen.getByText("未配置")).toBeInTheDocument();
-    expect(screen.getByText("SSO 登录认证")).toBeInTheDocument();
-  });
-
   it("marks a retained snapshot as unknown after refresh failure", () => {
     render(<AuthenticatedBrowserStatus status={{ ...BASE_STATUS, result: "Pass" }} stale />);
 

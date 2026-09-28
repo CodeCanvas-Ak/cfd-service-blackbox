@@ -6,7 +6,6 @@ import type {
   AcceptanceBatchCreateRequest,
   AcceptanceBatchesResult,
   AcceptanceTrackUpdateRequest,
-  BlackboxCancelResult,
   BlackboxHistoryResult,
   BlackboxHistoryQuery,
   BlackboxRun,
@@ -118,7 +117,6 @@ export const blackboxApi = {
     if (!isBlackboxRun(run)) throw new Error("服务返回的一键测试摘要不完整。");
     return run;
   },
-  cancelRun: (runId: string) => requestJson<BlackboxCancelResult>(`/api/runs/${encodeURIComponent(runId)}/cancel`, { method: "POST" }),
 };
 
 const authMonitorResultSet = new Set<string>(AuthMonitorResults);

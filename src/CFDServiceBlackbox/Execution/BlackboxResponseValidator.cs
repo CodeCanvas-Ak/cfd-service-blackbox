@@ -536,18 +536,6 @@ public static class BlackboxResponseValidator
         return Contract(assertions.All(item => item.Passed), "A1-P018-MESSAGES", "已读取绑定会话的 user/assistant 消息且未泄露敏感字段。", assertions);
     }
 
-    private static bool TryExtractConversationId(string body, out string conversationId)
-    {
-        body = UnescapeSseText(body);
-        var match = Regex.Match(body, "(?i)[\\\"']?(?:conversation_id|conversationId)[\\\"']?\\s*[:=]\\s*[\\\"']?(?<id>[A-Za-z0-9._:-]{1,128})");
-        if (!match.Success)
-            match = Regex.Match(body, "(?i)[\\\"']?conversation[\\\"']?\\s*[:=]\\s*\\{[^{}]{0,400}?[\\\"']?id[\\\"']?\\s*[:=]\\s*[\\\"']?(?<id>[A-Za-z0-9._:-]{1,128})");
-        if (!match.Success)
-            match = Regex.Match(body, "(?i)conversation.{0,160}?(?<id>[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})");
-        conversationId = match.Success ? match.Groups["id"].Value : string.Empty;
-        return match.Success;
-    }
-
     private static BlackboxValidationResult ValidateSkillPackage(
         BlackboxResponse response,
         long? expectedSize,

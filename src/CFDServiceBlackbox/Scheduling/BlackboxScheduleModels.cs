@@ -46,12 +46,6 @@ public sealed class BlackboxScheduleUpdateRequest
 
 public sealed record BlackboxScheduleUpdateResult(bool Updated, BlackboxScheduleSnapshot? Schedule, string? ErrorCode = null, string? ErrorMessage = null);
 public sealed record BlackboxScheduleActionResult(bool Updated, BlackboxScheduleSnapshot? Schedule, string? ErrorCode = null, string? ErrorMessage = null);
-public sealed record BlackboxSchedulePlan(string ScheduleId, string PlanId, string ScenarioId, bool StopOnNonPassed = false, int RetryCount = 0);
-
-public static class BlackboxScheduleCatalog
-{
-    public static BlackboxSchedulePlan Current { get; } = new(BlackboxScheduleConstants.ScheduleId, BlackboxScheduleConstants.PlanId, BlackboxScheduleConstants.ScenarioId, StopOnNonPassed: false);
-}
 
 public sealed class BlackboxScheduleTrigger
 {

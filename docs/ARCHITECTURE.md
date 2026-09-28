@@ -14,7 +14,7 @@
 | `Transport/` | 执行登记后的 HTTP 请求并产生脱敏观察 | 自动重试、Prompt、生产身份复用 |
 | `Storage/` | marker-last 最终证据、派生历史索引、隔离损坏输入 | 用索引替代原证据、静默修复未知格式 |
 | `Scheduling/` | 四种固定 cadence、授权窗、防重复台账 | 通用 Cron、任意 interval、补跑和多场景动态编排 |
-| `Acceptance/` | 九条固定轨道、人工 Oracle 引用、受控归因与环境档案 | 把材料齐备写成 PASS、扩成 UI 自动化 |
+| `Acceptance/` | 版本化固定轨道目录、人工 Oracle 引用、受控归因与环境档案；当前目录以 [`BLACKBOX.md`](./BLACKBOX.md) 为准 | 把材料齐备写成 PASS、扩成 UI 自动化 |
 | `Observability/` | 本机健康、指标、脱敏结构化日志 | 输出秘密、把在线状态外推成现场通过 |
 | `Security/` | Host/Origin、写能力、单实例和脱敏 | URL 中能力值、共享生产 Credential |
 | `CFDServiceBlackbox.StatusPortal` | 43121 状态投影、固定八项映射、新鲜度、字段脱敏和一键测试代理 | 任意控制面代理、任意输入转发、持久化第二份证据 |

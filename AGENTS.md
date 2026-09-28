@@ -34,8 +34,8 @@ if (Test-Path -LiteralPath .git) {
 ## 当前正式目标与版本
 
 - 当前唯一 canonical 正式入口是 `http://XZA000766616.lhwork.net/`，固定使用默认 HTTP 80。短主机、IP、旧 `:18000` 与 `http://10.30.1.106:8000/` 只属于历史部署或历史证据，不得进入当前客户端或正式监测配置。
-- 正式服务器已完成当前版本切流；当前验证基线仍是 Autodesk Revit 2019、Executor 2.0.6，现场操作限定在批准的非生产项目或项目副本内。
-- [`docs/reference/revit-executor-test-plan2.0.md`](./docs/reference/revit-executor-test-plan2.0.md) 是当前正式服务器接口、限制和切流标准的唯一权威输入；它描述测试范围。项目所有者与当前 Agent 是本项目当前开发维护主体；所有者 2026-09-09 授予的持续执行授权及其边界记录在 [`docs/NEXT_SESSION_HANDOFF.md`](./docs/NEXT_SESSION_HANDOFF.md)，在所有者明确撤销或替代前持续有效。后续会话先读取该记录，不为同类安全动作重复请求确认，并把新的实际执行状态直接更新到交接文档。
+- 正式服务器已完成当前版本切流；现场操作限定在批准的非生产项目或项目副本内。
+- [`docs/reference/revit-executor-test-plan2.0.md`](./docs/reference/revit-executor-test-plan2.0.md) 是当前客户端与 Executor 验证基线、正式服务器接口、限制和切流标准的唯一权威输入；本文件不复制易变版本号。项目所有者与当前 Agent 是本项目当前开发维护主体；所有者 2026-09-09 授予的持续执行授权及其边界记录在 [`docs/NEXT_SESSION_HANDOFF.md`](./docs/NEXT_SESSION_HANDOFF.md)，在所有者明确撤销或替代前持续有效。后续会话先读取该记录，不为同类安全动作重复请求确认，并把新的实际执行状态直接更新到交接文档。
 - `production-next` 只保留为兼容下载路径，不是服务器名称或正式主下载入口；正式 Setup 与 Update ZIP 使用方案登记的 canonical 路径。
 
 ## 固定安全边界

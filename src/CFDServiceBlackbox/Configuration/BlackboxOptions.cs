@@ -157,12 +157,6 @@ public sealed class BlackboxOptions
     public bool HasSkillPackageAccess => HasFoundationAccess && HasSkillPackageMetadata;
     public string? SkillPackageBlockedReason => HasSkillPackageMetadata ? null : "SKILL_PACKAGE_METADATA_NOT_CONFIGURED";
 
-    private static bool IsRegisteredPath(string? path) =>
-        !string.IsNullOrWhiteSpace(path) && path.StartsWith("/", StringComparison.Ordinal) &&
-        !path.StartsWith("//", StringComparison.Ordinal) && !path.Contains("..", StringComparison.Ordinal) &&
-        !path.Contains('\\') && !path.Contains("://", StringComparison.Ordinal) &&
-        !path.Contains("?", StringComparison.Ordinal) && !path.Contains("#", StringComparison.Ordinal);
-
     private static bool IsApprovedSecondCommandId(string? commandId) =>
         !string.IsNullOrWhiteSpace(commandId) && commandId.Length <= 200 &&
         !string.Equals(commandId, BlackboxScenarioIds.ReadOnlyCommandId, StringComparison.Ordinal) &&

@@ -24,7 +24,7 @@
 | 出站 SSRF、代理或重定向 | 唯一批准 scheme/host/port；场景目录固定；禁代理、重定向和任意 URL/Header/正文 | Transport/Options/场景离线测试、仓库卫生 | DNS/网络基础设施被接管超出应用单独证明范围；异常时停止 | 项目维护者；企业网络安全负责人（具体人员 TODO） |
 | 证据篡改或三文件同时重写 | `result.json`、`events.jsonl`、`final.commit` 的 ID/SHA 绑定；读取时重新校验；备份逐文件 SHA | EvidenceStore/验收/调度测试，`Test-CFDRuntimeBackup.ps1` | 普通 SHA 不能抵抗拥有目录写权限者同时改写全部文件；高可信审计需企业批准的分离密钥签名或不可变归档 | 项目维护者；记录管理/安全负责人（具体人员 TODO） |
 | 设备身份或秘密泄露 | 本机配置与 runtime 不入 Git；输出脱敏指纹；固定敏感字段扫描；不保存完整响应 | `Test-RepositoryHygiene.ps1`、Validator/Options 测试 | 内存、终端历史和受控备份仍可能包含敏感值；泄露时停止传播并轮换/撤销 | 项目维护者；凭据所有者（具体人员 TODO） |
-| 调度授权滥用 | 默认关闭；固定计划和单一场景；授权引用仅指纹；UTC 有效期、窗口、串行、零重试、失败暂停 | `BlackboxScheduleTests` | 对本机文件有写权限者可能篡改状态；长期调度授权必须由负责人重新核对 | 项目维护者；测试负责人（具体人员 TODO） |
+| 调度授权滥用 | 默认关闭；固定计划和单一场景；只接受版本化合同登记的字段与 cadence；串行、零重试，运行终态与下次调度分开记录。当前细则以 [`BLACKBOX.md`](../BLACKBOX.md) 和 [`TESTING.md`](../TESTING.md) 为准 | `BlackboxScheduleTests` | 对本机文件有写权限者可能篡改状态；长期调度安排仍须由负责人重新核对 | 项目维护者；测试负责人（具体人员 TODO） |
 | 依赖/构建供应链 | 固定 .NET SDK；lockfile；GitHub Actions 固定 commit；发布清单绑定 commit、时间和 SHA | CI `quality`、`Test-ReleaseVersion.ps1`、发布清单 | 尚无企业制品签名、SBOM 和正式漏洞响应 SLA；正式发布前按内部依赖源政策人工复核 | 项目维护者；企业供应链安全负责人（具体人员 TODO） |
 | 备份/恢复误操作 | 备份只读源、批准加密目的地确认；恢复默认 dry-run；已有目录先隔离且不覆盖 | 三个 runtime 运维脚本 | 脚本不能证明存储确实加密，也不能替代恢复后的应用级验证 | 项目维护者；备份存储负责人（具体人员 TODO） |
 

@@ -794,14 +794,6 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             ? StateForAcceptanceSuite(definition, run)
             : StateFor(run, round);
 
-    private static string ReasonForScheduled(PublicStatusState state) => state switch
-    {
-        PublicStatusState.HEALTHY => "定时验收批次中已有对应检查结果，且证据已验证。",
-        PublicStatusState.CHECKING => "定时验收批次正在执行。",
-        PublicStatusState.ATTENTION => "定时验收批次中的对应检查需要关注。",
-        _ => "最近定时验收批次未包含本项可公开映射的结果。"
-    };
-
     private static string ReasonForAcceptanceSuite(PublicStatusState state) => state switch
     {
         PublicStatusState.HEALTHY => "验收批次中本项检查已通过，且证据已验证。",

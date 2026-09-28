@@ -240,14 +240,6 @@ export interface BlackboxErrorPayload {
   [key: string]: unknown;
 }
 
-export interface BlackboxCancelResult {
-  run_id?: string;
-  accepted?: boolean;
-  state?: BlackboxRunState | string;
-  run?: BlackboxRun | null;
-  [key: string]: unknown;
-}
-
 export interface BlackboxScheduleTrigger {
   status?: string;
   scheduled_for_utc?: string | null;
