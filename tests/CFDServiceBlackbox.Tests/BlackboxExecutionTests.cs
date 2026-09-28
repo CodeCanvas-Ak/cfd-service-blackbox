@@ -1,5 +1,7 @@
 using CFDServiceBlackbox.Scheduling;
 
+using System.Text.Json;
+
 namespace CFDServiceBlackbox.Tests;
 
 public sealed class BlackboxExecutionTests
@@ -154,7 +156,56 @@ public sealed class BlackboxExecutionTests
     }
 
     [Fact]
-    public async Task Ai_connectivity_runs_five_fixed_models_in_order_without_retry()
+    public async Task Full_check_suite_keeps_later_components_independent_after_an_earlier_failure()
+    {
+        var testRoot = NewTempRoot();
+        try
+        {
+            var options = EnabledOptions();
+            options.AllowExecutorObservation = true;
+            options.AllowCommandTests = true;
+            options.AllowAiCommandOrchestration = true;
+            options.AiOrchestrationSecondCommandId = "revit.command.1";
+            options.SkillPackagePath = BlackboxOptions.CanonicalSkillPackagePath;
+            options.ExpectedSkillPackageFileName = BlackboxOptions.CanonicalSkillPackageFileName;
+            options.ExpectedSkillPackageContentType = BlackboxOptions.CanonicalSkillPackageContentType;
+            options.ExpectedSkillPackageSizeBytes = BlackboxOptions.CanonicalSkillPackageSizeBytes;
+            options.ExpectedSkillPackageSha256 = new string('c', 64);
+            options.Normalize();
+            var transport = new ConcurrentFakeBlackboxTransport(
+                request => request.Path == "/api/commands/execute"
+                    ? TestResponses.Json(200, "{\"ok\":true,\"wait\":true,\"request_id\":\"request-single\",\"result\":{\"status\":\"running\",\"content\":[]}}")
+                    : FullSuiteResponseFor(request, options),
+                _ =>
+                [
+                    TestResponses.Json(200, "{\"ok\":true,\"wait\":true,\"request_id\":\"request-one\",\"result\":{\"status\":\"completed\",\"content\":[{\"value\":\"one\"}]}}"),
+                    TestResponses.Json(200, "{\"ok\":true,\"wait\":true,\"request_id\":\"request-two\",\"result\":{\"status\":\"completed\",\"content\":[{\"value\":\"two\"}]}}")
+                ]);
+            var store = new BlackboxEvidenceStore(testRoot);
+            await store.InitializeAsync();
+            var executor = BlackboxScenarioExecutor.CreateAuthenticatedFixtureForTests(options, store, transport);
+            var run = NewRun(BlackboxScenarioIds.FullCheckSuite);
+
+            var outcome = await executor.ExecuteAsync(run);
+
+            Assert.Equal(BlackboxRunState.FAILED, outcome.State);
+            Assert.Equal(BlackboxRunState.FAILED, run.Steps.Single(step => step.CaseId == "C3-P012-EXECUTE").State);
+            Assert.All(run.Steps.Where(step => step.CaseId.StartsWith("CC1-", StringComparison.Ordinal)),
+                step => Assert.Equal(BlackboxRunState.PASSED, step.State));
+            Assert.All(run.Steps.Where(step => step.CaseId.StartsWith("AI-", StringComparison.Ordinal)),
+                step => Assert.Equal(BlackboxRunState.PASSED, step.State));
+            Assert.DoesNotContain(run.Steps.Where(step => step.CaseId.StartsWith("R2-", StringComparison.Ordinal)),
+                step => step.State == BlackboxRunState.BLOCKED && step.ObservedCode == "PREVIOUS_STAGE_NOT_PASSED");
+            Assert.NotEqual(BlackboxRunState.BLOCKED,
+                run.Steps.Single(step => step.CaseId == "A2-P016-ORCHESTRATION").State);
+            Assert.DoesNotContain(run.Steps.SkipWhile(step => step.CaseId != "C3-P012-EXECUTE").Skip(1),
+                step => step.State == BlackboxRunState.BLOCKED && step.ObservedCode == "PREVIOUS_STAGE_NOT_PASSED");
+        }
+        finally { TryDelete(testRoot); }
+    }
+
+    [Fact]
+    public async Task Ai_connectivity_runs_six_fixed_models_in_order_without_retry()
     {
         var testRoot = NewTempRoot();
         try
@@ -179,7 +230,7 @@ public sealed class BlackboxExecutionTests
             Assert.Equal(BlackboxRunState.PASSED, outcome.State);
             Assert.Equal(BlackboxCaseCatalog.AiConnectivityCases.Select(item => item.CaseId), run.Steps.Select(step => step.CaseId));
             Assert.All(run.Steps, step => Assert.Equal(BlackboxRunState.PASSED, step.State));
-            Assert.Equal(5, transport.Requests.Count);
+            Assert.Equal(6, transport.Requests.Count);
         }
         finally { TryDelete(testRoot); }
     }
@@ -198,7 +249,7 @@ public sealed class BlackboxExecutionTests
             {
                 using var payload = System.Text.Json.JsonDocument.Parse(request.JsonBody!);
                 var model = payload.RootElement.GetProperty("model").GetString();
-                return model == "gpt-5.6-sol"
+                return model == "gpt-5.6-terra"
                     ? new BlackboxResponse(false, null, null, 0, string.Empty, FailureCode: "TARGET_TIMEOUT")
                     : TestResponses.Json(200, $"{{\"id\":\"fixture\",\"model\":\"{model}\",\"output\":[{{\"type\":\"message\"}}]}}");
             });
@@ -521,6 +572,10 @@ public sealed class BlackboxExecutionTests
 
             Assert.Equal(BlackboxRunState.PASSED, outcome.State);
             Assert.Equal(new[] { "/api/status/device-for-test", "/api/capabilities/list", "/api/chat/stream" }, transport.Requests.Select(item => item.Path).ToArray());
+            using var requestBody = JsonDocument.Parse(transport.Requests.Single(item => item.Path == "/api/chat/stream").JsonBody!);
+            Assert.True(requestBody.RootElement.TryGetProperty("message", out _));
+            Assert.False(requestBody.RootElement.TryGetProperty("command_ids", out _));
+            Assert.Single(requestBody.RootElement.EnumerateObject());
         }
         finally
         {

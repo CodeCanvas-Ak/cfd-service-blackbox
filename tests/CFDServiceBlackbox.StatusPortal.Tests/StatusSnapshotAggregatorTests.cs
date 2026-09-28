@@ -313,11 +313,12 @@ public sealed class StatusSnapshotAggregatorTests
             EvidenceIntegrity = "VERIFIED",
             Steps =
             [
-                new RunnerStepSource { CaseId = "AI-P021-CONNECTIVITY", State = "PASSED" },
                 new RunnerStepSource { CaseId = "AI-P021-GPT-5-6-SOL", State = "PASSED" },
                 new RunnerStepSource { CaseId = "AI-P021-GPT-5-6-TERRA", State = "FAILED" },
                 new RunnerStepSource { CaseId = "AI-P021-GPT-5-6-LUNA", State = "BLOCKED", ObservedCode = "PREVIOUS_STAGE_NOT_PASSED" },
-                new RunnerStepSource { CaseId = "AI-P021-GPT-6-ASTRA", State = "BLOCKED", ObservedCode = "PREVIOUS_STAGE_NOT_PASSED" }
+                new RunnerStepSource { CaseId = "AI-P021-GPT-6-ASTRA", State = "BLOCKED", ObservedCode = "PREVIOUS_STAGE_NOT_PASSED" },
+                new RunnerStepSource { CaseId = "AI-P021-GPT-6-SOL", State = "BLOCKED", ObservedCode = "PREVIOUS_STAGE_NOT_PASSED" },
+                new RunnerStepSource { CaseId = "AI-P021-GPT-6-LUNA", State = "BLOCKED", ObservedCode = "PREVIOUS_STAGE_NOT_PASSED" }
             ],
             Provenance = new RunnerProvenanceSource { RunOrigin = "MANUAL" }
         };
@@ -325,16 +326,22 @@ public sealed class StatusSnapshotAggregatorTests
         var check = Aggregate(Source([run])).Checks.Single(item => item.Key == "ai-service-connectivity");
         Assert.Equal(PublicStatusState.ATTENTION, check.State);
         Assert.Equal(
-            ["AI 服务连通性 · GPT-5.5", "AI 服务连通性 · GPT-5.6 Sol", "AI 服务连通性 · GPT-5.6 Terra",
-             "AI 服务连通性 · GPT-5.6 Luna", "AI 服务连通性 · GPT-6 Astra"],
+            ["AI 服务连通性 · GPT-5.6 Sol", "AI 服务连通性 · GPT-5.6 Terra", "AI 服务连通性 · GPT-5.6 Luna",
+             "AI 服务连通性 · GPT-6 Astra", "AI 服务连通性 · GPT-6 Sol", "AI 服务连通性 · GPT-6 Luna"],
             check.Steps.Where(step => step.Name != "证据校验").Select(step => step.Name).ToArray());
         Assert.Equal(PublicStatusState.ATTENTION, check.Steps.Single(step => step.Name.EndsWith("Terra", StringComparison.Ordinal)).State);
-        Assert.Equal(PublicStatusState.UNKNOWN, check.Steps.Single(step => step.Name.EndsWith("Luna", StringComparison.Ordinal)).State);
-        Assert.Equal(PublicStatusState.UNKNOWN, check.Steps.Single(step => step.Name.EndsWith("Astra", StringComparison.Ordinal)).State);
-        Assert.Equal(["gpt-5.5", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-6-astra"],
+        Assert.Equal(PublicStatusState.UNKNOWN,
+            check.Steps.Single(step => step.Name == "AI 服务连通性 · GPT-5.6 Luna").State);
+        Assert.Equal(PublicStatusState.UNKNOWN,
+            check.Steps.Single(step => step.Name == "AI 服务连通性 · GPT-6 Astra").State);
+        Assert.Equal(PublicStatusState.UNKNOWN,
+            check.Steps.Single(step => step.Name == "AI 服务连通性 · GPT-6 Sol").State);
+        Assert.Equal(PublicStatusState.UNKNOWN,
+            check.Steps.Single(step => step.Name == "AI 服务连通性 · GPT-6 Luna").State);
+        Assert.Equal(["gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna"],
             check.Models!.Select(model => model.Key).ToArray());
-        Assert.Equal([PublicStatusState.HEALTHY, PublicStatusState.HEALTHY, PublicStatusState.ATTENTION,
-                PublicStatusState.UNKNOWN, PublicStatusState.UNKNOWN],
+        Assert.Equal([PublicStatusState.HEALTHY, PublicStatusState.ATTENTION, PublicStatusState.UNKNOWN,
+                PublicStatusState.UNKNOWN, PublicStatusState.UNKNOWN, PublicStatusState.UNKNOWN],
             check.Models!.Select(model => model.State).ToArray());
         var history = Assert.Single(Aggregate(Source([run])).HistoryRuns,
             item => item.Checks.Any(item => item.Key == "ai-service-connectivity"));
@@ -366,14 +373,13 @@ public sealed class StatusSnapshotAggregatorTests
 
         Assert.Equal(2, history.Length);
         var newest = history[0].Checks.Single(check => check.Key == "ai-service-connectivity").Models!;
-        Assert.Equal(PublicStatusState.ATTENTION, newest[0].State);
+        Assert.All(newest, model => Assert.Equal(PublicStatusState.UNKNOWN, model.State));
         Assert.All(newest.Skip(1), model => Assert.Equal(PublicStatusState.UNKNOWN, model.State));
         var currentCheck = overview.Checks.Single(check => check.Key == "ai-service-connectivity");
-        Assert.Equal(PublicStatusState.ATTENTION,
+        Assert.Equal(PublicStatusState.HEALTHY,
             currentCheck.Steps.Single(step => step.Name.EndsWith("GPT-5.5", StringComparison.Ordinal)).State);
         var older = history[1].Checks.Single(check => check.Key == "ai-service-connectivity").Models!;
-        Assert.Equal(PublicStatusState.HEALTHY, older[0].State);
-        Assert.All(older.Skip(1), model => Assert.Equal(PublicStatusState.UNKNOWN, model.State));
+        Assert.All(older, model => Assert.Equal(PublicStatusState.UNKNOWN, model.State));
     }
 
     [Fact]
@@ -828,7 +834,7 @@ public sealed class StatusSnapshotAggregatorTests
 
         Assert.Equal(PublicStatusState.CHECKING, overview.State);
         Assert.Equal(2, overview.CoveredChecks);
-        Assert.Equal(PublicStatusState.UNKNOWN, overview.Checks[6].State);
+        Assert.Equal(PublicStatusState.CHECKING, overview.Checks[6].State);
         Assert.Equal(PublicStatusState.CHECKING, overview.Checks[7].State);
         Assert.Equal("本轮尚未执行到此项。", overview.Checks[7].Reason);
     }
@@ -870,6 +876,60 @@ public sealed class StatusSnapshotAggregatorTests
         Assert.Equal(PublicStatusState.CHECKING, overview.State);
         Assert.Equal(2, overview.CoveredChecks);
         Assert.Equal(PublicStatusState.CHECKING, overview.Checks[1].State);
+    }
+
+    [Fact]
+    public void Active_full_check_projects_completed_components_without_waiting_for_the_batch()
+    {
+        var activeRun = new RunnerRunSource
+        {
+            RunId = "run-active-full-check",
+            ScenarioId = "service.blackbox.full-check-suite.v1",
+            State = "RUNNING",
+            StartedAtUtc = Now,
+            EvidenceIntegrity = null,
+            Steps =
+            [
+                new RunnerStepSource { CaseId = "CC1-PRE-STATUS", State = "PASSED" },
+                new RunnerStepSource { CaseId = "CC1-PRE-REGISTRY", State = "PASSED" },
+                new RunnerStepSource { CaseId = "CC1-FIRST", State = "PASSED" },
+                new RunnerStepSource { CaseId = "CC1-SECOND", State = "PASSED" },
+                new RunnerStepSource { CaseId = "A2-P016-ORCHESTRATION", State = "PASSED" },
+                new RunnerStepSource { CaseId = "AI-P021-CONNECTIVITY", State = "RUNNING" }
+            ],
+            Provenance = new RunnerProvenanceSource { RunOrigin = "MANUAL" }
+        };
+
+        var overview = Aggregate(Source([]) with { ActiveRun = activeRun });
+
+        Assert.Equal(PublicStatusState.HEALTHY,
+            overview.Checks.Single(check => check.Key == "command-isolation").State);
+        Assert.Equal(PublicStatusState.HEALTHY,
+            overview.Checks.Single(check => check.Key == "ai-session").State);
+        var aiConnectivity = overview.Checks.Single(check => check.Key == "ai-service-connectivity");
+        Assert.True(aiConnectivity.State == PublicStatusState.CHECKING,
+            $"actual={aiConnectivity.State}; reason={aiConnectivity.Reason}; steps={string.Join(",", aiConnectivity.Steps.Select(step => $"{step.Name}:{step.State}"))}");
+        Assert.Equal(PublicStatusState.CHECKING,
+            overview.Checks.Single(check => check.Key == "skill-package").State);
+    }
+
+    [Fact]
+    public void Active_full_check_keeps_a_partially_observed_component_checking()
+    {
+        var activeRun = new RunnerRunSource
+        {
+            RunId = "run-active-partial",
+            ScenarioId = "service.blackbox.full-check-suite.v1",
+            State = "RUNNING",
+            StartedAtUtc = Now,
+            Steps = [new RunnerStepSource { CaseId = "CC1-FIRST", State = "PASSED" }],
+            Provenance = new RunnerProvenanceSource { RunOrigin = "MANUAL" }
+        };
+
+        var overview = Aggregate(Source([]) with { ActiveRun = activeRun });
+
+        Assert.Equal(PublicStatusState.CHECKING,
+            overview.Checks.Single(check => check.Key == "command-isolation").State);
     }
 
     [Fact]
@@ -1138,7 +1198,7 @@ public sealed class StatusSnapshotAggregatorTests
             Steps =
             [
                 new RunnerStepSource { CaseId = "F3-P001-LANDING", State = "PASSED" },
-                new RunnerStepSource { CaseId = "AI-P021-CONNECTIVITY", State = "PASSED" },
+                new RunnerStepSource { CaseId = "AI-P021-GPT-5-6-SOL", State = "PASSED" },
                 new RunnerStepSource { CaseId = "A2-P016-ORCHESTRATION", State = "FAILED" }
             ],
             Provenance = new RunnerProvenanceSource { RunOrigin = "SCHEDULED", ScheduleId = "automated-suite-v1" }

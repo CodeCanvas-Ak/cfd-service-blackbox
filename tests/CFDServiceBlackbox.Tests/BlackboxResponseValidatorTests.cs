@@ -19,8 +19,8 @@ public sealed class BlackboxResponseValidatorTests
     [Fact]
     public void Ai_connectivity_validator_is_redacted_and_requires_responses_shape()
     {
-        const string body = "{\"id\":\"resp_123\",\"model\":\"gpt-5.5\",\"output\":[{\"type\":\"message\"}]}";
-        var result = BlackboxResponseValidator.Validate("AI-P021-CONNECTIVITY",
+        const string body = "{\"id\":\"resp_123\",\"model\":\"gpt-6-sol\",\"output\":[{\"type\":\"message\"}]}";
+        var result = BlackboxResponseValidator.Validate("AI-P021-GPT-6-SOL",
             new BlackboxResponse(true, 200, "application/json", body.Length, body));
         Assert.Equal(BlackboxRunState.PASSED, result.State);
         Assert.DoesNotContain(result.Message, "resp_123", StringComparison.Ordinal);
@@ -28,11 +28,12 @@ public sealed class BlackboxResponseValidatorTests
     }
 
     [Theory]
-    [InlineData("AI-P021-CONNECTIVITY", "gpt-5.5", null, 8)]
     [InlineData("AI-P021-GPT-5-6-SOL", "gpt-5.6-sol", "low", 64)]
     [InlineData("AI-P021-GPT-5-6-TERRA", "gpt-5.6-terra", "low", 64)]
     [InlineData("AI-P021-GPT-5-6-LUNA", "gpt-5.6-luna", "low", 64)]
     [InlineData("AI-P021-GPT-6-ASTRA", "gpt-6-astra", "low", 64)]
+    [InlineData("AI-P021-GPT-6-SOL", "gpt-6-sol", "low", 64)]
+    [InlineData("AI-P021-GPT-6-LUNA", "gpt-6-luna", "low", 64)]
     public void Ai_connectivity_models_use_fixed_effort_requests_and_exact_model_validation(
         string caseId, string model, string? effort, int maxTokens)
     {
@@ -376,6 +377,23 @@ public sealed class BlackboxResponseValidatorTests
         var result = BlackboxResponseValidator.Validate("E2-01", response, "2019");
 
         Assert.Equal(BlackboxRunState.PASSED, result.State);
+    }
+
+    [Fact]
+    public void Protected_executor_checks_stop_when_online_heartbeat_is_stale()
+    {
+        var response = TestResponses.Json(200, """{"ok":true,"software":"Revit","executors":[{"online":true}],"software_version":"2019","executor_version":"2.0.11","last_seen_at":"2026-09-24T10:46:38+08:00","commands_version":1790217998}""");
+
+        var result = BlackboxResponseValidator.Validate(
+            "E3-P010-STATUS",
+            response,
+            "2019",
+            requireFreshExecutorHeartbeat: true,
+            validationTimeUtc: new DateTimeOffset(2026, 9, 24, 13, 0, 0, TimeSpan.FromHours(8)).ToUniversalTime());
+
+        Assert.Equal(BlackboxRunState.INCONCLUSIVE, result.State);
+        Assert.Equal("EXECUTOR_HEARTBEAT_STALE", result.Code);
+        Assert.Contains(result.Assertions, assertion => assertion.Name == "last_seen_at_fresh" && !assertion.Passed);
     }
 
     [Fact]

@@ -31,7 +31,7 @@ cfd-service-blackbox/
 │  ├─ Configuration/BlackboxOptions.cs
 │  ├─ Execution/
 │  │  ├─ BlackboxCaseCatalog.cs      唯一固定目标请求目录
-│  │  ├─ BlackboxScenarioExecutor.cs 门禁、串行、前置阻断与聚合
+│  │  ├─ BlackboxScenarioExecutor.cs 门禁、串行、组件隔离、前置阻断与聚合
 │  │  ├─ BlackboxRunManager.cs       单活动 run、取消、最终提交
 │  │  ├─ BlackboxRunProvenanceFactory.cs 非秘密运行来源与环境指纹
 │  │  └─ BlackboxResponseValidator.cs

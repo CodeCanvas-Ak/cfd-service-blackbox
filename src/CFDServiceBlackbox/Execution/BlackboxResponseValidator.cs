@@ -18,6 +18,7 @@ public sealed record BlackboxValidationResult(
 
 public static class BlackboxResponseValidator
 {
+    private static readonly TimeSpan ExecutorHeartbeatMaxAge = TimeSpan.FromMinutes(5);
     private const string ExpectedCanonicalSetupFileName = "CopilotForDesign-Setup.exe";
     // Retained for archived F2 compatibility validation; the current 2.0.11
     // release uses the canonical setup filename on both registered paths.
@@ -76,7 +77,9 @@ public static class BlackboxResponseValidator
         string? expectedSkillPackageSha256 = null,
         string? expectedSkillPackageFileName = null,
         string? expectedSkillPackageContentType = null,
-        string? expectedConversationId = null)
+        string? expectedConversationId = null,
+        bool requireFreshExecutorHeartbeat = false,
+        DateTimeOffset? validationTimeUtc = null)
     {
         if (!response.TransportSucceeded)
         {
@@ -126,10 +129,10 @@ public static class BlackboxResponseValidator
             // service, where the normal upgrade matrix must remain 200.
             "R1-P009-METADATA-MISMATCH" or "R1-P009-UNAVAILABLE" =>
                 WithCaseCode(caseId, ValidateUpdateUnavailable(response)),
-            "E3-P010-STATUS" => WithCaseCode(caseId, ValidateExecutorStatus(response, expectedRevitVersion)),
+            "E3-P010-STATUS" => WithCaseCode(caseId, ValidateExecutorStatus(response, expectedRevitVersion, requireFreshExecutorHeartbeat, validationTimeUtc ?? DateTimeOffset.UtcNow)),
             "E3-P011-REGISTRY" => WithCaseCode(caseId, ValidateCapabilitiesList(response, requireV206Baseline: false, requireOutputSchema: true, expectedSecondCommandId: expectedSecondCommandId)),
             "C3-P012-EXECUTE" => WithCaseCode(caseId, ValidateReadonlyCommandExecution(response, requireV206Shape: true, expectedCommandOutputFields)),
-            "CC1-PRE-STATUS" => WithCaseCode(caseId, ValidateExecutorStatus(response, expectedRevitVersion)),
+            "CC1-PRE-STATUS" => WithCaseCode(caseId, ValidateExecutorStatus(response, expectedRevitVersion, requireFreshExecutorHeartbeat, validationTimeUtc ?? DateTimeOffset.UtcNow)),
             "CC1-PRE-REGISTRY" => WithCaseCode(caseId, ValidateCapabilitiesList(response, requireV206Baseline: false, requireOutputSchema: true, expectedSecondCommandId: expectedSecondCommandId)),
             "CC1-FIRST" or "CC1-SECOND" => ValidateConcurrentCommand(response, caseId),
             "S2-P014-OPTIONS" => WithCaseCode(caseId, ValidateSseOptions(response)),
@@ -162,7 +165,7 @@ public static class BlackboxResponseValidator
             "F2-10" => ValidatePing(response),
             "F2-11" => ValidateUnknownAction(response),
             "F2-12" => ValidateInvalidJson(response),
-            "E2-01" => ValidateExecutorStatus(response, expectedRevitVersion),
+            "E2-01" => ValidateExecutorStatus(response, expectedRevitVersion, false, DateTimeOffset.UtcNow),
             "E2-02" => ValidateCapabilitiesList(response, requireV206Baseline: false),
             "C2-01" => ValidateCommandList(response),
             "C2-02" => ValidateCommandSchema(response),
@@ -957,7 +960,9 @@ public static class BlackboxResponseValidator
 
     private static BlackboxValidationResult ValidateExecutorStatus(
         BlackboxResponse response,
-        string expectedRevitVersion)
+        string expectedRevitVersion,
+        bool requireFreshHeartbeat,
+        DateTimeOffset validationTimeUtc)
     {
         if (!TryParseObject(response.Body, out var root))
             return InvalidJson("Executor 在线状态响应不是可解析 JSON。");
@@ -976,9 +981,11 @@ public static class BlackboxResponseValidator
                               (hasOnlineRevitExecutor ? GetString(onlineRevitExecutor, "software_version") : null);
         var lastSeen = GetString(root, "last_seen_at") ??
                        (hasOnlineRevitExecutor ? GetString(onlineRevitExecutor, "last_seen_at") : null);
-        var lastSeenValid = DateTimeOffset.TryParse(lastSeen, out _);
+        var lastSeenValid = DateTimeOffset.TryParse(lastSeen, out var lastSeenAtUtc);
+        var lastSeenFresh = lastSeenValid && lastSeenAtUtc <= validationTimeUtc &&
+                            validationTimeUtc - lastSeenAtUtc <= ExecutorHeartbeatMaxAge;
         var executorOnline = hasOnlineRevitExecutor;
-        var assertions = new[]
+        var assertions = new List<BlackboxAssertionSummary>
         {
             A("http_200", response.StatusCode == 200),
             A("ok_true", GetBool(root, "ok") == true),
@@ -989,11 +996,24 @@ public static class BlackboxResponseValidator
             A("last_seen_at_valid", lastSeenValid),
             A("commands_version_positive", GetPositiveNumber(root, "commands_version"))
         };
-        return Contract(
+        if (requireFreshHeartbeat)
+            assertions.Add(A("last_seen_at_fresh", lastSeenFresh));
+
+        var result = Contract(
             assertions.All(assertion => assertion.Passed),
             "E2-01",
-            $"Executor 状态返回 Revit {expectedRevitVersion}、在线状态、最后连接时间和 Command 版本；Executor 具体版本仅作现场观察，不作为通过条件。",
+            requireFreshHeartbeat && !lastSeenFresh
+                ? $"Executor 状态返回 Revit {expectedRevitVersion}，但最后心跳已超过 {ExecutorHeartbeatMaxAge.TotalMinutes:0} 分钟；未继续发送只读 Command 或 AI 编排请求。"
+                : $"Executor 状态返回 Revit {expectedRevitVersion}、在线状态、最后连接时间和 Command 版本；Executor 具体版本仅作现场观察，不作为通过条件。",
             assertions);
+        return requireFreshHeartbeat && lastSeenValid && !lastSeenFresh
+            ? result with
+            {
+                State = BlackboxRunState.INCONCLUSIVE,
+                Code = "EXECUTOR_HEARTBEAT_STALE",
+                Message = $"Executor 最后心跳已超过 {ExecutorHeartbeatMaxAge.TotalMinutes:0} 分钟；未继续发送只读 Command 或 AI 编排请求。"
+            }
+            : result;
     }
 
     private static BlackboxValidationResult ValidateCapabilitiesList(BlackboxResponse response, bool requireV206Baseline, bool requireOutputSchema = false, string? expectedSecondCommandId = null)

@@ -1,5 +1,8 @@
-import type { StatusHistoryDay, PublicState } from "../api";
-import { STATE_PRESENTATION } from "../statusPresentation";
+import type { CSSProperties } from "react";
+import type { StatusHistoryDay, StatusHistoryRun, PublicState } from "../api";
+import { formatDateTime, STATE_PRESENTATION, toShanghaiDateKey } from "../statusPresentation";
+
+export type HistoryBarSegment = Pick<StatusHistoryRun, "started_at_utc" | "ended_at_utc" | "state">;
 
 interface HistoryBarProps {
   days: StatusHistoryDay[];
@@ -7,6 +10,7 @@ interface HistoryBarProps {
   compact?: boolean;
   label?: string;
   heading?: string;
+  segments?: readonly HistoryBarSegment[];
   onDayClick?: (day: StatusHistoryDay) => void;
 }
 
@@ -27,15 +31,28 @@ export function formatHistoryDay(date: string): string {
   }).format(parsed);
 }
 
-function stateFor(day: StatusHistoryDay, stale: boolean): PublicState {
-  return stale ? "UNKNOWN" : day.state;
+function stateFor(state: PublicState, stale: boolean): PublicState {
+  return stale ? "UNKNOWN" : state;
 }
 
-export function HistoryBar({ days, stale = false, compact = false, label = "状态历史", heading, onDayClick }: HistoryBarProps) {
+export function HistoryBar({ days, segments = [], stale = false, compact = false, label = "状态历史", heading, onDayClick }: HistoryBarProps) {
   const normalized = days.length > 0 ? days.slice(-14) : [];
   const bars = normalized.length >= 14
     ? normalized
     : [...Array.from({ length: 14 - normalized.length }, (_, index) => EMPTY_DAY(`unknown-${index}`)), ...normalized];
+  const segmentsByDate = segments.reduce((result, segment) => {
+    const date = toShanghaiDateKey(segment.ended_at_utc ?? segment.started_at_utc);
+    if (!date) return result;
+    const current = result.get(date) ?? [];
+    current.push(segment);
+    result.set(date, current);
+    return result;
+  }, new Map<string, HistoryBarSegment[]>());
+  segmentsByDate.forEach((daySegments) => daySegments.sort((first, second) => {
+    const firstTime = Date.parse(first.ended_at_utc ?? first.started_at_utc ?? "");
+    const secondTime = Date.parse(second.ended_at_utc ?? second.started_at_utc ?? "");
+    return firstTime - secondTime;
+  }));
   const totals = normalized.reduce((result, day) => ({
     total: result.total + day.total_runs,
     healthy: result.healthy + day.healthy_runs,
@@ -63,12 +80,28 @@ export function HistoryBar({ days, stale = false, compact = false, label = "状�
       </div>
       <div className="history-bar-track" role="list" aria-label={`${label}，最近 ${normalized.length || 14} 天`}>
         {bars.map((day, index) => {
-          const state = stateFor(day, stale);
+          const state = stateFor(day.state, stale);
           const presentation = STATE_PRESENTATION[state];
           const isPlaceholder = day.date.startsWith("unknown-");
+          const daySegments = isPlaceholder ? [] : segmentsByDate.get(day.date) ?? [];
+          const hasSegments = daySegments.length > 0;
           const dayLabel = day.total_runs === 0 ? "当日未测试" : presentation.shortLabel;
-          const labelText = isPlaceholder ? "暂无记录" : `${formatHistoryDay(day.date)}：${dayLabel}，${day.total_runs} 次`;
-          const className = `history-bar-day history-bar-day--${presentation.tone}${isPlaceholder ? " is-placeholder" : ""}${onDayClick && !isPlaceholder ? " is-clickable" : ""}`;
+          const segmentHint = hasSegments ? `，已细分 ${daySegments.length} 次` : "";
+          const labelText = isPlaceholder ? "暂无记录" : `${formatHistoryDay(day.date)}：${dayLabel}，${day.total_runs} 次${segmentHint}`;
+          const className = `history-bar-day history-bar-day--${presentation.tone}${hasSegments ? " has-segments" : ""}${isPlaceholder ? " is-placeholder" : ""}${onDayClick && !isPlaceholder ? " is-clickable" : ""}`;
+          const segmentStyle = { "--history-segment-count": daySegments.length } as CSSProperties;
+          const content = hasSegments ? (
+            <span className="history-bar-segments" style={segmentStyle} aria-hidden="true">
+              {daySegments.map((segment, segmentIndex) => {
+                const segmentState = stateFor(segment.state, stale);
+                return <span
+                  className={`history-bar-segment history-bar-segment--${STATE_PRESENTATION[segmentState].tone}`}
+                  key={`${day.date}-${segmentIndex}`}
+                  title={`${formatDateTime(segment.ended_at_utc ?? segment.started_at_utc)}：${STATE_PRESENTATION[segmentState].shortLabel}`}
+                />;
+              })}
+            </span>
+          ) : null;
           return onDayClick && !isPlaceholder ? (
             <button
               className={className}
@@ -77,7 +110,7 @@ export function HistoryBar({ days, stale = false, compact = false, label = "状�
               title={`${labelText}，点击查看当天情况`}
               aria-label={`${labelText}，点击查看当天情况`}
               onClick={() => onDayClick(day)}
-            />
+            >{content}</button>
           ) : (
             <span
               className={className}
@@ -86,7 +119,7 @@ export function HistoryBar({ days, stale = false, compact = false, label = "状�
               tabIndex={isPlaceholder ? -1 : 0}
               title={labelText}
               aria-label={labelText}
-            />
+            >{content}</span>
           );
         })}
       </div>

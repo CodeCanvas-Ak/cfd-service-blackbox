@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { StatusHistoryRun } from "./api";
-import { modelHistoryDays, modelHistoryRuns } from "./aiModelHistory";
+import { latestModelResult, modelHistoryDays, modelHistoryRuns } from "./aiModelHistory";
 
 const dates = ["2026-09-21", "2026-09-22"].map((date) => ({
   date, state: "UNKNOWN" as const, total_runs: 0, healthy_runs: 0,
@@ -10,11 +10,12 @@ const runs: StatusHistoryRun[] = [
   {
     started_at_utc: "2026-09-22T06:00:00Z", ended_at_utc: "2026-09-22T07:00:00Z", state: "ATTENTION",
     checks: [{ key: "ai-service-connectivity", name: "AI 服务连通性", state: "ATTENTION", models: [
-      { key: "gpt-5.5", name: "GPT-5.5", state: "HEALTHY" },
       { key: "gpt-5.6-sol", name: "GPT-5.6 Sol", state: "HEALTHY" },
       { key: "gpt-5.6-terra", name: "GPT-5.6 Terra", state: "HEALTHY" },
       { key: "gpt-5.6-luna", name: "GPT-5.6 Luna", state: "HEALTHY" },
       { key: "gpt-6-astra", name: "GPT-6 Astra", state: "ATTENTION" },
+      { key: "gpt-6-sol", name: "GPT-6 Sol", state: "HEALTHY" },
+      { key: "gpt-6-luna", name: "GPT-6 Luna", state: "HEALTHY" },
     ] }],
   },
   {
@@ -34,6 +35,17 @@ describe("AI model history", () => {
   });
 
   it("keeps untested days empty", () => {
-    expect(modelHistoryDays(dates, runs, "gpt-5.5")[0]).toMatchObject({ total_runs: 0, state: "UNKNOWN" });
+    expect(modelHistoryDays(dates, runs, "gpt-6-sol")[0]).toMatchObject({ total_runs: 0, state: "UNKNOWN" });
+  });
+
+  it("finds the latest terminal model result without treating a skipped run as a new result", () => {
+    expect(latestModelResult(runs, "gpt-5.6-sol")).toMatchObject({
+      ended_at_utc: "2026-09-22T07:00:00Z",
+      state: "HEALTHY",
+    });
+    expect(latestModelResult(runs, "gpt-6-astra")).toMatchObject({
+      ended_at_utc: "2026-09-22T07:00:00Z",
+      state: "ATTENTION",
+    });
   });
 });

@@ -14,11 +14,12 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
     private static readonly IReadOnlyDictionary<string, string> SafeAssertionNames = CreateSafeAssertionNames();
     private static readonly (string Key, string Name, string CaseId)[] AiModels =
     [
-        ("gpt-5.5", "GPT-5.5", "AI-P021-CONNECTIVITY"),
         ("gpt-5.6-sol", "GPT-5.6 Sol", "AI-P021-GPT-5-6-SOL"),
         ("gpt-5.6-terra", "GPT-5.6 Terra", "AI-P021-GPT-5-6-TERRA"),
         ("gpt-5.6-luna", "GPT-5.6 Luna", "AI-P021-GPT-5-6-LUNA"),
-        ("gpt-6-astra", "GPT-6 Astra", "AI-P021-GPT-6-ASTRA")
+        ("gpt-6-astra", "GPT-6 Astra", "AI-P021-GPT-6-ASTRA"),
+        ("gpt-6-sol", "GPT-6 Sol", "AI-P021-GPT-6-SOL"),
+        ("gpt-6-luna", "GPT-6 Luna", "AI-P021-GPT-6-LUNA")
     ];
     private static readonly IReadOnlyDictionary<string, string> ScenarioStepPrefixes =
         new Dictionary<string, string>(StringComparer.Ordinal)
@@ -40,7 +41,14 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
 
     public StatusOverview Aggregate(RunnerSourceSnapshot source, DateTimeOffset now)
     {
-        var runs = source.Runs.Where(IsMonitorRun).ToList();
+        var sourceRuns = source.Runs.ToList();
+        if (source.ActiveRun is { } activeSourceRun &&
+            sourceRuns.All(run => !RepresentsSameRun(run, activeSourceRun)))
+        {
+            sourceRuns.Add(activeSourceRun);
+        }
+
+        var runs = sourceRuns.Where(IsMonitorRun).ToList();
         if (source.ActiveRun is { } activeRun && IsMonitorRun(activeRun))
         {
             var persistedIndex = runs.FindIndex(run => RepresentsSameRun(run, activeRun));
@@ -58,15 +66,15 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
 
         var latest = rounds.FirstOrDefault();
         var latestComplete = allRounds.FirstOrDefault(round => round.IsComplete);
-        var latestScheduledRun = source.Runs
+        var latestScheduledRun = sourceRuns
             .Where(IsCurrentScheduledRun)
             .OrderByDescending(item => item.EndedAtUtc ?? item.StartedAtUtc)
             .FirstOrDefault();
-        var independentRuns = source.Runs
+        var independentRuns = sourceRuns
             .Where(IsIndependentPublicRun)
             .ToArray();
-        var scheduledPlan = BuildScheduledPlan(source.Runs);
-        var sourceDataAtUtc = source.Runs
+        var scheduledPlan = BuildScheduledPlan(sourceRuns);
+        var sourceDataAtUtc = sourceRuns
             .Where(run => IsMonitorRun(run) || IsCurrentScheduledRun(run) || IsIndependentPublicRun(run))
             .Select(run => run.EndedAtUtc ?? run.StartedAtUtc)
             .MaxOrNull();
@@ -89,7 +97,7 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             validUntil,
             now);
         var authenticatedHistory = (source.AuthenticatedBrowserHistory ?? []).ToList();
-        var currentAuthenticatedBrowser = BuildAuthenticatedBrowser(source.AuthenticatedBrowser, LatestFullCheckRun(source.Runs));
+        var currentAuthenticatedBrowser = BuildAuthenticatedBrowser(source.AuthenticatedBrowser, LatestFullCheckRun(sourceRuns));
         if (currentAuthenticatedBrowser.ObservedAtUtc is { } observedAtUtc &&
             authenticatedHistory.All(entry => entry.ObservedAtUtc != observedAtUtc))
         {
@@ -100,11 +108,11 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
                 Summary = currentAuthenticatedBrowser.Summary
             });
         }
-        var historyRuns = BuildHistoryRuns(allRounds, source.Runs, authenticatedHistory, now);
+        var historyRuns = BuildHistoryRuns(allRounds, sourceRuns, authenticatedHistory, now);
         var checkSummaries = PublicCheckCatalog.All
             .Select(definition => BuildCheck(definition, latest, rounds, historyRuns,
                 latestScheduledRun,
-                source.Runs,
+                sourceRuns,
                 state != PublicStatusState.UNKNOWN, now))
             .ToArray();
         if (state == PublicStatusState.UNKNOWN && latestScheduledRun is null && independentRuns.Length == 0)
@@ -459,7 +467,9 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             .OrderByDescending(run => run.EndedAtUtc ?? run.StartedAtUtc)
             .FirstOrDefault();
         var latestBatchRun = sourceRuns
-            .Where(run => IsAcceptanceSuite(run) && IsRunForDefinition(definition, run))
+            .Where(run => IsAcceptanceSuite(run) &&
+                (IsRunForDefinition(definition, run) ||
+                 (IsFullCheckSuite(run) && (run.State is "PENDING" or "RUNNING"))))
             .OrderByDescending(RunTime)
             .FirstOrDefault();
         var effectiveScheduledRun = scheduledRun is not null &&
@@ -540,10 +550,7 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
         };
     }
 
-    private static PublicStatusState NormalizeCheckState(PublicCheckDefinition definition, PublicStatusState state) =>
-        string.Equals(definition.Key, "ai-service-connectivity", StringComparison.Ordinal) && state == PublicStatusState.CHECKING
-            ? PublicStatusState.UNKNOWN
-            : state;
+    private static PublicStatusState NormalizeCheckState(PublicCheckDefinition definition, PublicStatusState state) => state;
 
     private static StatusCheckSummary EmptyCheck(PublicCheckDefinition definition, string reason, DateTimeOffset now) => new(
         definition.Key,
@@ -690,11 +697,11 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
     private static PublicStatusState StateForScheduled(PublicCheckDefinition definition, RunnerRunSource? run)
     {
         if (run is null) return PublicStatusState.UNKNOWN;
-        if (run.State is "PENDING" or "RUNNING") return PublicStatusState.CHECKING;
+        var isActive = run.State is "PENDING" or "RUNNING";
         var steps = run.Steps
             .Where(step => !string.IsNullOrWhiteSpace(step.CaseId) && AcceptanceSuiteCaseBelongsTo(definition, step.CaseId!, run.ScenarioId))
             .ToArray();
-        if (steps.Length == 0) return PublicStatusState.UNKNOWN;
+        if (steps.Length == 0) return isActive ? PublicStatusState.CHECKING : PublicStatusState.UNKNOWN;
 
         // A full-check suite is fail-closed and stops after the first
         // inconclusive stage. Later component steps are persisted as
@@ -704,22 +711,51 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
         var exercisedSteps = steps
             .Where(step => !IsPreviousResultUnknown(step))
             .ToArray();
-        if (exercisedSteps.Length == 0) return PublicStatusState.UNKNOWN;
+        if (exercisedSteps.Length == 0) return isActive ? PublicStatusState.CHECKING : PublicStatusState.UNKNOWN;
+
+        if (isActive && IsFullCheckSuite(run) && !FullCheckComponentHasStarted(definition, steps))
+            return PublicStatusState.CHECKING;
 
         var states = exercisedSteps
             .Select(step => StateForStep(step.State))
             .ToArray();
         if (states.Contains(PublicStatusState.ATTENTION)) return PublicStatusState.ATTENTION;
-        if (states.Contains(PublicStatusState.CHECKING)) return PublicStatusState.CHECKING;
+        if (states.Contains(PublicStatusState.CHECKING) || (isActive && states.Contains(PublicStatusState.UNKNOWN)))
+            return PublicStatusState.CHECKING;
+        if (states.Contains(PublicStatusState.UNKNOWN)) return PublicStatusState.ATTENTION;
         // A batch can fail in a later, unrelated component after this
         // component has already completed successfully. Project the
         // component's own steps here; otherwise the overview card disagrees
         // with its detail dialog and turns healthy AI/skill checks yellow
         // merely because AI orchestration failed afterwards.
         return states.All(state => state == PublicStatusState.HEALTHY)
-            && string.Equals(run.EvidenceIntegrity, "VERIFIED", StringComparison.OrdinalIgnoreCase)
+            && (isActive || string.Equals(run.EvidenceIntegrity, "VERIFIED", StringComparison.OrdinalIgnoreCase))
             ? PublicStatusState.HEALTHY
             : PublicStatusState.ATTENTION;
+    }
+
+    private static bool FullCheckComponentHasStarted(PublicCheckDefinition definition, IReadOnlyList<RunnerStepSource> steps)
+    {
+        var expectedCaseIds = definition.Key switch
+        {
+            "service-entry" => SafeStepNames.Keys.Where(caseId =>
+                caseId.StartsWith("F3-P001-", StringComparison.Ordinal) ||
+                caseId.StartsWith("F3-P002-", StringComparison.Ordinal) ||
+                caseId == "F3-P005-JSON-404"),
+            "install-update" => SafeStepNames.Keys.Where(caseId => caseId.StartsWith("R1-", StringComparison.Ordinal)),
+            "agent-command" => SafeStepNames.Keys.Where(caseId =>
+                caseId is "F3-P003-AGENT-STATE" or "F3-P004-PING" or "F3-P004-UNKNOWN-ACTION"),
+            "executor" => SafeStepNames.Keys.Where(caseId => caseId.StartsWith("E3-", StringComparison.Ordinal)),
+            "command-isolation" => ["CC1-PRE-STATUS", "CC1-PRE-REGISTRY", "CC1-FIRST", "CC1-SECOND"],
+            "ai-session" => ["A2-P016-ORCHESTRATION"],
+            "ai-service-connectivity" => SafeStepNames.Keys.Where(caseId => caseId.StartsWith("AI-", StringComparison.Ordinal)),
+            "skill-package" => SafeStepNames.Keys.Where(caseId => caseId.StartsWith("R2-", StringComparison.Ordinal)),
+            _ => []
+        };
+
+        var expected = expectedCaseIds.ToHashSet(StringComparer.Ordinal);
+        return expected.Count > 0 && expected.All(caseId =>
+            steps.Any(step => string.Equals(step.CaseId, caseId, StringComparison.Ordinal)));
     }
 
     private static PublicStatusState HistoryStateForScheduled(PublicCheckDefinition definition, RunnerRunSource run)
@@ -1242,6 +1278,8 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             ["AI-P021-GPT-5-6-TERRA"] = "AI 服务连通性 · GPT-5.6 Terra",
             ["AI-P021-GPT-5-6-LUNA"] = "AI 服务连通性 · GPT-5.6 Luna",
             ["AI-P021-GPT-6-ASTRA"] = "AI 服务连通性 · GPT-6 Astra",
+            ["AI-P021-GPT-6-SOL"] = "AI 服务连通性 · GPT-6 Sol",
+            ["AI-P021-GPT-6-LUNA"] = "AI 服务连通性 · GPT-6 Luna",
             ["A1-P016-ORCHESTRATION"] = "AI 只读命令编排",
             ["A1-P017-CONVERSATIONS"] = "会话列表读取",
             ["A1-P018-MESSAGES"] = "会话消息确认",

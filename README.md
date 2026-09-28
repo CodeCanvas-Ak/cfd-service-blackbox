@@ -11,7 +11,7 @@
 当前场景 Registry 共登记 12 个版本化场景。`service.blackbox.acceptance-suite.v2` 保留固定 46 项历史兼容形状；新增 `service.blackbox.full-check-suite.v1` 将八项公开检查统一到同一 `run_id`，整体标记为 `AUTHENTICATED_BROWSER`。公开 `service.blackbox.foundation.v3` 已独立收敛为 4 项，不再把短主机或受保护 API 混入公开轨道。schema v2 验收批次仍兼容 7 条自动化轨道和 11 条人工/外部轨道，其中受保护轨道拒绝关联历史无状态 run。
 
 - `service.blackbox.acceptance-suite.v2`：固定 46 项历史兼容合同（Foundation 兼容 9 + Release 34 + Executor 2 + Command 1）；仅供轨道展示、历史证据读取和离线验证器 fixture，不由生产无状态 Runner 执行。
-- `service.blackbox.full-check-suite.v1`：完整 70 项公开检查批次，在同一 `run_id` 内覆盖主线、命令隔离、五个固定模型的 AI 连通性、技能包和 AI 编排；定时计划与“一键测试”均使用此场景。
+- `service.blackbox.full-check-suite.v1`：完整 70 项公开检查批次，在同一 `run_id` 内覆盖主线、命令隔离、五个固定模型的 AI 连通性、技能包和 AI 编排；各组件独立执行，某一组件失败不阻断其他组件；定时计划与“一键测试”均使用此场景。
 
 “检查场景”页面会把该冻结 suite 和全部受保护场景显示为“持久浏览器认证轨道 / 当前不可运行”，不会提交无状态 run；仍可单独运行已启用的公开场景。
 - `service.blackbox.foundation.v3`：4 项公开 canonical Landing、Floating、目标 live/ready 契约；Floating 还校验 `no-store/no-cache`，不再包含短主机、Agent、未知受保护 API 或登录态断言。

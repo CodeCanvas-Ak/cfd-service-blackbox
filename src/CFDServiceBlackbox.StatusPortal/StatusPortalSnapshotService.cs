@@ -36,7 +36,9 @@ public sealed class StatusPortalSnapshotService(
                 snapshot = aggregator.SourceUnavailable(current?.Snapshot, now);
             }
 
-            _cache = new CacheEntry(snapshot, now.Add(CacheDuration));
+            _cache = snapshot.Checks.Any(check => check.State == PublicStatusState.CHECKING)
+                ? null
+                : new CacheEntry(snapshot, now.Add(CacheDuration));
             return snapshot;
         }
         finally
