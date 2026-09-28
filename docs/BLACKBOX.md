@@ -37,7 +37,7 @@
 
 正式方案第 11～15.3 节中，能够在不接触真实服务器、安装器或 Revit 的部分已补为隔离 fixture：`scripts/Test-UpdateRollbackFixture.ps1` 在 `%TEMP%` 下合成 2.0.6→2.0.7 的 metadata、pending、partial、SHA/size、staging/apply 和 transient 清理，并注入 staged-tree、root commit、Updater commit、manifest repair、post-verify 五个失败点及摘要篡改、缺失/额外 payload、路径穿越、绝对路径、User 数据路径、重复 entry、symbolic-link/junction entry、Revit 运行中十个安全变异。所有失败都要求旧 Revit 树、Updater、manifest 和用户数据保持不变，输出固定为 `field_acceptance=NOT_EXECUTED`；这只能证明本地回滚/更新编排契约，不能替代真实版本 E2E。
 
-验收批次服务与前端解析器也会对人工轨道的 `allowed_statuses` 和自动化终态做 fail-closed 校验，避免未知状态被解释为通过。WebSocket 认证/断线、退出与网络中断、安装/enrollment、代理恢复和正式部署仍必须由外部受控证据轨道完成；正常 AI SSE/会话已支持固定脱敏指标记录和前端展示。多设备不属于当前单机 Revit 2019 验收范围。
+验收批次服务会对人工轨道的 `allowed_statuses` 和自动化终态做 fail-closed 校验，避免未知状态被解释为通过。WebSocket 认证/断线、退出与网络中断、安装/enrollment、代理恢复和正式部署仍必须由外部受控证据轨道完成；正常 AI SSE/会话支持固定脱敏指标记录。多设备不属于当前单机 Revit 2019 验收范围。
 
 ## 隔离和授权边界
 
@@ -117,7 +117,7 @@ ProofBoard 的回归趋势和基线对比是 `/api/runs` 已提交历史的派�
 
 当前 schema v2 批次固定包含 7 条自动化轨道和 11 条人工/外部证据轨道，共 18 条。Executor、Command、SSE 和 AI→Command 属于认证浏览器轨道；旧无状态 run 即使终态且完整，也会被 `ACCEPTANCE_AUTHENTICATED_BROWSER_EVIDENCE_REQUIRED` 拒绝并保持 `NOT_LINKED`。新运行在认证摘要可用时由 Runner 将受保护 `/api/*` 请求交给 Playwright Session bridge，bridge 不导出 Cookie 或 `storageState`；认证缺失时仍保持 `INCOMPLETE` 并在创建/发送前阻断。历史 schema v2 证据继续兼容读取，schema v1 冻结只读。
 
-`ai_session` 新提交的 `PASSED` 材料除了 HTTP/SSE、事件、耗时、无工具/重试和会话持久化，还必须显式保存 `provider_or_key_input_not_required=true`；ProofBoard 以“无需用户输入 Provider / Model / API key”展示该事实。旧 schema v2 摘要缺少此字段时只读兼容并显示“历史材料未记录”，不会在加载时回写，也不能作为一次新的通过提交。
+`ai_session` 新提交的 `PASSED` 材料除了 HTTP/SSE、事件、耗时、无工具/重试和会话持久化，还必须显式保存 `provider_or_key_input_not_required=true`。旧 schema v2 摘要缺少此字段时仅由 API 和证据层只读兼容，不会在加载时回写，也不能作为一次新的通过提交。
 
 人工状态除原有值外还包括 `NOT_AUTHORIZED`、`NOT_APPLICABLE`、`DEFERRED_BY_DESIGN` 和 `RISK_ACCEPTED`。`NOT_APPLICABLE` 只允许 legacy bootstrap；`RISK_ACCEPTED` 只允许 update E2E，二者都要求受控证据。未授权、deferred 和 inconclusive 保持 `INCOMPLETE`；失败、阻断或证据失效形成 `BLOCKED`。`READY_FOR_OWNER_REVIEW` 只表示固定材料齐备，可能仍含已明确标出的更新风险例外；它不是整体 PASS，也不构成切流授权。
 

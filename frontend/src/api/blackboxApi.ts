@@ -1,11 +1,6 @@
 import { requestJson } from "./client";
 import { AuthMonitorName, AuthMonitorResults } from "./types";
 import type {
-  AcceptanceBatch,
-  AcceptanceAiSessionSummary,
-  AcceptanceBatchCreateRequest,
-  AcceptanceBatchesResult,
-  AcceptanceTrackUpdateRequest,
   BlackboxHistoryResult,
   BlackboxHistoryQuery,
   BlackboxRun,
@@ -45,22 +40,6 @@ export const blackboxApi = {
     if (!isRecord(payload) || !Array.isArray(payload.schedules) || !payload.schedules.every(isBlackboxSchedule))
       throw new Error("服务返回的定时计划列表不完整。");
     return { schedules: payload.schedules };
-  },
-  getAcceptanceBatches: async (): Promise<AcceptanceBatchesResult> => {
-    const payload = await requestJson<unknown>("/api/acceptance-batches");
-    if (!isRecord(payload) || !Array.isArray(payload.batches) || !payload.batches.every(isAcceptanceBatch))
-      throw new Error("服务返回的验收批次列表不完整。");
-    return { batches: payload.batches };
-  },
-  createAcceptanceBatch: async (request: AcceptanceBatchCreateRequest): Promise<AcceptanceBatch> => {
-    const payload = await requestJson<unknown>("/api/acceptance-batches", { method: "POST", body: JSON.stringify(request) });
-    if (!isAcceptanceBatch(payload)) throw new Error("服务返回的验收批次摘要不完整。");
-    return payload;
-  },
-  updateAcceptanceTrack: async (batchId: string, trackId: string, request: AcceptanceTrackUpdateRequest): Promise<AcceptanceBatch> => {
-    const payload = await requestJson<unknown>(`/api/acceptance-batches/${encodeURIComponent(batchId)}/tracks/${encodeURIComponent(trackId)}`, { method: "PUT", body: JSON.stringify(request) });
-    if (!isAcceptanceBatch(payload)) throw new Error("服务返回的验收批次摘要不完整。");
-    return payload;
   },
   updateSchedule: async (scheduleId: string, request: BlackboxScheduleUpdateRequest): Promise<BlackboxSchedule> => {
     const payload = await requestJson<unknown>(`/api/schedules/${encodeURIComponent(scheduleId)}`, {
@@ -253,154 +232,4 @@ function isBlackboxScheduleOccurrence(value: unknown): value is BlackboxSchedule
     && (value.run_terminal_state == null || typeof value.run_terminal_state === "string")
     && (value.evidence_integrity == null || typeof value.evidence_integrity === "string")
     && (value.reason == null || typeof value.reason === "string");
-}
-
-function isAcceptanceBatch(value: unknown): value is AcceptanceBatch {
-  if (!isRecord(value) || !Array.isArray(value.tracks)) return false;
-  const tracks: unknown[] = value.tracks;
-  return typeof value.schema_version === "number"
-    && typeof value.contract_id === "string"
-    && typeof value.legacy === "boolean"
-    && typeof value.read_only === "boolean"
-    && typeof value.has_exceptions === "boolean"
-    && typeof value.batch_id === "string"
-    && typeof value.label === "string"
-    && typeof value.device_alias === "string"
-    && typeof value.test_model_alias === "string"
-    && typeof value.authorization_reference_fingerprint === "string"
-    && typeof value.authorized_from_utc === "string"
-    && typeof value.authorized_until_utc === "string"
-    && typeof value.created_at_utc === "string"
-    && typeof value.updated_at_utc === "string"
-    && ["INCOMPLETE", "BLOCKED", "READY_FOR_OWNER_REVIEW"].includes(String(value.status))
-    && tracks.length > 0
-    && tracks.every(isAcceptanceTrack)
-    && new Set(tracks.map((track) => isRecord(track) ? track.track_id : null)).size === tracks.length;
-}
-
-function isAcceptanceTrack(value: unknown) {
-  if (!isRecord(value) || !Array.isArray(value.allowed_statuses)) return false;
-  const knownManualStatuses = new Set(["PASSED", "FAILED", "BLOCKED", "INCONCLUSIVE", "NOT_AUTHORIZED", "NOT_APPLICABLE", "DEFERRED_BY_DESIGN", "RISK_ACCEPTED"]);
-  const knownAutomatedStatuses = new Set(["NOT_LINKED", "INVALIDATED", "PASSED", "FAILED", "BLOCKED", "INCONCLUSIVE", "ERROR", "CANCELLED", "INTERRUPTED"]);
-  const allowedStatuses = value.allowed_statuses;
-  const statusesAreValid = allowedStatuses.every((item) => typeof item === "string" && knownManualStatuses.has(item))
-    && new Set(allowedStatuses).size === allowedStatuses.length;
-  const statusScopeIsValid = !allowedStatuses.includes("NOT_APPLICABLE") || value.track_id === "legacy_bootstrap";
-  const riskScopeIsValid = !allowedStatuses.includes("RISK_ACCEPTED") || value.track_id === "update_e2e";
-  const currentStatusIsValid = typeof value.status === "string"
-    && (value.kind === "AUTOMATED"
-      ? knownAutomatedStatuses.has(value.status)
-      : value.status === "NOT_REVIEWED" || (knownManualStatuses.has(value.status) && allowedStatuses.includes(value.status)));
-  const aiSummary = value.ai_session_summary;
-  const aiSummaryScopeIsValid = aiSummary == null || (
-    value.kind === "MANUAL"
-    && value.track_id === "ai_session"
-    && isAcceptanceAiSessionSummary(aiSummary)
-    && (value.status !== "PASSED" || isPassingAiSessionSummary(aiSummary))
-  );
-  const orchestrationSummary = value.ai_command_orchestration_summary;
-  const orchestrationSummaryScopeIsValid = orchestrationSummary == null || (
-    value.kind === "AUTOMATED"
-    && value.track_id === "ai_command_orchestration"
-    && isAcceptanceAiCommandOrchestrationSummary(orchestrationSummary)
-  );
-  const skillPackageSummary = value.skill_package_summary;
-  const skillPackageSummaryScopeIsValid = skillPackageSummary == null || (
-    value.kind === "AUTOMATED"
-    && value.track_id === "skill_package"
-    && isAcceptanceSkillPackageSummary(skillPackageSummary)
-  );
-  return statusesAreValid
-    && statusScopeIsValid
-    && riskScopeIsValid
-    && typeof value.track_id === "string"
-    && (value.kind === "AUTOMATED" || value.kind === "MANUAL")
-    && typeof value.title === "string"
-    && typeof value.description === "string"
-    && Array.isArray(value.requirement_ids)
-    && value.requirement_ids.every((item) => typeof item === "string")
-    && aiSummaryScopeIsValid
-    && orchestrationSummaryScopeIsValid
-    && skillPackageSummaryScopeIsValid
-    && currentStatusIsValid
-    && (value.kind !== "AUTOMATED" || typeof value.scenario_id === "string")
-    && (value.kind !== "AUTOMATED" || allowedStatuses.length === 0)
-    && (value.kind !== "MANUAL" || allowedStatuses.length > 0);
-}
-
-function isAcceptanceAiCommandOrchestrationSummary(value: unknown): value is import("./types").AcceptanceAiCommandOrchestrationSummary {
-  if (!isRecord(value) || !Array.isArray(value.event_order)) return false;
-  return Number.isInteger(value.http_status)
-    && Number(value.http_status) >= 100
-    && Number(value.http_status) <= 599
-    && typeof value.content_type === "string"
-    && value.content_type.trim().length > 0
-    && value.content_type.length <= 80
-    && value.event_order.every((item) => typeof item === "string" && item.length <= 80)
-    && isBoundedInteger(value.tool_event_count, 100_000)
-    && isBoundedInteger(value.command_result_count, 100_000)
-    && isBoundedInteger(value.retry_event_count, 100_000)
-    && isBoundedInteger(value.first_business_event_ms, 86_400_000)
-    && (value.terminal_event === "done" || value.terminal_event === "error")
-    && isBoundedInteger(value.terminal_event_ms, 86_400_000)
-    && value.terminal_event_ms >= value.first_business_event_ms
-    && typeof value.conversation_persisted === "boolean"
-    && (value.command_id_fingerprints === undefined || (Array.isArray(value.command_id_fingerprints) && value.command_id_fingerprints.every((item) => typeof item === "string" && item.length <= 128)));
-}
-
-function isAcceptanceSkillPackageSummary(value: unknown): value is import("./types").AcceptanceSkillPackageSummary {
-  if (!isRecord(value)) return false;
-  return Number.isInteger(value.http_status)
-    && Number(value.http_status) >= 100
-    && Number(value.http_status) <= 599
-    && typeof value.content_type === "string"
-    && value.content_type.trim().length > 0
-    && value.content_type.length <= 120
-    && isBoundedInteger(value.response_bytes, 536_870_912)
-    && typeof value.is_zip === "boolean"
-    && (value.file_name === undefined || value.file_name === null || (typeof value.file_name === "string" && value.file_name.length <= 255 && !Array.from(value.file_name).some((character) => character === "\\" || character === "/" || character.charCodeAt(0) < 0x20)))
-    && (value.size_verified === undefined || typeof value.size_verified === "boolean")
-    && (value.hash_verified === undefined || value.hash_verified === null || typeof value.hash_verified === "boolean");
-}
-
-function isBoundedInteger(value: unknown, maximum: number): value is number {
-  return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= maximum;
-}
-
-function isAcceptanceAiSessionSummary(value: unknown): value is AcceptanceAiSessionSummary {
-  if (!isRecord(value)) return false;
-  const contentType = typeof value.content_type === "string" ? value.content_type.trim() : "";
-  const textEventCount = value.text_event_count;
-  const firstBusinessEventMs = value.first_business_event_ms;
-  const terminalEventMs = value.terminal_event_ms;
-  return Number.isInteger(value.http_status)
-    && Number(value.http_status) >= 100
-    && Number(value.http_status) <= 599
-    && contentType.length > 0
-    && contentType.length <= 80
-    && !/\p{Cc}/u.test(contentType)
-    && (value.terminal_event === "done" || value.terminal_event === "error")
-    && isBoundedInteger(textEventCount, 100_000)
-    && isBoundedInteger(value.tool_event_count, 100_000)
-    && isBoundedInteger(value.retry_event_count, 100_000)
-    && isBoundedInteger(firstBusinessEventMs, 86_400_000)
-    && isBoundedInteger(terminalEventMs, 86_400_000)
-    && (textEventCount > 0 || firstBusinessEventMs === 0)
-    && (textEventCount === 0 || terminalEventMs >= firstBusinessEventMs)
-    && typeof value.conversation_persisted === "boolean"
-    && (value.provider_or_key_input_not_required == null || typeof value.provider_or_key_input_not_required === "boolean");
-}
-
-function isPassingAiSessionSummary(summary: AcceptanceAiSessionSummary) {
-  return summary.http_status === 200
-    && summary.content_type.trim().toLowerCase() === "text/event-stream"
-    && summary.text_event_count >= 1
-    && summary.first_business_event_ms <= 30_000
-    && summary.terminal_event === "done"
-    && summary.terminal_event_ms >= summary.first_business_event_ms
-    && summary.terminal_event_ms <= 120_000
-    && summary.tool_event_count === 0
-    && summary.retry_event_count === 0
-    && summary.conversation_persisted
-    && summary.provider_or_key_input_not_required !== false;
 }

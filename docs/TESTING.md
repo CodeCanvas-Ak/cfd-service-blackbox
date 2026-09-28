@@ -229,7 +229,7 @@ ProofBoard 对认证浏览器轨道显示固定阻断原因和执行轨道，不
 - 只执行 OPTIONS、空对象和非法 JSON，不发送 Prompt。
 - 空请求不得创建正常会话或无限等待；非法 JSON 不得泄露内部堆栈、Token 或 Credential。
 - 普通无工具正常 SSE 仍由 `ai_session` 外部轨道复核；固定工具调用只接受代码登记的测试消息和两个只读 Command，不接受调用者提供任意 Prompt 或 Command。
-- `ai_session` 新提交 `PASSED` 时必须显式确认 `provider_or_key_input_not_required=true`；旧 schema v2 字段缺失只读兼容、不回写，页面显示为“历史材料未记录”。
+- `ai_session` 新提交 `PASSED` 时必须显式确认 `provider_or_key_input_not_required=true`；旧 schema v2 字段缺失仅由 API 和证据层只读兼容、不回写，也不能作为新的 PASS。
 - `service.blackbox.ai-command-orchestration.v1` 仅覆盖 AI 编排与两个固定只读 Command：必须按顺序调用、返回完成结果并形成 assistant/terminal。会话持久化与恢复不纳入自动化子步骤，改由认证浏览器人工轨道复核；历史 v2 运行仅作兼容读取，不迁移或改写既有证据。
 - AI 编排场景不能替代独立 Revit Oracle。
 - `service.blackbox.revit-command-skill-package.v1` 只访问 `/revit-command-template.zip`：验证 20160 字节及 Content-Length、固定文件名/`application/zip`、受控 SHA-256、内存 ZIP 可读/路径安全/模板与 README、`nosniff`/`no-referrer`/`noindex`/`no-store`，canonical 非 GET 方法为 405，旧 `/static/revit-command-template.zip` 全方法为 404。metadata 缺失时零请求阻断，不安装 Skill。

@@ -94,10 +94,10 @@ $statusPortalSourceFiles = Get-ChildItem -LiteralPath (Join-Path $repoRoot 'stat
 $forbiddenStatusPortalImports = [System.Collections.Generic.List[string]]::new()
 # The portal owns the fixed quick-test proxy, including its sanitized
 # /api/runs/{run_id} detail lookup; that route is intentionally not the
-# frontend's general run/schedule control API.
+# frontend's control APIs.
 foreach ($sourceFile in $statusPortalSourceFiles) {
     $sourceContent = Get-Content -LiteralPath $sourceFile.FullName -Raw
-    if ($sourceContent -match '(?i)(?:frontend[/\\]src|blackboxApi|useSchedules|useAcceptanceBatches|useRuns|api/control-capability|api/schedules|api/acceptance-batches)') {
+    if ($sourceContent -match '(?i)(?:frontend[/\\]src|blackboxApi|useSchedules|useRuns|api/control-capability|api/schedules|api/acceptance-batches)') {
         $forbiddenStatusPortalImports.Add($sourceFile.FullName.Substring($repoRoot.Length + 1))
     }
 }

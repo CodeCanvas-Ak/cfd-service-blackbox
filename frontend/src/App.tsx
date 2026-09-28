@@ -35,7 +35,6 @@ type DashboardSection = (typeof dashboardSections)[number];
 
 function sectionFromHash(): DashboardSection {
   const candidate = window.location.hash.replace(/^#/, "");
-  if (candidate === "acceptance" || candidate === "evidence") return "overview";
   return dashboardSections.includes(candidate as DashboardSection) ? candidate as DashboardSection : "overview";
 }
 
