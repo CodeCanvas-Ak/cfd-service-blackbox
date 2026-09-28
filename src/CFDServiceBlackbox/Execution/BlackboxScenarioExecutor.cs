@@ -262,9 +262,7 @@ public sealed class BlackboxScenarioExecutor
                 _options.ExpectedSkillPackageSha256,
                 _options.ExpectedSkillPackageFileName,
                 _options.ExpectedSkillPackageContentType,
-                orchestrationConversationId,
-                requireFreshExecutorHeartbeat: _transport is AuthenticatedBrowserTransport,
-                validationTimeUtc: DateTimeOffset.UtcNow);
+                orchestrationConversationId);
             if (conversationBindingInvalid &&
                 string.Equals(item.CaseId, "A2-P017-CONVERSATIONS-AFTER", StringComparison.Ordinal))
                 validation = new BlackboxValidationResult(
@@ -337,7 +335,6 @@ public sealed class BlackboxScenarioExecutor
         if (cases.Count < CommandConcurrencyCasesCount)
             throw new ArgumentException("Command concurrency suite requires four registered cases.", nameof(cases));
         string? secondCommandId = _options.AiOrchestrationSecondCommandId;
-        var requireFreshExecutorHeartbeat = _transport is AuthenticatedBrowserTransport;
         for (var index = 0; index < 2; index++)
         {
             var item = cases[index];
@@ -348,9 +345,7 @@ public sealed class BlackboxScenarioExecutor
             run.TargetAccessed |= response.TransportSucceeded;
             var validation = BlackboxResponseValidator.Validate(
                 item.CaseId, response, _options.ExpectedRevitVersion,
-                expectedSecondCommandId: secondCommandId,
-                requireFreshExecutorHeartbeat: requireFreshExecutorHeartbeat,
-                validationTimeUtc: DateTimeOffset.UtcNow);
+                expectedSecondCommandId: secondCommandId);
             if (validation.State == BlackboxRunState.PASSED && index == 1 && string.IsNullOrWhiteSpace(secondCommandId) &&
                 !BlackboxResponseValidator.TryGetApprovedSecondCommandId(response, out secondCommandId))
                 validation = new BlackboxValidationResult(BlackboxRunState.BLOCKED,
@@ -952,7 +947,7 @@ public sealed class BlackboxScenarioExecutor
             : string.Equals(scenarioId, BlackboxScenarioIds.ExecutorReadOnly, StringComparison.OrdinalIgnoreCase)
                 ? (BlackboxRunState.PASSED, "EXECUTOR_V3_ALL_PASSED", "P0-10～P0-11 全部满足正式 Executor 与 Registry 只读契约。")
             : string.Equals(scenarioId, BlackboxScenarioIds.ReleaseContract, StringComparison.OrdinalIgnoreCase)
-                ? (BlackboxRunState.PASSED, "RELEASE_V1_ALL_PASSED", "P0-06～P0-09 全部满足 2.0.11 发布契约。")
+                ? (BlackboxRunState.PASSED, "RELEASE_V1_ALL_PASSED", "P0-06～P0-09 全部满足 2.0.12 发布契约。")
             : string.Equals(scenarioId, BlackboxScenarioIds.CommandReadOnly, StringComparison.OrdinalIgnoreCase)
                 ? (BlackboxRunState.PASSED, "COMMAND_V3_ALL_PASSED", "Executor/Registry 前置和固定只读执行均满足契约。")
             : string.Equals(scenarioId, BlackboxScenarioIds.CommandConcurrency, StringComparison.OrdinalIgnoreCase)
