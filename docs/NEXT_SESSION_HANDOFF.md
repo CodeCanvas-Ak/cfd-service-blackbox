@@ -133,4 +133,4 @@
 
 - 历史实现、测试、部署和远端治理过程：Git 提交记录及 `.codex` rollout summaries。
 - 原始现场证据权威文件：`runtime/blackbox-runs/` 下对应 run 的 `result.json`、`events.jsonl`、`final.commit`。
-- 运行数据默认不自动删除；任何 runtime 清理、迁移或归档都必须遵循 [`docs/DATA_RETENTION.md`](./DATA_RETENTION.md) 和 [`docs/operations/RUNTIME_BACKUP_RESTORE.md`](./operations/RUNTIME_BACKUP_RESTORE.md)。
+- 运行数据默认不自动删除；任何 runtime 清理、迁移或归档都必须遵循 [`docs/operations/RUNTIME_BACKUP_RESTORE.md`](./operations/RUNTIME_BACKUP_RESTORE.md)。
