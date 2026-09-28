@@ -32,7 +32,7 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             ["service.blackbox.ai-command-orchestration.v1"] = "A2-",
             // Historical monitor rounds used the retired v2 id; keep their
             // detail readable while exposing only the merged v1 check.
-            ["service.blackbox.ai-command-orchestration.v1"] = "A2-",
+            ["service.blackbox.ai-command-orchestration.v2"] = "A2-",
             ["service.blackbox.ai-service-connectivity.v1"] = "AI-",
             ["service.blackbox.revit-command-skill-package.v1"] = "R2-"
         };

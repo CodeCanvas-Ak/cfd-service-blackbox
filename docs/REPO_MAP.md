@@ -27,7 +27,6 @@ cfd-service-blackbox/
 ├─ status-portal/                    独立只读 React/TypeScript/Vite 页面
 ├─ src/CFDServiceBlackbox/
 │  ├─ Program.cs                     本机 API、DI、静态文件与安全响应头
-│  ├─ Acceptance/                    schema v2 固定验收批次、legacy 冻结、重新校验与原子状态
 │  ├─ Configuration/BlackboxOptions.cs
 │  ├─ Execution/
 │  │  ├─ BlackboxCaseCatalog.cs      唯一固定目标请求目录
@@ -143,11 +142,11 @@ IIS/ARR 示例位于 [`deploy/iis/CFDServiceBlackbox.StatusPortal.web.config.exa
 | `service.blackbox.command-readonly.v3` | E3 前置、P0-12 | 固定只读执行与新响应 shape |
 | `service.blackbox.command-concurrency.v1` | PLAN2-6.5，4 项 | 冻结两个只读 Command、近同时发送、独立 request ID 和终态；可靠服务端时间缺失时不宣称产品侧不重入 |
 | `service.blackbox.sse-negative.v2` | P0-14～P0-15 | OPTIONS、空对象、非法 JSON；不发送 Prompt |
-| `service.blackbox.ai-command-orchestration.v1` | PLAN2-6.4/9.1 | 固定 AI SSE 工具编排两个只读 Command；会话持久化/恢复转认证浏览器人工轨道 |
+| `service.blackbox.ai-command-orchestration.v1` | PLAN2-6.4/9.1 | 固定 AI SSE 工具编排两个只读 Command；会话持久化/恢复转独立认证浏览器监测 |
 | `service.blackbox.revit-command-skill-package.v1` | P0-20，14 项 | canonical 20160 字节 ZIP/安全头/内容，非 GET 405，旧 static 别名全方法 404 |
 | `service.blackbox.agent-command-surface.v1` | PLAN2-6.3/9.1，5 项 | 非法 JSON、command list/schema、兼容页 POST 与未知文件拒绝；受保护 Agent 调用只允许认证浏览器轨道 |
 
-Registry 共 12 个场景。`acceptance-suite.v2` 与 schema v2 验收批次保留旧形状用于历史读取，但 suite 与 Executor、Command、SSE、AI、Agent 场景均标记为 `AUTHENTICATED_BROWSER`；认证摘要可用时，RunManager/Executor 将受保护 `/api/*` 请求路由到 Playwright Session bridge，公开 landing/download 仍走无状态 HTTP；认证缺失时保持双层阻断并零目标请求。ProofBoard 仍显示历史结果和轨道归属。完整请求和断言见 [`BLACKBOX.md`](./BLACKBOX.md)。
+Registry 共 12 个场景。`acceptance-suite.v2` 保留冻结形状用于历史读取；suite 与 Executor、Command、SSE、AI、Agent 场景均标记为 `AUTHENTICATED_BROWSER`。认证摘要可用时，RunManager/Executor 将受保护 `/api/*` 请求路由到 Playwright Session bridge，公开 landing/download 仍走无状态 HTTP；认证缺失时保持双层阻断并零目标请求。ProofBoard 仍显示历史结果和执行边界。完整请求和断言见 [`BLACKBOX.md`](./BLACKBOX.md)。
 
 ## 5. 关键模块
 
@@ -166,10 +165,8 @@ Registry 共 12 个场景。`acceptance-suite.v2` 与 schema v2 验收批次保�
 | `scripts/Invoke-CFDBlackboxMonitor.ps1` | 固定 profile 的本机公开/无状态 Runner 编排与六字段脱敏摘要；受保护场景在目标 run 前返回 `Not configured` | `runtime/monitor-summaries/` |
 | `scripts/Invoke-CFDAuthenticatedMonitor.mjs` | 固定正式 authority 的 Playwright persistent-context SSO/Session 与无工具文字 AI 监测；真实操作 Floating UI 的门禁、输入、回复和会话历史；未启用、未授权或明确延期时零目标请求 | `Test-CFDAuthenticatedMonitor.ps1` 离线 fail-closed UI fixture 自测 |
 | `scripts/Invoke-CFDWebSocketProbe.ps1` | canonical FQDN、两个固定 WebSocket endpoint 的升级/认证/关闭/事件/隔离探测 | `Test-CFDWebSocketProbe.ps1` 假传输 fixture |
-| `scripts/New-ManualAcceptanceEvidence.ps1` | 校验批次/11 条人工轨道/目录状态/复核人/UTC 和每轨固定布尔项，原子写入忽略目录 | `runtime/manual-evidence/<batch_id>/<slug>.json`、`controlled-evidence:<slug>` |
 | `scripts/Set-LocalTestDeviceIdentity.ps1` | 从批准的 per-user Revit 2019 身份文件同步本地测试身份；固定路径、原子写、stdout 不回显身份 | 已忽略的 `blackbox.config.local.json` |
-| `scripts/Test-ManualAcceptanceEvidence.ps1` | 用唯一测试批次验证 11 条人工轨道及 fail-closed 分支 | 结束时只删除自己创建的忽略目录，不碰既有现场证据 |
-| `frontend/` | 动态读取场景、状态和历史；展示并编辑受控计划，展示固定主线 suite、按轨道结果和每场景最近结果；不构造目标请求 | `src/api/`、`src/features/schedules/`、`src/features/scenarios/`、`src/features/runs/` |
+| `frontend/` | 动态读取场景、状态和历史；展示并编辑受控计划，展示固定主线 suite 和每场景最近结果；不构造目标请求 | `src/api/`、`src/features/schedules/`、`src/features/scenarios/`、`src/features/runs/` |
 | `CFDServiceBlackbox.StatusPortal/` | 固定读取控制面 GET，聚合八项历史结果并附带认证浏览器脱敏投影 | `/api/v1/status-overview`、`/api/v1/checks/{checkKey}` |
 | `status-portal/` | 只读总览、认证浏览器状态、最近五轮和脱敏步骤详情；无 mutation | `src/api.ts`、`src/App.tsx` |
 
@@ -214,15 +211,8 @@ Registry 共 12 个场景。`acceptance-suite.v2` 与 schema v2 验收批次保�
 | `GET /api/runs` | 读取已提交历史并隔离坏证据 |
 | `GET /api/runs/{run_id}` | 读取单次脱敏证据 |
 | `POST /api/runs/{run_id}/cancel` | 请求取消当前 run |
-| `POST / GET /api/acceptance-batches` | 创建或列出 schema v2 固定 18 轨验收批次（7 自动化 + 11 人工/外部）；legacy v1 只读 |
-| `GET /api/acceptance-batches/{batch_id}` | 读取批次并重新校验自动化证据 |
-| `PUT /api/acceptance-batches/{batch_id}/tracks/{track_id}` | 关联受控 run 或保存人工复核 |
 
 ProofBoard 使用同源相对路径和动态场景，不需要为新场景硬编码任意目标参数。质量总览的 `AuthenticatedMonitorStatus` 只读认证摘要，显示 `Not configured`、`Re-authentication required`、`Pass`、`Fail` 等结果以及未登录门禁、认证后 Floating、Profile、Session、脱敏 `/api/me` 和固定文字 AI/SSE/会话恢复布尔状态；它没有登录、Prompt、API key 或启动监测控件。桌面网页端左侧栏使用 hash 导航，一次只显示一个模块；刷新和浏览器历史会恢复模块。`RunComparisonPanel` 在前端对同一 `scenario_id` 的已提交终态历史做派生比较，默认以最新一轮对比上一次，也可切换更早基线；选择只影响当前视图，不写回运行或证据。运行模型同时携带非秘密 provenance 和后端校验的 `evidence_integrity`。
-
-验收批次将 7 条自动化轨道与 11 条人工/外部轨道汇总为 `INCOMPLETE`、`BLOCKED` 或 `READY_FOR_OWNER_REVIEW`。自动证据必须满足场景、终态、完整性、授权窗口和冻结环境，并在读取时重新校验；最后一种状态不是 PASS 或切流授权。批次还可保存受控问题归因、内部缺陷引用，以及设备/模型别名、Revit/Executor 版本、授权状态和最后在线时间组成的脱敏环境档案；不保存完整身份或 Credential。批次状态位于 `runtime_root/acceptance-batches/state.json`，不替代 run 原始证据。
-
-人工轨道的文件记录由 `scripts/New-ManualAcceptanceEvidence.ps1` 单向生成：它不调用目标服务，不修改批次状态，只接受固定字段、schema v2 的 11 条人工轨道、目录允许状态和每轨完整布尔键集合，并把记录原子写入 `runtime/manual-evidence/`。调用者再将 stdout 返回的 `controlled-evidence:<slug>` 作为人工轨道引用提交给批次 API；引用仍需接受 API 的登记状态和授权时间窗校验。`release_deployment` 在这里表示测试机对最终制品、已配置 metadata、安装结果和外部部署行为的复核；`executor_source_commit` / `release_commit` 只是提供方声明的 provenance，测试机未独立验证。
 
 `/api/runs` 使用 `started_at_utc DESC, run_id DESC` 稳定游标，支持场景、UTC 时间、终态和页大小筛选。`runtime_root/history-index.v1.json` 是可重建派生索引；损坏时从原证据回扫，每个返回 run 仍校验 `final.commit` 和 SHA。终态完成后释放内存句柄和锁。容量基准与预算见 [`operations/HISTORY_CAPACITY.md`](./operations/HISTORY_CAPACITY.md)。
 
@@ -255,6 +245,6 @@ ProofBoard 使用同源相对路径和动态场景，不需要为新场景硬编
 - 独立 Revit 业务 Oracle；
 - 调用者自定义 AI Prompt、通用模型质量或 Provider 测试；v1/v2 只发送代码登记的固定两 Command 测试消息。
 
-`scripts/Test-CleanInstallFixture.ps1` 与 `scripts/Test-UpdateRollbackFixture.ps1` 是仅离线的安装清单和更新回滚 fixture；它们只在临时目录中运行，并以 `field_acceptance=NOT_EXECUTED` 标记，不能被当作上述人工/现场轨道的通过证据。`scripts/New-ManualAcceptanceEvidence.ps1` 则只记录已经发生的人工复核检查项，不执行安装、Revit、协议或目标请求，也不会自行产生 PASS；其隔离自测入口是 `scripts/Test-ManualAcceptanceEvidence.ps1`。
+`scripts/Test-CleanInstallFixture.ps1` 与 `scripts/Test-UpdateRollbackFixture.ps1` 是仅离线的安装清单和更新回滚 fixture；它们只在临时目录中运行，并以 `field_acceptance=NOT_EXECUTED` 标记，不能被当作现场检查的通过证据。
 
 这些是完整切流方案的一部分，但必须用人工验收、真实 Executor 或专用协议工具完成。实现新轨道前先确定协议 schema、身份、设备、模型和证据边界，不能扩展现有接口为任意代理。

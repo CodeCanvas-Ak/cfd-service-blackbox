@@ -1,3 +1,4 @@
+using System.Text.Json;
 using CFDServiceBlackbox.Configuration;
 using CFDServiceBlackbox.Observability;
 
@@ -26,7 +27,9 @@ public sealed class LocalAvailabilityMonitorTests
         var root = Path.Combine(Path.GetTempPath(), "cfd-local-availability-tests", Guid.NewGuid().ToString("N"));
         try
         {
-            var store = new LocalAvailabilitySnapshotStore(root);
+            var runtimeRoot = Path.Combine(root, "blackbox-runs");
+            var snapshotPath = Path.Combine(root, "availability-monitor", "snapshots.jsonl");
+            var store = new LocalAvailabilitySnapshotStore(runtimeRoot);
             await store.InitializeAsync();
             var snapshot = new LocalAvailabilitySnapshot
             {
@@ -40,7 +43,8 @@ public sealed class LocalAvailabilityMonitorTests
             };
 
             await store.AppendAsync(snapshot);
-            var latest = await store.ReadLatestAsync();
+            var lines = await File.ReadAllLinesAsync(snapshotPath);
+            var latest = JsonSerializer.Deserialize<LocalAvailabilitySnapshot>(Assert.Single(lines));
 
             Assert.NotNull(latest);
             Assert.Equal(snapshot.ObservedAtUtc, latest!.ObservedAtUtc);
@@ -48,9 +52,7 @@ public sealed class LocalAvailabilityMonitorTests
             Assert.False(latest.TargetAccessed);
             Assert.False(latest.RunCreated);
             Assert.False(latest.BusinessPassWritten);
-            Assert.EndsWith("availability-monitor", store.RootDirectory, StringComparison.OrdinalIgnoreCase);
-            Assert.DoesNotContain("blackbox-runs", store.RootDirectory, StringComparison.OrdinalIgnoreCase);
-            Assert.True(File.Exists(Path.Combine(store.RootDirectory, "snapshots.jsonl")));
+            Assert.True(File.Exists(snapshotPath));
         }
         finally
         {

@@ -1,7 +1,6 @@
-import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { AuthenticatedBrowserResult, AuthenticatedBrowserStatus as StatusValue } from "../api";
-import { AuthenticatedBrowserStatus } from "./AuthenticatedBrowserStatus";
+import { authenticationSummary, loginPresentation, loginState } from "./AuthenticatedBrowserStatus";
 
 const BASE_STATUS: StatusValue = {
   result: "Not configured",
@@ -23,27 +22,27 @@ const BASE_STATUS: StatusValue = {
   summary: "认证浏览器 Profile 或监测门禁尚未配置。",
 };
 
-afterEach(cleanup);
+describe("authentication presentation", () => {
+  it("keeps every public result distinct", () => {
+    const cases: [AuthenticatedBrowserResult, string][] = [
+      ["Pass", "登录认证正常"],
+      ["Fail", "登录认证失败"],
+      ["Not configured", "未配置"],
+      ["Re-authentication required", "需要重新认证"],
+      ["Not authorized", "未授权"],
+      ["Deferred by design", "按设计暂缓"],
+    ];
 
-describe("AuthenticatedBrowserStatus", () => {
-  it.each<[AuthenticatedBrowserResult, string]>([
-    ["Pass", "登录认证正常"],
-    ["Fail", "登录认证失败"],
-    ["Not configured", "未配置"],
-    ["Re-authentication required", "需要重新认证"],
-    ["Not authorized", "未授权"],
-    ["Deferred by design", "按设计暂缓"],
-  ])("keeps %s distinct as %s", (result, label) => {
-    const status = result === "Pass"
-      ? { ...BASE_STATUS, result, session_state: "AUTHENTICATED" as const, identity: { authenticated: true, account_present: true, device_present: true } }
-      : { ...BASE_STATUS, result };
-    render(<AuthenticatedBrowserStatus status={status} stale={false} />);
-
-    expect(screen.getByText(label)).toBeInTheDocument();
+    for (const [result, label] of cases) {
+      const status = result === "Pass"
+        ? { ...BASE_STATUS, result, session_state: "AUTHENTICATED" as const, identity: { authenticated: true, account_present: true, device_present: true } }
+        : { ...BASE_STATUS, result };
+      expect(loginPresentation(status).label).toBe(label);
+    }
   });
 
-  it("shows only the login authentication result in the summary", () => {
-    render(<AuthenticatedBrowserStatus status={{
+  it("summarizes a healthy login without leaking later browser-check details", () => {
+    const status: StatusValue = {
       ...BASE_STATUS,
       result: "Pass",
       observed_at_utc: "2026-09-07T01:59:00Z",
@@ -61,40 +60,22 @@ describe("AuthenticatedBrowserStatus", () => {
         conversation_restored: true,
       },
       summary: "认证 Session 与固定文字 AI 流程满足脱敏监测合同。",
-    }} stale={false} />);
+    };
 
-    expect(screen.getByText("登录认证正常")).toBeInTheDocument();
-    expect(screen.getByText("SSO 登录认证")).toBeInTheDocument();
-    expect(screen.getByText("登录认证已完成。")).toBeInTheDocument();
-    expect(screen.queryByText("SSO 登录身份已确认，固定文字 AI 会话探测通过。")).not.toBeInTheDocument();
-    expect(screen.queryByText(/固定文字 AI 流程/)).not.toBeInTheDocument();
-    expect(screen.queryByText("Provider / Model / API key 输入")).not.toBeInTheDocument();
+    expect(loginState(status)).toBe("HEALTHY");
+    expect(authenticationSummary(status)).toBe("登录认证已完成。");
   });
 
-  it("explains when login is healthy but a later browser check needs attention", () => {
-    render(<AuthenticatedBrowserStatus status={{
+  it("keeps login healthy when only a later browser check failed", () => {
+    const status: StatusValue = {
       ...BASE_STATUS,
       result: "Fail",
       session_state: "AUTHENTICATED",
       identity: { authenticated: true, account_present: true, device_present: true },
       failure_stage: "固定文字 AI",
-    }} stale={false} />);
+    };
 
-    expect(screen.getByText("登录认证正常")).toBeInTheDocument();
-    expect(screen.getByText("登录认证已完成。")).toBeInTheDocument();
-    expect(screen.queryByText("SSO 登录身份已确认；固定文字 AI 会话探测需关注。")).not.toBeInTheDocument();
-  });
-
-  it("marks a retained snapshot as unknown after refresh failure", () => {
-    render(<AuthenticatedBrowserStatus status={{ ...BASE_STATUS, result: "Pass" }} stale />);
-
-    expect(screen.getByText("状态未知")).toBeInTheDocument();
-  });
-
-  it("fails closed when the public projection is absent", () => {
-    render(<AuthenticatedBrowserStatus status={null} stale={false} />);
-
-    expect(screen.getByText("未检查")).toBeInTheDocument();
-    expect(screen.getByText("SSO 登录认证")).toBeInTheDocument();
+    expect(loginState(status)).toBe("HEALTHY");
+    expect(authenticationSummary(status)).toBe("登录认证已完成。");
   });
 });

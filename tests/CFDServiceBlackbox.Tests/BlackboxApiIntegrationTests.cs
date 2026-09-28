@@ -3,7 +3,6 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using CFDServiceBlackbox.Acceptance;
 using CFDServiceBlackbox.Configuration;
 using CFDServiceBlackbox.Execution;
 using CFDServiceBlackbox.Models;
@@ -126,7 +125,6 @@ public sealed class BlackboxApiIntegrationTests
         using var scenarios = await GetJsonAsync(client, "/api/v1/scenarios");
         using var history = await GetJsonAsync(client, "/api/v1/runs");
         using var schedules = await GetJsonAsync(client, "/api/v1/schedules");
-        using var batches = await GetJsonAsync(client, "/api/v1/acceptance-batches");
 
         Assert.NotEmpty(scenarios.RootElement.EnumerateArray());
         Assert.All(scenarios.RootElement.EnumerateArray(), scenario =>
@@ -145,7 +143,6 @@ public sealed class BlackboxApiIntegrationTests
                 new[] { "corrupt-run", "future-run" });
         });
         Assert.Single(schedules.RootElement.GetProperty("schedules").EnumerateArray());
-        Assert.Empty(batches.RootElement.GetProperty("batches").EnumerateArray());
     }
 
     [Fact]
@@ -154,46 +151,6 @@ public sealed class BlackboxApiIntegrationTests
         await using var factory = new IsolatedBlackboxApiFactory();
         using var client = factory.CreateLocalClient();
         await AcquireWriteCapabilityIfAvailableAsync(client);
-
-        using var batchResponse = await client.PostAsJsonAsync("/api/v1/acceptance-batches", new
-        {
-            label = "local-api-integration",
-            device_alias = "TEST-DEVICE",
-            test_model_alias = "NON-PRODUCTION-COPY",
-            authorization_reference = "approved-local-test-reference",
-            authorized_from_utc = DateTimeOffset.UtcNow.AddMinutes(-5),
-            authorized_until_utc = DateTimeOffset.UtcNow.AddMinutes(30),
-            revit_version = AcceptanceContract.CurrentRevitVersion,
-            executor_version = "2.0.3",
-            authorization_state = AcceptanceAuthorizationStates.Authorized,
-            last_online_at_utc = DateTimeOffset.UtcNow
-        });
-        Assert.Equal(HttpStatusCode.Created, batchResponse.StatusCode);
-        Assert.StartsWith("/api/v1/acceptance-batches/", batchResponse.Headers.Location?.OriginalString, StringComparison.Ordinal);
-        using var batchDocument = JsonDocument.Parse(await batchResponse.Content.ReadAsStringAsync());
-        var tracks = batchDocument.RootElement.GetProperty("tracks").EnumerateArray().ToArray();
-        Assert.All(
-            tracks.Where(track => track.GetProperty("kind").GetString() == AcceptanceTrackKinds.Automated),
-            track => Assert.Empty(track.GetProperty("allowed_statuses").EnumerateArray()));
-
-        var commonManualStatuses = new[]
-        {
-            AcceptanceManualTrackStatuses.Passed,
-            AcceptanceManualTrackStatuses.Failed,
-            AcceptanceManualTrackStatuses.Blocked,
-            AcceptanceManualTrackStatuses.Inconclusive,
-            AcceptanceManualTrackStatuses.NotAuthorized,
-            AcceptanceManualTrackStatuses.DeferredByDesign
-        };
-        Assert.Equal(
-            commonManualStatuses,
-            AllowedStatuses(tracks, AcceptanceTrackIds.CommandOracle));
-        Assert.Equal(
-            [.. commonManualStatuses, AcceptanceManualTrackStatuses.NotApplicable],
-            AllowedStatuses(tracks, AcceptanceTrackIds.LegacyBootstrap));
-        Assert.Equal(
-            [.. commonManualStatuses, AcceptanceManualTrackStatuses.RiskAccepted],
-            AllowedStatuses(tracks, AcceptanceTrackIds.UpdateE2E));
 
         using var runResponse = await client.PostAsJsonAsync("/api/v1/runs", new
         {
@@ -347,13 +304,6 @@ public sealed class BlackboxApiIntegrationTests
         return JsonDocument.Parse(await response.Content.ReadAsStringAsync());
     }
 
-    private static string[] AllowedStatuses(JsonElement[] tracks, string trackId) =>
-        tracks.Single(track => track.GetProperty("track_id").GetString() == trackId)
-            .GetProperty("allowed_statuses")
-            .EnumerateArray()
-            .Select(status => status.GetString()!)
-            .ToArray();
-
     private static async Task AcquireWriteCapabilityIfAvailableAsync(HttpClient client)
     {
         // B5 may require a short-lived loopback capability. Older compatibility
@@ -410,8 +360,7 @@ internal sealed class IsolatedBlackboxApiFactory : WebApplicationFactory<Program
             {
                 BlackboxEnabled = false,
                 TargetServiceBaseUrl = string.Empty,
-                RuntimeRoot = Path.Combine(_testRoot, "runtime"),
-                SchedulerEnabled = false
+                RuntimeRoot = Path.Combine(_testRoot, "runtime")
             };
             options.Normalize();
 

@@ -1,18 +1,4 @@
-import type { BlackboxHistoryResult, BlackboxRun, BlackboxScenario, BlackboxStatus } from "../api/types";
-
-export const statusFixture: BlackboxStatus = {
-  service: "online",
-  state: "READY",
-  active_run_id: null,
-  listener: "127.0.0.1:43120",
-  target_access_enabled: false,
-  target_service_configured: false,
-  target_access_blocked_reason: "BLACKBOX_NOT_ENABLED",
-  readonly_access_enabled: false,
-  readonly_access_blocked_reason: "COMMAND_TESTS_NOT_ENABLED",
-  expected_revit_version: "2019",
-  allow_sse_negative_tests: false,
-};
+import type { BlackboxHistoryResult, BlackboxRun, BlackboxScenario } from "../api/types";
 
 export const scenariosFixture: BlackboxScenario[] = [
   { id: "service.blackbox.foundation.v3", contract_id: "revit-executor-formal-2.0.11", requirement_ids: ["P0-01", "P0-05"], title: "正式服务器 Foundation", description: "固定入口、health 与 Agent HTTP 安全基线。", case_ids: ["F3-01", "F3-05"], risk: "FOUNDATION_READ_ONLY", enabled: false, blocked_reason: "BLACKBOX_NOT_ENABLED" },

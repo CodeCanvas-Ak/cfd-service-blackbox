@@ -163,7 +163,6 @@ describe("ProofBoard enhancement regressions", () => {
     render(<App />);
 
     expect(screen.getByRole("heading", { name: "质量总览" })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "验收批次" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "回归趋势与基线对比" })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("link", { name: "回归对比" }));

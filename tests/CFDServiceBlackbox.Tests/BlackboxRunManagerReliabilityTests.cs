@@ -41,7 +41,7 @@ public sealed class BlackboxRunManagerReliabilityTests
                 await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
                 return TestResponses.Html(200);
             });
-            var executor = BlackboxScenarioExecutor.CreateAuthenticatedFixtureForTests(options, evidence, transport);
+            var executor = TestExecutors.CreateAuthenticated(options, evidence, transport);
             var manager = new BlackboxRunManager(evidence, executor, options);
 
             var started = await manager.StartAsync(BlackboxScenarioIds.Foundation);
@@ -76,7 +76,7 @@ public sealed class BlackboxRunManagerReliabilityTests
             var evidence = new BlackboxEvidenceStore(root);
             await evidence.InitializeAsync();
             var transport = new FakeBlackboxTransport(_ => throw new InvalidOperationException("target request not expected"));
-            var executor = BlackboxScenarioExecutor.CreateAuthenticatedFixtureForTests(options, evidence, transport);
+            var executor = TestExecutors.CreateAuthenticated(options, evidence, transport);
             var run = new BlackboxRunResult
             {
                 RunId = Guid.NewGuid().ToString("D"),

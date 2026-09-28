@@ -8,7 +8,7 @@
 
 ## 当前固定场景
 
-当前场景 Registry 共登记 12 个版本化场景。`service.blackbox.acceptance-suite.v2` 保留固定 46 项历史兼容形状；新增 `service.blackbox.full-check-suite.v1` 将八项公开检查统一到同一 `run_id`，整体标记为 `AUTHENTICATED_BROWSER`。公开 `service.blackbox.foundation.v3` 已独立收敛为 4 项，不再把短主机或受保护 API 混入公开轨道。schema v2 验收批次仍兼容 7 条自动化轨道和 11 条人工/外部轨道，其中受保护轨道拒绝关联历史无状态 run。
+当前场景 Registry 共登记 12 个版本化场景。`service.blackbox.acceptance-suite.v2` 保留固定 46 项历史兼容形状；新增 `service.blackbox.full-check-suite.v1` 将八项公开检查统一到同一 `run_id`，整体标记为 `AUTHENTICATED_BROWSER`。公开 `service.blackbox.foundation.v3` 已独立收敛为 4 项，不再把短主机或受保护 API 混入公开轨道。
 
 - `service.blackbox.acceptance-suite.v2`：固定 46 项历史兼容合同（Foundation 兼容 9 + Release 34 + Executor 2 + Command 1）；仅供轨道展示、历史证据读取和离线验证器 fixture，不由生产无状态 Runner 执行。
 - `service.blackbox.full-check-suite.v1`：完整 70 项公开检查批次，在同一 `run_id` 内覆盖主线、命令隔离、五个固定模型的 AI 连通性、技能包和 AI 编排；各组件独立执行，某一组件失败不阻断其他组件；定时计划与“一键测试”均使用此场景。
@@ -20,7 +20,7 @@
 - `service.blackbox.command-readonly.v3`：紧邻 Executor/Registry 前置和固定 `GetCurrentDocumentInfoCommand` 只读执行；需要独立 Oracle 才能判定业务正确。
 - `service.blackbox.command-concurrency.v1`：冻结两个已批准只读 Command 后近同时提交，分别校验独立 `request_id`、成功终态和结果隔离；没有可靠服务端执行时间字段时，不把它写成产品侧“不重入 Revit”的证明。
 - `service.blackbox.sse-negative.v2`：OPTIONS、空对象、非法 JSON；不发送真实 Prompt。
-- `service.blackbox.ai-command-orchestration.v1`：验证固定对话按顺序调用两个登记的只读 Command；会话持久化/恢复不纳入自动化子步骤，改由认证浏览器人工轨道复核。
+- `service.blackbox.ai-command-orchestration.v1`：验证固定对话按顺序调用两个登记的只读 Command；会话持久化/恢复不纳入自动化子步骤，改由独立认证浏览器监测复核。
 - `service.blackbox.revit-command-skill-package.v1`：只允许 `/revit-command-template.zip`，固定 20160 字节、文件名、`application/zip`、受控 SHA-256、ZIP 模板/README、安全头和方法矩阵；旧 `/static/revit-command-template.zip` 所有方法必须为 404。
 - `service.blackbox.agent-command-surface.v1`：固定覆盖 Agent action 非法 JSON、`command/list`、`command/schema`、兼容下载页 POST 405 和兼容 Setup 未知文件名 404。
 
@@ -121,7 +121,7 @@ Copy-Item .\blackbox.config.example.json .\blackbox.config.local.json
 
 本机可用性监控是另一条独立的本地观察链路。`local_availability_monitor_enabled=false` 默认关闭；启用后默认每 `900` 秒（15 分钟）读取本机 liveness/readiness/status，并把脱敏摘要写入 `runtime/availability-monitor/`（与 `runtime/blackbox-runs/` 并列）。它不访问正式目标、不创建黑盒 run、不写入 `PASSED` 或切流证据。需要更高频率时只能在 `60–86400` 秒范围内配置，并仍应由负责人确认本机资源和告警策略。
 
-历史 46 项 suite 的旧 `PASSED` 只代表对应旧 `run_id`，不证明当前 Django Session 或正式现场；新结论必须来自公开无状态轨道与受保护浏览器/人工轨道各自的新证据。
+历史 46 项 suite 的旧 `PASSED` 只代表对应旧 `run_id`，不证明当前 Django Session 或正式现场；新结论必须来自公开无状态轨道、受保护浏览器监测和必要现场复核各自的新证据。
 
 ## 版本、发布与 runtime 生命周期
 

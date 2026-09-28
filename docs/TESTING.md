@@ -42,6 +42,21 @@
 
 每个新增用例至少要能指出一个现有用例没有覆盖的分支、失败模式或边界；相同 setup 和相同断言优先合并或参数化。不要为了覆盖率数字、测试数量或“看起来完整”而增加例行 loading/empty/标题快照。删除或合并前检查 `rg` 引用、CI/发布清单、兼容路径、回滚用途和安全覆盖；无法证明没有独有职责时保留并记录原因。文档和脚本同样遵循单一权威来源，兼容入口只有在真实外部调用或回滚需要时保留。
 
+### 2.2 生产可达性与删除闭包
+
+历史教训：不可达功能可能由模块内部文件、专属 API/类型、专属测试和过时文档互相引用，形成“仍有很多引用且测试通过”的假象。只做全仓引用计数会漏掉整座代码孤岛；文档也可能落后于实现，不能作为保留代码的唯一依据。
+
+审查冗余代码时按以下顺序执行：
+
+1. 列出真实生产根入口：React 的 `main`、`App`、路由和已注册导航；.NET 的 `Program`、DI 注册、endpoint、hosted service、序列化/反射入口；PowerShell 的启动器、CI、发布/部署清单和运维入口。对外映射的 endpoint、CLI 或运维脚本本身就是根入口，不能因为仓库内没有调用方就判定为死代码。
+2. 从根入口正向确认候选是否可达，并把反向引用分成生产代码、测试、文档、生成物和候选模块内部自引用。审查粒度必须下沉到文件内 export、对象成员和分支；文件本身可达不代表其所有符号都可达。生产程序集中的 `ForTests`、fixture 或绕门禁入口若只被测试调用，也属于测试引用，应把替身迁回测试项目后删除，不能因此算作生产可达。排除测试、文档、生成物及模块自引用后没有入口的代码岛，才进入删除候选。
+3. 静态 import 之外必须再检查动态 import、反射/`Activator`、DI/配置绑定、JSON 序列化、MSBuild 项、PowerShell 字符串调用、CI、发布包、安装/回滚和外部兼容合同。配置字段仅被加载、归一化和测试断言，并不等于业务代码会消费它；必须继续追到读取结果的生产调用方。真实外部调用或历史数据读取仍存在时，保留最小兼容入口并写明退出条件。
+4. 删除按闭包处理：入口组件不可达时，一并检查只服务它的 Hook、API 方法、DTO/类型、校验器、样式、资源、fixture 和测试；不能只删页面留下其专属支撑层。CSS 必须核对完整 selector 组合、动态 `className` 模板和媒体规则；两个类名各自存在，不代表从未生成的组合 selector 仍有用途。
+5. 代码事实优先于可能过时的说明。确认生产入口已不存在后同步修正文档、仓库卫生规则和测试清单；不能因为旧文档仍声明某项人工职责就反向保留死实现。
+6. 最终用入口级构建、相关测试、仓库卫生和全文残留搜索验证；“测试仍通过”只证明剩余代码自洽，不单独证明被删模块此前可达或应当保留。
+
+如果候选项本身是已暴露的生产入口，其删除属于产品退役而非纯冗余清理。必须由项目所有者明确决定，在 changelog/运维文档中说明破坏性变更、历史数据的保留或迁移方式以及回滚路径，再按同样的删除闭包和质量门处理。
+
 ## 3. 标准离线质量门
 
 项目固定使用 .NET SDK `8.0.423`。源码、测试、安全边界或稳定文档变化后，从仓库根目录执行：
@@ -72,7 +87,6 @@ dotnet test .\CFDServiceBlackbox.sln -c Release --no-build --no-restore
 & .\scripts\Test-SupplyChainPolicy.ps1
 & .\scripts\Test-RepositoryHygiene.ps1
 & .\scripts\Test-StatusPortalDeploymentTools.ps1
-& .\scripts\Test-ManualAcceptanceEvidence.ps1
 & .\scripts\Test-CFDBlackboxMonitor.ps1
 & .\scripts\Test-CFDAuthenticatedMonitor.ps1
 & .\scripts\Test-CFDWebSocketProbe.ps1
@@ -102,7 +116,6 @@ git diff --check
 | API 版本或机器合同 | `/api/v1` 与 legacy alias 同处理器、Location、严格未知字段、OpenAPI/Schema/Registry、构建后的 React 资产、Recording Transport 零目标请求 | API_COMPATIBILITY、REPO_MAP、handoff |
 | 历史分页/索引 | 稳定 cursor 不重不漏、筛选绑定、坏索引回退且原证据字节不变、终态缓存/锁释放、1,000/10,000 容量基准 | BLACKBOX、HISTORY_CAPACITY、handoff |
 | 健康、日志或本机身份 | liveness/readiness/metrics、结构化脱敏日志与 correlation、能力过期/恶意 Origin、第二实例写盘前退出、通知禁用和目标重试 0 | ARCHITECTURE、RUNBOOK、THREAT_MODEL、handoff |
-| 验收批次 | schema v2 固定 7 自动+11 人工/外部轨道（共 18 条，含 AI→Command 编排和技能包下载）、legacy v1 冻结、新状态/风险例外、自动 run 完整性/授权窗/冻结环境校验、读取时重新校验；受控人工证据脚本的固定布尔键、拒绝秘密/自由文本、忽略目录与原子写；`READY_FOR_OWNER_REVIEW` 不映射为 PASS | README、BLACKBOX、REPO_MAP、handoff |
 | 调度配置、计划或台账 | 固定 `automated-suite-v1`/完整 70 项 suite、认证浏览器门禁、四种 cadence、仅 `enabled/cadence/time_local` 配置、occurrence、防重复、无排队/重试/补跑；旧授权字段和旧计划只读兼容 | README、BLACKBOX、TESTING、REPO_MAP、handoff |
 | React 前端 | typecheck、lint、Vitest、build；认证摘要 Not configured/重新认证/通过/失败、秘密字段拒绝和刷新失败保留旧快照；桌面网页端 hash 模块导航、单模块显示、刷新和浏览器历史；Playwright 只用模拟 API 或默认阻断态 | 不把页面测试写成现场 PASS |
 | 内网状态门户 | 独立 bundle 只调用固定公共 GET 和一键测试代理；四态、八项历史覆盖、独立认证浏览器脱敏投影、最近五轮、数据过期；任意控制面/capability/runtime/其他写方法不可达 | ARCHITECTURE、THREAT_MODEL、REPO_MAP、handoff |
@@ -133,15 +146,13 @@ git diff --check
 2. **客户端可用**：人工完整下载、签名/PE、安装、首次启动、连接、About、Commands。
 3. **用户链路可用**：固定只读 Command、结构化结果、刷新后可读、独立 Oracle。
 4. **异常可恢复**：错误输入、Executor 离线、断线、重连、再次启动。
-5. **环境一致性**：当前单机 Revit 2019 范围内，专用测试身份、设备别名、模型副本和冻结版本在同一验收批次中不串换。
+5. **环境一致性**：当前单机 Revit 2019 范围内，专用测试身份、设备别名、模型副本和冻结版本在同一次获批现场复核中不串换。
 6. **外部接口可用**：HTTP、WebSocket、SSE 安全负例、结果持久化。
 7. **切流后复核**：问题关闭、证据归档和持续验收授权。
 
 对应正式方案公开入口阶段时，PLAN2-7.1 使用 `foundation.v3`，下载/发布部分使用 `release-contract.v1`；2.0.6 干净安装、首次 Revit 启动与 enrollment 属于人工/安装器轨道，不由 HTTP Runner 代执行。正式服务器已完成切流，但公开 Runner 场景即使 `PASSED`，也不能跳过切流后的现场轨道或形成完整业务验收 PASS。
 
 后续阶段中可离线执行的更新安全部分由 `scripts/Test-UpdateRollbackFixture.ps1` 覆盖：脚本在 `%TEMP%` 合成 2.0.6→2.0.7 的更新生命周期，并验证五个提交阶段故障、八个 payload/路径/摘要/运行状态变异、transient 清理及旧文件和用户数据保留。输出固定标记 `field_acceptance=NOT_EXECUTED`，不能替代真实代理、安装器、Revit、WebSocket 或正式服务器验收。
-
-人工轨道使用 `scripts/New-ManualAcceptanceEvidence.ps1` 写入受控记录。参数为 `-BatchId`、`-TrackId`、`-Status`、`-ReviewerAlias`、`-ObservedAtUtc` 和 PowerShell hashtable `-Checklist`；脚本必须只接受 schema v2 的 11 条人工轨道及目录允许状态，并按轨道拒绝缺失、额外或非布尔检查项。它不接收自由文本和秘密字段，只原子写入已忽略的 `runtime/manual-evidence/<batch_id>/`，成功时只输出 `controlled-evidence:<slug>`。`scripts/Test-ManualAcceptanceEvidence.ps1` 至少覆盖每条轨道的合法固定键、非法轨道/状态/批次/UTC、路径逃逸、秘密样式或额外键、非布尔值和输出不泄露；测试使用唯一批次目录，结束时只清理自己创建的记录。记录生成成功不等于该轨道通过，也不替代批次 API 对状态、时间窗和证据引用的校验。
 
 前一阶段出现 Sev-0/Sev-1、未知终态或证据归属不明时，立即停止，不进入下一阶段。
 
@@ -197,7 +208,7 @@ ProofBoard 对认证浏览器轨道显示固定阻断原因和执行轨道，不
 
 外部连续监测只允许 `monitor-suite-v1`；其唯一来源为 `BlackboxMonitorProfileCatalog` 和只读 `/api/monitor-profiles`。固定顺序为 Foundation、Release 下载合同、Agent/Command surface、Executor/Registry、Command concurrency、AI 编排、技能包。它不接受任意场景数组、Cron、间隔或立即执行，也不复用或修改 `automated-suite-v1` 调度状态。每个子 run 必须使用成对固定 Header 形成 `MONITOR` provenance，并关联同一 profile/请求编号；非法或漂移组合在 `StartAsync` 前零运行拒绝。
 
-离线脚本测试必须覆盖：只接受该 profile、场景 Registry 缺失/禁用时零运行、每次提交独立固定 `scenario_id`、只轮询返回的同一 `run_id`、首个非 PASS/超时/证据不完整后停止、提交零重试、失败非零退出码，以及秘密异常不会进入输出。文本/JSON和 `runtime/monitor-summaries/` 文件都必须只有监测名称、结果、UTC 时间、请求编号、失败阶段、脱敏摘要六字段。`Pass` 不能映射为验收批次通过、业务 PASS 或切流结论。
+离线脚本测试必须覆盖：只接受该 profile、场景 Registry 缺失/禁用时零运行、每次提交独立固定 `scenario_id`、只轮询返回的同一 `run_id`、首个非 PASS/超时/证据不完整后停止、提交零重试、失败非零退出码，以及秘密异常不会进入输出。文本/JSON和 `runtime/monitor-summaries/` 文件都必须只有监测名称、结果、UTC 时间、请求编号、失败阶段、脱敏摘要六字段。`Pass` 不能映射为完整业务 PASS 或切流结论。
 
 ### 客户端和 Revit
 
@@ -229,8 +240,7 @@ ProofBoard 对认证浏览器轨道显示固定阻断原因和执行轨道，不
 - 只执行 OPTIONS、空对象和非法 JSON，不发送 Prompt。
 - 空请求不得创建正常会话或无限等待；非法 JSON 不得泄露内部堆栈、Token 或 Credential。
 - 普通无工具正常 SSE 仍由 `ai_session` 外部轨道复核；固定工具调用只接受代码登记的测试消息和两个只读 Command，不接受调用者提供任意 Prompt 或 Command。
-- `ai_session` 新提交 `PASSED` 时必须显式确认 `provider_or_key_input_not_required=true`；旧 schema v2 字段缺失仅由 API 和证据层只读兼容、不回写，也不能作为新的 PASS。
-- `service.blackbox.ai-command-orchestration.v1` 仅覆盖 AI 编排与两个固定只读 Command：必须按顺序调用、返回完成结果并形成 assistant/terminal。会话持久化与恢复不纳入自动化子步骤，改由认证浏览器人工轨道复核；历史 v2 运行仅作兼容读取，不迁移或改写既有证据。
+- `service.blackbox.ai-command-orchestration.v1` 仅覆盖 AI 编排与两个固定只读 Command：必须按顺序调用、返回完成结果并形成 assistant/terminal。会话持久化与恢复不纳入自动化子步骤，改由独立认证浏览器监测复核；历史 v2 运行仅作兼容读取，不迁移或改写既有证据。
 - AI 编排场景不能替代独立 Revit Oracle。
 - `service.blackbox.revit-command-skill-package.v1` 只访问 `/revit-command-template.zip`：验证 20160 字节及 Content-Length、固定文件名/`application/zip`、受控 SHA-256、内存 ZIP 可读/路径安全/模板与 README、`nosniff`/`no-referrer`/`noindex`/`no-store`，canonical 非 GET 方法为 405，旧 `/static/revit-command-template.zip` 全方法为 404。metadata 缺失时零请求阻断，不安装 Skill。
 
@@ -244,13 +254,13 @@ runtime/blackbox-runs/runs/<run_id>/
 
 `result.json`、`events.jsonl`、`final.commit` 必须属于同一 run；最终 marker 绑定前两份文件 SHA-256，提交后不可写。任何缺失、ID/SHA 不一致或篡改均为 `ERROR / FINAL_EVIDENCE_NOT_COMMITTED`。
 
-外部固定监测摘要另存于 `runtime/monitor-summaries/<request-id>.json`，只含六个脱敏字段，不复制原始响应或 `run_id`，也不并入或改写上述 run 三件套。它用于快速定位首个失败阶段，不能单独作为验收批次自动轨道证据。
+外部固定监测摘要另存于 `runtime/monitor-summaries/<request-id>.json`，只含六个脱敏字段，不复制原始响应或 `run_id`，也不并入或改写上述 run 三件套。它用于快速定位首个失败阶段，不能单独作为自动 run 证据或完整业务 PASS。
 
 离线恢复回归还必须覆盖：创建 run 后、写事件后、写运行中结果后和写最终 marker 前四个终止点；启动只做本机收敛且 Fake Transport 请求数为 0。`PENDING/RUNNING` 收敛为已提交的 `INTERRUPTED`，终态但未提交的结果保持隔离，不能转成 PASS。测试同时覆盖 JSONL 最后半行、未来开始时间造成的时钟回拨、磁盘满和权限拒绝故障注入；任一耐久写失败都不得留下 `final.commit`。中间 JSONL 坏行或恢复落盘失败应阻止安全初始化，不能静默启动后继续调度。
 
-人工/协议记录至少包含测试编号、人员和设备别名、Windows/Revit/Executor 版本、时间、预期、实际、登记状态、固定布尔检查项、受控截图或日志引用以及是否阻塞后续测试。可由 `scripts/New-ManualAcceptanceEvidence.ps1` 保存的批次内记录仅含批次、轨道、状态、UTC、复核人别名和该轨道固定布尔项；完整身份、原始响应和需人工阅读的详细材料只能保存在批准的企业内部证据区。
+人工/协议记录至少包含测试编号、人员和设备别名、Windows/Revit/Executor 版本、时间、预期、实际、登记状态、固定布尔检查项、受控截图或日志引用以及是否阻塞后续测试。完整身份、原始响应和需人工阅读的详细材料只能保存在批准的企业内部证据区。
 
-`release_deployment` 的可验证对象限于黑盒测试机实际取得的最终 Setup/ZIP、已配置 release metadata、安装结果和最终入口可观察的外部部署行为。`executor_source_commit` 与 `release_commit` 继续保留在现有 schema 中，但报告必须明确标为“提供方声明的 provenance，测试机未独立验证”，不能仅凭这两个字段宣布源码或发布身份已被独立复核。
+现场部署复核的可验证对象限于黑盒测试机实际取得的最终 Setup/ZIP、已配置 release metadata、安装结果和最终入口可观察的外部部署行为。`executor_source_commit` 与 `release_commit` 继续保留在 run provenance 中，但报告必须明确标为“提供方声明的 provenance，测试机未独立验证”，不能仅凭这两个字段宣布源码或发布身份已被独立复核。
 
 问题等级：
 

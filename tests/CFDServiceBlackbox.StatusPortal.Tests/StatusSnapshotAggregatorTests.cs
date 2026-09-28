@@ -23,6 +23,26 @@ public sealed class StatusSnapshotAggregatorTests
     }
 
     [Fact]
+    public void Historical_ai_v2_run_keeps_its_step_detail_readable()
+    {
+        var run = new RunnerRunSource
+        {
+            ScenarioId = "service.blackbox.ai-command-orchestration.v2",
+            State = "PASSED",
+            StartedAtUtc = Now.AddMinutes(-2),
+            EndedAtUtc = Now.AddMinutes(-1),
+            EvidenceIntegrity = "VERIFIED",
+            Steps = [new RunnerStepSource { CaseId = "A2-P016-ORCHESTRATION", State = "PASSED" }],
+            Provenance = new RunnerProvenanceSource { RunOrigin = "MANUAL" }
+        };
+
+        var detail = Aggregate(Source([run])).Checks.Single(check => check.Key == "ai-session");
+
+        Assert.Equal(PublicStatusState.HEALTHY, detail.State);
+        Assert.Contains(detail.Steps, step => step.Name == "AI 只读命令编排");
+    }
+
+    [Fact]
     public void Latest_scheduled_plan_is_projected_into_the_shared_overview()
     {
         var scheduled = new RunnerRunSource

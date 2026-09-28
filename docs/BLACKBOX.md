@@ -26,10 +26,10 @@
 | 阶段 | 方案编号 | 本仓库状态 | 结论边界 |
 | --- | --- | --- | --- |
 | 公开入口和健康 | PLAN2-7.1 | `service.blackbox.foundation.v3` 已实现 | 在已切流正式服务器上执行固定 HTTP 只读请求；本机测试和单场景 `PASSED` 只代表该 Runner 场景，不代表切流后的完整业务验收 PASS |
-| 第二阶段：下载与发布契约 | P0-06～P0-09 | `service.blackbox.release-contract.v1` 已实现 | 需要未跟踪的批准 release metadata；缺失时 fail-closed 且目标请求数为零。自动轨道核验最终制品字节与 metadata；安装结果和外部部署行为仍由 `release_deployment` 人工轨道复核，两个提交号只保留为提供方声明的 provenance |
+| 第二阶段：下载与发布契约 | P0-06～P0-09 | `service.blackbox.release-contract.v1` 已实现 | 需要未跟踪的批准 release metadata；缺失时 fail-closed 且目标请求数为零。自动检查核验最终制品字节与 metadata；安装结果和外部部署行为仍须独立现场部署复核，两个提交号只保留为提供方声明的 provenance |
 | 第三阶段：2.0.6 干净安装 | 安装、首次启动、enrollment | `scripts/Test-CleanInstallFixture.ps1` 仅验证脱敏离线清单；HTTP Runner 不执行真实安装 | 必须在 Revit 2019 + WebView2 隔离设备上人工/安装器轨道验证；离线 fixture、下载成功或健康检查均不能替代现场证据 |
 
-正式服务器已完成当前版本切流；前三阶段仍按“可自动化契约”和“必须现场复核”分开记录。第三阶段以及安装、WebSocket、Command、AI 编排和业务正确性仍须由各自外部/人工轨道提供独立证据，不能把切流事实或单个自动化 PASS 写成完整业务验收 PASS。该拆分与正式方案的授权、证据和切流后复核门禁保持一致。
+正式服务器已完成当前版本切流；前三阶段仍按“可自动化契约”和“必须现场复核”分开记录。第三阶段以及安装、WebSocket、Command、AI 编排和业务正确性仍须由对应现场复核或专用协议工具提供独立证据，不能把切流事实或单个自动化 PASS 写成完整业务验收 PASS。该拆分与正式方案的授权、证据和切流后复核门禁保持一致。
 
 2026-08-28 所有者将本轮发布与现场验收范围明确固定为 Revit 2019。通用落地页中的更宽版本营销文案不再阻断页面可达性检查，也不能作为 Revit 2020–2024 已获得发布支持或现场验收 PASS 的证据；实际版本仍由 release metadata、安装轨道和 Executor 状态分别验证。
 
@@ -37,7 +37,7 @@
 
 正式方案第 11～15.3 节中，能够在不接触真实服务器、安装器或 Revit 的部分已补为隔离 fixture：`scripts/Test-UpdateRollbackFixture.ps1` 在 `%TEMP%` 下合成 2.0.6→2.0.7 的 metadata、pending、partial、SHA/size、staging/apply 和 transient 清理，并注入 staged-tree、root commit、Updater commit、manifest repair、post-verify 五个失败点及摘要篡改、缺失/额外 payload、路径穿越、绝对路径、User 数据路径、重复 entry、symbolic-link/junction entry、Revit 运行中十个安全变异。所有失败都要求旧 Revit 树、Updater、manifest 和用户数据保持不变，输出固定为 `field_acceptance=NOT_EXECUTED`；这只能证明本地回滚/更新编排契约，不能替代真实版本 E2E。
 
-验收批次服务会对人工轨道的 `allowed_statuses` 和自动化终态做 fail-closed 校验，避免未知状态被解释为通过。WebSocket 认证/断线、退出与网络中断、安装/enrollment、代理恢复和正式部署仍必须由外部受控证据轨道完成；正常 AI SSE/会话支持固定脱敏指标记录。多设备不属于当前单机 Revit 2019 验收范围。
+WebSocket 认证/断线、退出与网络中断、安装/enrollment、代理恢复和正式部署仍必须由独立受控现场复核完成；正常 AI SSE/会话支持固定脱敏指标记录。多设备不属于当前单机 Revit 2019 验收范围。
 
 ## 隔离和授权边界
 
@@ -94,9 +94,6 @@
 | GET | `/api/runs/{run_id}` | 读取脱敏运行和步骤摘要 |
 | GET | `/api/runs` | 读取已提交历史；旧 v1 记录保持原 ID |
 | POST | `/api/runs/{run_id}/cancel` | 请求取消当前运行 |
-| POST / GET | `/api/acceptance-batches` | 创建或列出受控验收批次；创建只保存授权引用指纹 |
-| GET | `/api/acceptance-batches/{batch_id}` | 读取批次并重新校验已关联自动化证据 |
-| PUT | `/api/acceptance-batches/{batch_id}/tracks/{track_id}` | 关联固定自动化轨道或保存受控人工复核 |
 
 `202 Accepted` 只代表本机已接受并异步启动该 run，不代表目标已响应或存在等待队列。只有运行进入明确终态并形成完整 `final.commit`，才能复核该 Runner 场景。
 
@@ -112,15 +109,6 @@ ProofBoard 的回归趋势和基线对比是 `/api/runs` 已提交历史的派�
 - 进程在终态结果已写、marker 尚未写时退出，该 run 不会被猜测为 `INTERRUPTED`，而是保持 `FINAL_EVIDENCE_NOT_COMMITTED` 隔离。仅创建了目录但没有有效 `result.json` 的记录以 `RUN_EVIDENCE_INCOMPLETE` 告警隔离。
 
 这里的写穿、flush 和同目录替换建立的是本机文件系统耐久协议，不等于不可否认审计签名；拥有目录写权限的人仍可能同时改写全部文件。
-
-## 验收批次契约
-
-当前 schema v2 批次固定包含 7 条自动化轨道和 11 条人工/外部证据轨道，共 18 条。Executor、Command、SSE 和 AI→Command 属于认证浏览器轨道；旧无状态 run 即使终态且完整，也会被 `ACCEPTANCE_AUTHENTICATED_BROWSER_EVIDENCE_REQUIRED` 拒绝并保持 `NOT_LINKED`。新运行在认证摘要可用时由 Runner 将受保护 `/api/*` 请求交给 Playwright Session bridge，bridge 不导出 Cookie 或 `storageState`；认证缺失时仍保持 `INCOMPLETE` 并在创建/发送前阻断。历史 schema v2 证据继续兼容读取，schema v1 冻结只读。
-
-`ai_session` 新提交的 `PASSED` 材料除了 HTTP/SSE、事件、耗时、无工具/重试和会话持久化，还必须显式保存 `provider_or_key_input_not_required=true`。旧 schema v2 摘要缺少此字段时仅由 API 和证据层只读兼容，不会在加载时回写，也不能作为一次新的通过提交。
-
-人工状态除原有值外还包括 `NOT_AUTHORIZED`、`NOT_APPLICABLE`、`DEFERRED_BY_DESIGN` 和 `RISK_ACCEPTED`。`NOT_APPLICABLE` 只允许 legacy bootstrap；`RISK_ACCEPTED` 只允许 update E2E，二者都要求受控证据。未授权、deferred 和 inconclusive 保持 `INCOMPLETE`；失败、阻断或证据失效形成 `BLOCKED`。`READY_FOR_OWNER_REVIEW` 只表示固定材料齐备，可能仍含已明确标出的更新风险例外；它不是整体 PASS，也不构成切流授权。
-
 
 ## 受控调度契约
 
@@ -182,14 +170,14 @@ ProofBoard 继续显示冻结 `acceptance-suite.v2` 的历史证据；认证摘�
 
 ### `service.blackbox.release-contract.v1`
 
-覆盖 P0-06～P0-09：隐藏兼容下载页、canonical/兼容 Setup、canonical Update ZIP、未知版本/文件/旁路拒绝、三个固定制品端点的 HEAD/POST/PUT/PATCH/DELETE/OPTIONS `405 Allow: GET`，以及 production update 的 2.0.5、2.0.6、2.0.7、未知 channel 和非 Revit 产品隔离固定矩阵。非 Revit 查询可以明确返回 `400 unsupported_production_software`；若同一服务已登记支持 AutoCAD，则 `200` 响应必须保持 `software=autocad`、production 通道、批准主机下的 AutoCAD ZIP 路径、完整包元数据和敏感字段为空，不能串用 Revit 制品。2.0.5 升级响应必须让 canonical URL、`size` / `package_size_bytes` / `package_size`、SHA-256 和版本结论与批准的实际制品字节一致；证据只保存匹配布尔值，不保存完整摘要。`release_deployment` 在黑盒测试机上复核最终 Setup/ZIP、已配置 release metadata、实际安装结果和最终入口可观察的外部部署行为。现有 `executor_source_commit` 与 `release_commit` 字段为兼容历史 schema 继续保留，但其值只是提供方声明的 provenance，测试机未独立验证，不能将其写成测试机确认的源码/发布身份。direct-intranet 现场行为继续由 `proxy_bypass_restore` 人工轨道复核，不能由自动下载轨道替代。
+覆盖 P0-06～P0-09：隐藏兼容下载页、canonical/兼容 Setup、canonical Update ZIP、未知版本/文件/旁路拒绝、三个固定制品端点的 HEAD/POST/PUT/PATCH/DELETE/OPTIONS `405 Allow: GET`，以及 production update 的 2.0.5、2.0.6、2.0.7、未知 channel 和非 Revit 产品隔离固定矩阵。非 Revit 查询可以明确返回 `400 unsupported_production_software`；若同一服务已登记支持 AutoCAD，则 `200` 响应必须保持 `software=autocad`、production 通道、批准主机下的 AutoCAD ZIP 路径、完整包元数据和敏感字段为空，不能串用 Revit 制品。2.0.5 升级响应必须让 canonical URL、`size` / `package_size_bytes` / `package_size`、SHA-256 和版本结论与批准的实际制品字节一致；证据只保存匹配布尔值，不保存完整摘要。黑盒测试机仍须独立复核最终 Setup/ZIP、已配置 release metadata、实际安装结果和最终入口可观察的外部部署行为。现有 `executor_source_commit` 与 `release_commit` 字段为兼容历史 schema 继续保留，但其值只是提供方声明的 provenance，测试机未独立验证，不能将其写成测试机确认的源码/发布身份。direct-intranet 代理绕过和恢复行为继续由独立现场复核，不能由自动下载检查替代。
 
 Setup/ZIP 只在内存中流式检查 PE/ZIP 标记、大小、SHA-256 和响应头，硬上限 512 MiB。完整正文和摘要不落盘、不写日志；双 Setup 只保存 `identity_match=true/false`。缺少未跟踪 release metadata 时整个 Release 场景为 `BLOCKED / RELEASE_METADATA_NOT_CONFIGURED`，目标请求数为零。服务端故障注入的 `503 production_update_unavailable` 只在隔离 fixture 验证，不在正式服务上篡改产物。
 
 ### `service.blackbox.executor-readonly.v3`
 
 - `E3-P010-STATUS`：Revit 2019、online Executor、有效且新鲜的 `last_seen_at` 和非零 `commands_version`；认证浏览器现场执行时，最后心跳超过 5 分钟按 `INCONCLUSIVE / EXECUTOR_HEARTBEAT_STALE` 处理，并停止后续只读 Command/AI 编排请求；Executor 具体版本只作观察，不作为通过条件；不假设顶层 `online` 字段。
-- `E3-P011-REGISTRY`：9 个 Addin 分组 / 66 个 online Command，固定只读 Command 为 registered、online、non-destructive，并包含可校验的 input/output schema。当前 API 的 `plugin_is_built_in=false` 且不返回 tier，因此来源和 tier 不由该自动轨道推断，仍由独立发布/人工轨道复核；显式返回非 `best` tier 时继续拒绝。
+- `E3-P011-REGISTRY`：9 个 Addin 分组 / 66 个 online Command，固定只读 Command 为 registered、online、non-destructive，并包含可校验的 input/output schema。当前 API 的 `plugin_is_built_in=false` 且不返回 tier，因此来源和 tier 不由该自动检查推断，仍由独立发布来源复核；显式返回非 `best` tier 时继续拒绝。
 
 请求统一发送 `X-Device-MAC` 与 `X-CFD-Client: floating-ui`。Runner 只保存计数和字段断言，不保存完整 Registry descriptor。
 
@@ -214,7 +202,7 @@ P0-13 未知 Command 等安全失败只由隔离 fixture 和外部受控证据�
 
 ### `service.blackbox.ai-command-orchestration.v1`
 
-本场景覆盖固定 AI → Command 编排：先通过 Executor/Registry 前置，再向固定 `/api/chat/stream` 发送测试消息。请求体与当前正式 Floating 实现一致，只发送 `message`，在已有会话时才附带 `conversation_id`，不注入历史版本的 `command_ids` 字段。真实 Agent 允许先产生 `ai_plan` 或 assistant 流式分片；随后必须恰好两次 `command/run`，按固定顺序携带两个 Command ID，均返回 `status=completed`；流中必须形成 assistant 文本和 terminal，且 terminal 位于第二个 Command 之后。第三个 Command、retry、静默断流或错误后无 terminal 均失败。会话持久化与恢复不在本自动化场景内，改由认证浏览器人工轨道复核。第二个 Command 可由受控配置预先冻结；未配置时，执行器只从本次 Registry 响应中按完整条件筛选一个候选并冻结到当前 run，找不到候选时返回 `BLOCKED / SECOND_READONLY_COMMAND_NOT_APPROVED`，不得猜测或放宽条件。证据只保存顺序、计数、耗时、命令身份指纹和布尔结论，不保存 Prompt 或完整正文。
+本场景覆盖固定 AI → Command 编排：先通过 Executor/Registry 前置，再向固定 `/api/chat/stream` 发送测试消息。请求体与当前正式 Floating 实现一致，只发送 `message`，在已有会话时才附带 `conversation_id`，不注入历史版本的 `command_ids` 字段。真实 Agent 允许先产生 `ai_plan` 或 assistant 流式分片；随后必须恰好两次 `command/run`，按固定顺序携带两个 Command ID，均返回 `status=completed`；流中必须形成 assistant 文本和 terminal，且 terminal 位于第二个 Command 之后。第三个 Command、retry、静默断流或错误后无 terminal 均失败。会话持久化与恢复不在本自动化场景内，改由独立认证浏览器监测复核。第二个 Command 可由受控配置预先冻结；未配置时，执行器只从本次 Registry 响应中按完整条件筛选一个候选并冻结到当前 run，找不到候选时返回 `BLOCKED / SECOND_READONLY_COMMAND_NOT_APPROVED`，不得猜测或放宽条件。证据只保存顺序、计数、耗时、命令身份指纹和布尔结论，不保存 Prompt 或完整正文。
 
 ### `service.blackbox.revit-command-skill-package.v1`
 

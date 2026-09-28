@@ -12,7 +12,6 @@ public static class BlackboxScheduleConstants
     public const string HistoricalV2ScheduleId = "weekday-foundation-v2";
     public const string HistoricalV2PlanId = "weekday.foundation.v2";
     public const string HourlyScheduleId = "hourly-foundation-v1";
-    public const string HourlyPlanId = "hourly.foundation.v1";
     public const string LegacyScheduleId = "weekday-foundation-v1";
     public const string LegacyPlanId = "weekday.foundation.v1";
     public const string TimeZone = "Asia/Shanghai";

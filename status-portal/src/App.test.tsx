@@ -163,12 +163,11 @@ afterEach(() => {
 });
 
 describe("status portal", () => {
-  it("starts with metrics before the nine-result skeleton and no overview hero", () => {
+  it("starts with metrics before the nine-result skeleton", () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(() => new Promise<Response>(() => undefined));
 
     const { container } = render(<App />);
 
-    expect(container.querySelector(".status-hero")).not.toBeInTheDocument();
     expect(container.querySelectorAll(".latest-check-list > li")).toHaveLength(9);
     const metrics = container.querySelector(".metrics-grid");
     const latest = container.querySelector(".latest-checks-section");

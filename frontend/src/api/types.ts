@@ -103,15 +103,6 @@ export interface BlackboxScenario {
   [key: string]: unknown;
 }
 
-/** Versioned scenario identifiers exposed by the current catalog. */
-export const BlackboxScenarioIds = {
-  AiCommandOrchestration: "service.blackbox.ai-command-orchestration.v1",
-  AiServiceConnectivity: "service.blackbox.ai-service-connectivity.v1",
-  RevitCommandSkillPackage: "service.blackbox.revit-command-skill-package.v1",
-} as const;
-
-export type BlackboxScenarioId = typeof BlackboxScenarioIds[keyof typeof BlackboxScenarioIds];
-
 export interface BlackboxAssertion {
   name?: string;
   passed?: boolean;

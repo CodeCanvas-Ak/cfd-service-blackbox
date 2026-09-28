@@ -21,7 +21,6 @@ public sealed class BlackboxScenarioExecutor
     private readonly IBlackboxTransport _transport;
     private readonly ILogger<BlackboxScenarioExecutor> _logger;
     private readonly OperationalMetrics _metrics;
-    private readonly bool _allowAuthenticatedBrowserFixture;
     private readonly IAuthenticatedMonitorStatusReader? _authenticatedMonitor;
     private readonly IAiApiKeyStore? _aiApiKeyStore;
 
@@ -33,35 +32,15 @@ public sealed class BlackboxScenarioExecutor
         OperationalMetrics? metrics = null,
         IAuthenticatedMonitorStatusReader? authenticatedMonitor = null,
         IAiApiKeyStore? aiApiKeyStore = null)
-        : this(options, evidence, transport, logger, metrics, allowAuthenticatedBrowserFixture: false, authenticatedMonitor: authenticatedMonitor, aiApiKeyStore: aiApiKeyStore)
-    {
-    }
-
-    private BlackboxScenarioExecutor(
-        BlackboxOptions options,
-        IBlackboxEvidenceStore evidence,
-        IBlackboxTransport transport,
-        ILogger<BlackboxScenarioExecutor>? logger,
-        OperationalMetrics? metrics,
-        bool allowAuthenticatedBrowserFixture,
-        IAuthenticatedMonitorStatusReader? authenticatedMonitor = null,
-        IAiApiKeyStore? aiApiKeyStore = null)
     {
         _options = options;
         _evidence = evidence;
         _transport = transport;
         _logger = logger ?? NullLogger<BlackboxScenarioExecutor>.Instance;
         _metrics = metrics ?? new OperationalMetrics();
-        _allowAuthenticatedBrowserFixture = allowAuthenticatedBrowserFixture;
         _authenticatedMonitor = authenticatedMonitor;
         _aiApiKeyStore = aiApiKeyStore;
     }
-
-    internal static BlackboxScenarioExecutor CreateAuthenticatedFixtureForTests(
-        BlackboxOptions options,
-        IBlackboxEvidenceStore evidence,
-        IBlackboxTransport transport) =>
-        new(options, evidence, transport, null, null, allowAuthenticatedBrowserFixture: true);
 
     public async Task<BlackboxExecutionOutcome> ExecuteAsync(
         BlackboxRunResult run,
@@ -71,8 +50,7 @@ public sealed class BlackboxScenarioExecutor
         if (cases is null)
             return await BlockAsync(run, "SCENARIO_NOT_SUPPORTED", "当前黑盒执行器未登记该场景。", cancellationToken).ConfigureAwait(false);
 
-        if (!_allowAuthenticatedBrowserFixture &&
-            BlackboxCaseCatalog.FindScenario(run.ScenarioId)?.RequiresAuthenticatedBrowserSession == true)
+        if (BlackboxCaseCatalog.FindScenario(run.ScenarioId)?.RequiresAuthenticatedBrowserSession == true)
         {
             var authenticated = _authenticatedMonitor is not null &&
                 (await _authenticatedMonitor.ReadAsync(cancellationToken).ConfigureAwait(false)).IsAuthenticatedSessionUsable;

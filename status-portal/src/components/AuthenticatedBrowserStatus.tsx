@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { ChevronDown, X } from "lucide-react";
 import type { AuthenticatedBrowserStatus as AuthenticatedBrowserStatusValue, PublicState } from "../api";
-import { formatDateTime, STATE_PRESENTATION } from "../statusPresentation";
+import { formatDateTime } from "../statusPresentation";
 import { StateMark } from "./StateMark";
 
 interface AuthenticatedBrowserStatusProps {
@@ -65,21 +65,6 @@ function authenticationChain(status: AuthenticatedBrowserStatusValue | null, sta
   ];
 }
 
-export function AuthenticationHistory({ status, stale }: AuthenticatedBrowserStatusProps) {
-  const presentation = status ? loginPresentation(status) : { label: "未检查", tone: "unknown" };
-  const state: PublicState = stale || !status ? "UNKNOWN" : loginState(status);
-  return <div className="authentication-summary">
-    <div>
-      <strong>SSO 登录认证</strong>
-      <p>{status ? authenticationSummary(status) : "尚未获得认证浏览器监测结果。"}</p>
-    </div>
-    <div className="authentication-summary-meta">
-      <span>{formatDateTime(status?.observed_at_utc)}</span>
-      <span className={`state-mark state-mark--${STATE_PRESENTATION[state].tone}`}>{stale ? "状态未知" : presentation.label}</span>
-    </div>
-  </div>;
-}
-
 export function loginPresentation(status: AuthenticatedBrowserStatusValue): LoginPresentation {
   if (status.result === "Not configured") return { label: "未配置", tone: "unknown" };
   if (status.session_state === "AUTHENTICATED" && status.identity.authenticated) return { label: "登录认证正常", tone: "healthy" };
@@ -92,10 +77,6 @@ export function loginPresentation(status: AuthenticatedBrowserStatusValue): Logi
   if (status.result === "Deferred by design") return { label: "按设计暂缓", tone: "unknown" };
   if (status.session_state === "NOT_CHECKED") return { label: "未检查", tone: "unknown" };
   return { label: "登录认证失败", tone: "attention" };
-}
-
-export function AuthenticatedBrowserStatus({ status, stale }: AuthenticatedBrowserStatusProps) {
-  return <AuthenticationHistory status={status} stale={stale} />;
 }
 
 interface AuthenticationDetailDialogProps extends AuthenticatedBrowserStatusProps {
