@@ -28,7 +28,7 @@ git remote -v
 
 异常退出后重新启动会把未提交的 `PENDING/RUNNING` 收敛为 `INTERRUPTED`，不会补跑。证据损坏、未知 schema 或缺 marker 的既有终态保持隔离。先读取就绪详情和历史 warnings，再按 [`INCIDENT_RESPONSE.md`](./INCIDENT_RESPONSE.md) 处置；不要手改原证据。
 
-runtime 备份/恢复使用 [`BACKUP_RESTORE.md`](./BACKUP_RESTORE.md)，升级/回滚使用 [`RELEASE_ROLLBACK.md`](./RELEASE_ROLLBACK.md)。恢复文件校验、本机启动和 API 可读仍只是恢复技术验收，不是现场业务验收。
+runtime 备份/恢复使用 [`RUNTIME_BACKUP_RESTORE.md`](./RUNTIME_BACKUP_RESTORE.md)，升级/回滚使用 [`RELEASE.md`](./RELEASE.md)。恢复文件校验、本机启动和 API 可读仍只是恢复技术验收，不是现场业务验收。
 
 ## 5. 值守记录最小字段
 
