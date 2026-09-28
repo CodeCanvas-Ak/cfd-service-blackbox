@@ -16,6 +16,7 @@ const runs: StatusHistoryRun[] = [
       { key: "gpt-6-astra", name: "GPT-6 Astra", state: "ATTENTION" },
       { key: "gpt-6-sol", name: "GPT-6 Sol", state: "HEALTHY" },
       { key: "gpt-6-luna", name: "GPT-6 Luna", state: "HEALTHY" },
+      { key: "deepseek-chat", name: "DeepSeek Chat", state: "HEALTHY" },
     ] }],
   },
   {

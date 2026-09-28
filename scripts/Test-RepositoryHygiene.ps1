@@ -73,8 +73,11 @@ foreach ($requiredPath in @(
     'scripts/Publish-CFDStatusPortal.ps1',
     'scripts/Test-CFDStatusPortalDeployment.ps1',
     'scripts/Test-StatusPortalDeploymentTools.ps1',
-    'scripts/New-SupplyChainInventory.ps1'
-    'scripts/Test-SupplyChainPolicy.ps1'
+    'scripts/New-SupplyChainInventory.ps1',
+    'scripts/Test-SupplyChainPolicy.ps1',
+    'frontend/public/ai-credentials.html',
+    'frontend/public/ai-credentials.js',
+    'frontend/public/ai-credentials.css'
 )) {
     Read-RequiredFile $requiredPath | Out-Null
 }
@@ -121,6 +124,17 @@ Assert-Contains $statusPortalProxy '__APPROVED_IPV4_MASK__' 'status portal IIS/A
 Assert-Contains $statusPortalProxy 'url="http://127\.0\.0\.1:43121/' 'status portal IIS/ARR upstream must remain the loopback portal'
 if ($statusPortalProxy -match '<action\s+type="Rewrite"[\s\S]*?url="http://127\.0\.0\.1:43120') {
     Fail 'status portal IIS/ARR example must never proxy the control plane'
+}
+$credentialPage = Read-RequiredFile 'frontend/public/ai-credentials.html'
+$credentialScript = Read-RequiredFile 'frontend/public/ai-credentials.js'
+Assert-Contains $credentialPage '<script src="/ai-credentials\.js" defer></script>' 'credential page must load its script as an external same-origin asset'
+Assert-Contains $credentialPage '<link rel="stylesheet" href="/ai-credentials\.css"' 'credential page must load its stylesheet as an external same-origin asset'
+Assert-Contains $credentialScript '/api/control-capability' 'credential page must acquire the local write capability before saving'
+Assert-Contains $credentialScript '/api/ai-credentials' 'credential page must use the fixed control-plane credential endpoint'
+foreach ($forbiddenCredentialStorage in @('localStorage', 'sessionStorage', 'postMessage', 'location.hash')) {
+    if ($credentialScript -match [regex]::Escape($forbiddenCredentialStorage)) {
+        Fail "credential page must not use browser storage or cross-window transport: $forbiddenCredentialStorage"
+    }
 }
 foreach ($checkKey in @(
     'service-entry',

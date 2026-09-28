@@ -19,7 +19,8 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
         ("gpt-5.6-luna", "GPT-5.6 Luna", "AI-P021-GPT-5-6-LUNA"),
         ("gpt-6-astra", "GPT-6 Astra", "AI-P021-GPT-6-ASTRA"),
         ("gpt-6-sol", "GPT-6 Sol", "AI-P021-GPT-6-SOL"),
-        ("gpt-6-luna", "GPT-6 Luna", "AI-P021-GPT-6-LUNA")
+        ("gpt-6-luna", "GPT-6 Luna", "AI-P021-GPT-6-LUNA"),
+        ("deepseek-chat", "DeepSeek Chat", "AI-P021-DEEPSEEK")
     ];
     private static readonly IReadOnlyDictionary<string, string> ScenarioStepPrefixes =
         new Dictionary<string, string>(StringComparer.Ordinal)
@@ -748,7 +749,10 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             "executor" => SafeStepNames.Keys.Where(caseId => caseId.StartsWith("E3-", StringComparison.Ordinal)),
             "command-isolation" => ["CC1-PRE-STATUS", "CC1-PRE-REGISTRY", "CC1-FIRST", "CC1-SECOND"],
             "ai-session" => ["A2-P016-ORCHESTRATION"],
-            "ai-service-connectivity" => SafeStepNames.Keys.Where(caseId => caseId.StartsWith("AI-", StringComparison.Ordinal)),
+            // Keep retired AI-P021-CONNECTIVITY evidence readable in
+            // historical runs, but do not require that legacy case before
+            // the current fixed model set is considered started.
+            "ai-service-connectivity" => AiModels.Select(model => model.CaseId),
             "skill-package" => SafeStepNames.Keys.Where(caseId => caseId.StartsWith("R2-", StringComparison.Ordinal)),
             _ => []
         };
@@ -1280,6 +1284,7 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             ["AI-P021-GPT-6-ASTRA"] = "AI 服务连通性 · GPT-6 Astra",
             ["AI-P021-GPT-6-SOL"] = "AI 服务连通性 · GPT-6 Sol",
             ["AI-P021-GPT-6-LUNA"] = "AI 服务连通性 · GPT-6 Luna",
+            ["AI-P021-DEEPSEEK"] = "AI 服务连通性 · DeepSeek Chat",
             ["A1-P016-ORCHESTRATION"] = "AI 只读命令编排",
             ["A1-P017-CONVERSATIONS"] = "会话列表读取",
             ["A1-P018-MESSAGES"] = "会话消息确认",

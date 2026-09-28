@@ -17,7 +17,7 @@ public sealed class BlackboxScheduleTests
         Assert.Equal("automated-suite.v1", BlackboxScheduleConstants.PlanId);
         Assert.Equal(BlackboxScenarioIds.FullCheckSuite, BlackboxScheduleConstants.ScenarioId);
         Assert.Equal(46, BlackboxCaseCatalog.AcceptanceSuiteCases.Count);
-        Assert.Equal(71, BlackboxCaseCatalog.FullCheckSuiteCases.Count);
+        Assert.Equal(72, BlackboxCaseCatalog.FullCheckSuiteCases.Count);
         Assert.Contains(BlackboxCaseCatalog.FullCheckSuiteCases, item => item.CaseId == "CC1-FIRST");
         Assert.Contains(BlackboxCaseCatalog.FullCheckSuiteCases, item => item.CaseId == "R2-P020-SKILL-PACKAGE");
     }

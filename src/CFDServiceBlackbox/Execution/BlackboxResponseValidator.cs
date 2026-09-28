@@ -231,7 +231,7 @@ public static class BlackboxResponseValidator
     }
 
     private static string SafeAiModel(string? value) =>
-        value is not null && value.Length <= 64 && Regex.IsMatch(value, @"\Agpt-[a-z0-9.-]+\z", RegexOptions.IgnoreCase)
+        value is not null && value.Length <= 64 && Regex.IsMatch(value, @"\A(?:gpt|deepseek)-[a-z0-9.-]+\z", RegexOptions.IgnoreCase)
             ? value.ToLowerInvariant()
             : value is null ? "absent" : "other";
 

@@ -34,6 +34,7 @@ public sealed class BlackboxResponseValidatorTests
     [InlineData("AI-P021-GPT-6-ASTRA", "gpt-6-astra", "low", 64)]
     [InlineData("AI-P021-GPT-6-SOL", "gpt-6-sol", "low", 64)]
     [InlineData("AI-P021-GPT-6-LUNA", "gpt-6-luna", "low", 64)]
+    [InlineData("AI-P021-DEEPSEEK", "deepseek-chat", null, 8)]
     public void Ai_connectivity_models_use_fixed_effort_requests_and_exact_model_validation(
         string caseId, string model, string? effort, int maxTokens)
     {
@@ -88,6 +89,17 @@ public sealed class BlackboxResponseValidatorTests
 
         Assert.Equal(BlackboxRunState.FAILED, result.State);
         Assert.Contains("completion_model=gpt-5.6-luna", result.Evidence ?? []);
+    }
+
+    [Fact]
+    public void Deepseek_completion_model_is_safe_to_expose_in_failure_evidence()
+    {
+        const string body = "event: response.completed\ndata: {\"response\":{\"model\":\"deepseek-reasoner\"}}\n\n";
+        var result = BlackboxResponseValidator.Validate("AI-P021-DEEPSEEK",
+            new BlackboxResponse(true, 200, "text/event-stream", body.Length, body));
+
+        Assert.Equal(BlackboxRunState.FAILED, result.State);
+        Assert.Contains("completion_model=deepseek-reasoner", result.Evidence ?? []);
     }
 
     [Fact]

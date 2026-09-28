@@ -48,7 +48,7 @@
 
 - 本轮修复状态门户聚合器和刷新链路：活动 full-check-suite 会纳入状态投影，按固定组件步骤即时显示 `HEALTHY`/`CHECKING`/`ATTENTION`；活动检查不使用 30 秒快照缓存，前端在存在 `CHECKING` 时每秒刷新。完整组件仍需覆盖全部固定步骤，未到达项继续检查中，未放宽正式 Command/AI 终态契约。状态门户聚合器测试 `87/87`、核心测试 `292/292`、前端 `125/125`、状态门户前端 `88/88`，Release 构建 `0` 警告/`0` 错误；真实一键批次已复核服务入口、安装更新、Agent/Command、Executor、AI 连通性和技能包为 HEALTHY，命令隔离与 AI 会话按真实证据为 ATTENTION。
 
-- 公开状态门户当前可读取 8 项检查。AI 连通性现固定检查 `gpt-5.6-sol`、`gpt-5.6-terra`、`gpt-5.6-luna`、`gpt-6-astra`、`gpt-6-sol`、`gpt-6-luna`，所有型号统一按 `reasoning.effort=low` 探测；完整批次由 66 变为 71 项。历史 run 中的 GPT-5.5 证据只作为旧记录保留，不再进入当前检测目录或模型卡片。Sub2API 部署端是否有自定义思考档位映射尚未核实，不得仅凭公开源码推断当前部署。
+- 公开状态门户当前可读取 8 项检查。AI 连通性现固定检查 `gpt-5.6-sol`、`gpt-5.6-terra`、`gpt-5.6-luna`、`gpt-6-astra`、`gpt-6-sol`、`gpt-6-luna` 和 `deepseek-chat`；GPT 型号按 `reasoning.effort=low` 探测，DeepSeek 使用不带 reasoning 字段的短探测；完整批次由 66 变为 72 项。历史 run 中的 GPT-5.5 证据只作为旧记录保留，不再进入当前检测目录或模型卡片。DeepSeek 是否被当前 Youngala 部署端映射为 `deepseek-chat` 仍需用用户在独立 Key 页面配置后的真实请求验证，不得仅凭静态代码宣布已连通。
 - 2026-09-22 最新独立 AI run `a38fca73-b6d5-4242-93aa-55db2746863e` 为 `FAILED + VERIFIED`：5.5、5.6 Sol/Terra/Luna 均 `PASSED`；Astra 收到 HTTP 200 与 SSE 完成事件，但完成帧的脱敏模型标识为 `gpt-5.6-luna`，与固定请求的 `gpt-6-astra` 不一致（`AI_RESPONSES_SCHEMA_INVALID`）。前一 run `8f894ae0-5273-43e3-9b6f-3d00f6f8fb51` 也在 Astra 模型校验处失败；更早的 `d540c5d5-c1d7-4368-a88c-a791fda76476` 在 Sol 30 秒窗口超时。不能把其他模型的完成响应写成 Astra 连通；当前代码新模型至少等待 90 秒、`low`，只保存限定格式的模型标识而非完整响应。
 - 完整检查、认证浏览器、AI 编排、WebSocket、Revit/Executor、只读 Command、业务 Oracle 和切流后持续验收仍按各自门禁分轨；一条轨道通过不能替代其他轨道。
 - 任何新的正式检查都必须使用唯一 `run_id`，串行、零自动重试、未知即停止；不得用历史 run 覆盖当前现场。

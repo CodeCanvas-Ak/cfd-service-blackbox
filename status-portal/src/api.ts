@@ -71,6 +71,7 @@ export const AI_MODELS = [
   { key: "gpt-6-astra", name: "GPT-6 Astra" },
   { key: "gpt-6-sol", name: "GPT-6 Sol" },
   { key: "gpt-6-luna", name: "GPT-6 Luna" },
+  { key: "deepseek-chat", name: "DeepSeek Chat" },
 ] as const;
 
 export type AiModelKey = (typeof AI_MODELS)[number]["key"];
