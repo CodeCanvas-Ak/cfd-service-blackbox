@@ -392,20 +392,32 @@ public sealed class BlackboxResponseValidatorTests
     }
 
     [Fact]
-    public void Protected_executor_checks_stop_when_online_heartbeat_is_stale()
+    public void Executor_status_uses_online_boolean_and_does_not_treat_connection_time_as_freshness()
     {
         var response = TestResponses.Json(200, """{"ok":true,"software":"Revit","executors":[{"online":true}],"software_version":"2019","executor_version":"2.0.11","last_seen_at":"2026-09-24T10:46:38+08:00","commands_version":1790217998}""");
 
         var result = BlackboxResponseValidator.Validate(
             "E3-P010-STATUS",
             response,
-            "2019",
-            requireFreshExecutorHeartbeat: true,
-            validationTimeUtc: new DateTimeOffset(2026, 9, 24, 13, 0, 0, TimeSpan.FromHours(8)).ToUniversalTime());
+            "2019");
 
-        Assert.Equal(BlackboxRunState.INCONCLUSIVE, result.State);
-        Assert.Equal("EXECUTOR_HEARTBEAT_STALE", result.Code);
-        Assert.Contains(result.Assertions, assertion => assertion.Name == "last_seen_at_fresh" && !assertion.Passed);
+        Assert.Equal(BlackboxRunState.PASSED, result.State);
+        Assert.DoesNotContain(result.Assertions, assertion => assertion.Name == "last_seen_at_fresh");
+        Assert.Contains(result.Assertions, assertion => assertion.Name == "executor_online" && assertion.Passed);
+        Assert.Contains(result.Assertions, assertion => assertion.Name == "last_seen_at_valid" && assertion.Passed);
+    }
+
+    [Fact]
+    public void Executor_status_rejects_offline_executor_even_when_connection_time_is_valid()
+    {
+        var response = TestResponses.Json(200, """{"ok":true,"software":"Revit","executors":[{"online":false}],"software_version":"2019","executor_version":"2.0.12","last_seen_at":"2026-09-28T09:00:00Z","commands_version":3}""");
+
+        var result = BlackboxResponseValidator.Validate("E3-P010-STATUS", response, "2019");
+
+        Assert.Equal(BlackboxRunState.FAILED, result.State);
+        Assert.Contains(result.Assertions, assertion => assertion.Name == "executor_online" && !assertion.Passed);
+        Assert.Contains(result.Assertions, assertion => assertion.Name == "last_seen_at_valid" && assertion.Passed);
+        Assert.DoesNotContain(result.Assertions, assertion => assertion.Name == "last_seen_at_fresh");
     }
 
     [Fact]
