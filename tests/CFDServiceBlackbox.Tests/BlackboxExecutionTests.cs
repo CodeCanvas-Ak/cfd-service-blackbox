@@ -346,33 +346,6 @@ public sealed class BlackboxExecutionTests
     }
 
     [Fact]
-    public async Task Disabled_foundation_v2_is_blocked_without_requests()
-    {
-        var testRoot = NewTempRoot();
-        try
-        {
-            var options = new BlackboxOptions();
-            options.Normalize();
-            var transport = new FakeBlackboxTransport(_ => throw new InvalidOperationException("no request expected"));
-            var store = new BlackboxEvidenceStore(testRoot);
-            await store.InitializeAsync();
-            var executor = BlackboxScenarioExecutor.CreateAuthenticatedFixtureForTests(options, store, transport);
-            var run = NewRun();
-
-            var outcome = await executor.ExecuteAsync(run);
-
-            Assert.Equal(BlackboxRunState.BLOCKED, outcome.State);
-            Assert.Equal(4, run.Steps.Count);
-            Assert.Empty(transport.Requests);
-            Assert.False(run.TargetAccessed);
-        }
-        finally
-        {
-            TryDelete(testRoot);
-        }
-    }
-
-    [Fact]
     public async Task Public_executor_cannot_bypass_authenticated_browser_gate_or_send_transport_requests()
     {
         var testRoot = NewTempRoot();

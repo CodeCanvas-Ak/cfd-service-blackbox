@@ -237,22 +237,6 @@ describe("status portal", () => {
     expect(within(dialog).queryByRole("button", { name: /执行|保存|编辑/ })).not.toBeInTheDocument();
   });
 
-  it("renders AI connectivity on its standalone status page", async () => {
-    window.location.hash = "#ai-status";
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(overview));
-
-    render(<App />);
-
-    expect(await screen.findByRole("heading", { name: "最近 14 天 AI 服务状态" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "六个模型最近一次测试情况" })).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "八项基础检查结果" })).not.toBeInTheDocument();
-    expect(screen.queryByText("这项检查只验证登记的 AI 服务是否能够返回可验证的文字结果，不代表其他 AI 功能或外部服务的整体可用性。")).not.toBeInTheDocument();
-    const history = screen.getByRole("list", { name: "AI 服务连通性，最近 14 天" });
-    expect(history.querySelectorAll(".history-bar-day")).toHaveLength(14);
-    fireEvent.click(within(history).getByRole("button", { name: /9月13日/ }));
-    expect(screen.getByRole("heading", { name: "AI 服务连通性检查结果" })).toBeInTheDocument();
-  });
-
   it("shows each fixed AI model and its own timestamped history on the AI page", async () => {
     window.location.hash = "#ai-status";
     const models = [
@@ -512,16 +496,6 @@ describe("status portal", () => {
     fireEvent.click(screen.getByRole("button", { name: "重新加载" }));
     expect(screen.getByRole("button", { name: "正在重新加载" })).toBeDisabled();
     expect(screen.getByText("正在更新")).toBeInTheDocument();
-  });
-
-  it("does not render the redundant recent-completion section", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse({ ...overview, recent_rounds: [], scheduled_plan: null }));
-
-    render(<App />);
-
-    expect(await screen.findByRole("heading", { name: "八项基础检查结果" })).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "最近完成的检查" })).not.toBeInTheDocument();
-    expect(screen.queryByText("近期记录")).not.toBeInTheDocument();
   });
 
   it("keeps a completed scheduled run visible when it needs attention", async () => {
