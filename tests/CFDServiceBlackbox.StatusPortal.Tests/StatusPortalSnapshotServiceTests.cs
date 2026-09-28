@@ -24,6 +24,28 @@ public sealed class StatusPortalSnapshotServiceTests
     }
 
     [Fact]
+    public async Task Snapshot_is_not_cached_while_any_public_check_is_checking()
+    {
+        var clock = new MutableClock(DateTimeOffset.Parse("2026-09-07T01:00:00Z"));
+        var active = new RunnerRunSource
+        {
+            RunId = "run-active",
+            ScenarioId = "service.blackbox.full-check-suite.v1",
+            State = "RUNNING",
+            StartedAtUtc = clock.GetUtcNow(),
+            Steps = [new RunnerStepSource { CaseId = "CC1-FIRST", State = "RUNNING" }],
+            Provenance = new RunnerProvenanceSource { RunOrigin = "MANUAL" }
+        };
+        var source = new CountingSource(TestSource.Create() with { ActiveRun = active });
+        var service = new StatusPortalSnapshotService(source, new StatusSnapshotAggregator(clock), clock);
+
+        await service.GetAsync(default);
+        await service.GetAsync(default);
+
+        Assert.Equal(2, source.CallCount);
+    }
+
+    [Fact]
     public async Task Source_failure_fails_closed_to_unknown_without_leaking_exception()
     {
         var clock = new MutableClock(DateTimeOffset.Parse("2026-09-07T01:00:00Z"));

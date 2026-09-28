@@ -147,6 +147,7 @@ public sealed class BlackboxScenarioExecutor
             return await ExecuteCommandConcurrencyAsync(run, cases, cancellationToken).ConfigureAwait(false);
 
         var outcomes = new List<BlackboxValidationResult>();
+        var isFullCheckSuite = IsFullCheckSuite(run.ScenarioId);
         IReadOnlyDictionary<string, string>? commandOutputFields = null;
         string? orchestrationConversationId = null;
         var conversationsBefore = new HashSet<string>(StringComparer.Ordinal);
@@ -160,7 +161,7 @@ public sealed class BlackboxScenarioExecutor
             var item = cases[caseIndex];
             cancellationToken.ThrowIfCancellationRequested();
 
-            if (outcomes.Any(outcome => outcome.State is BlackboxRunState.FAILED or BlackboxRunState.INCONCLUSIVE or BlackboxRunState.ERROR))
+            if (!isFullCheckSuite && outcomes.Any(outcome => outcome.State is BlackboxRunState.FAILED or BlackboxRunState.INCONCLUSIVE or BlackboxRunState.ERROR))
             {
                 var unknown = outcomes.Any(outcome => outcome.State is BlackboxRunState.INCONCLUSIVE or BlackboxRunState.ERROR);
                 var blocked = new BlackboxValidationResult(
@@ -179,7 +180,7 @@ public sealed class BlackboxScenarioExecutor
             // block through the dedicated concurrent transport so the suite
             // does not silently downgrade the two command requests to a
             // serial loop. The helper persists all four steps and returns its
-            // validations for the suite-level fail-closed gate below.
+            // validations as the command-isolation component result.
             if (string.Equals(item.CaseId, "CC1-PRE-STATUS", StringComparison.Ordinal))
             {
                 var concurrencyCases = cases.Skip(caseIndex).Take(CommandConcurrencyCasesCount).ToArray();
@@ -189,10 +190,12 @@ public sealed class BlackboxScenarioExecutor
                 caseIndex += CommandConcurrencyCasesCount - 1;
                 continue;
             }
-            var preconditionOutcomes = IsSuiteScenario(run.ScenarioId)
-                ? outcomes.Skip(BlackboxCaseCatalog.FoundationCases.Count)
-                : outcomes;
-            if (item.RequiresPreviousPassed && preconditionOutcomes.Any(outcome => outcome.State != BlackboxRunState.PASSED))
+            var preconditionFailed = isFullCheckSuite
+                ? !FullCheckPreconditionsPassed(item, run)
+                : (IsSuiteScenario(run.ScenarioId)
+                    ? outcomes.Skip(BlackboxCaseCatalog.FoundationCases.Count)
+                    : outcomes).Any(outcome => outcome.State != BlackboxRunState.PASSED);
+            if (item.RequiresPreviousPassed && preconditionFailed)
             {
                 var blocked = new BlackboxValidationResult(
                     BlackboxRunState.BLOCKED,
@@ -281,7 +284,9 @@ public sealed class BlackboxScenarioExecutor
                 _options.ExpectedSkillPackageSha256,
                 _options.ExpectedSkillPackageFileName,
                 _options.ExpectedSkillPackageContentType,
-                orchestrationConversationId);
+                orchestrationConversationId,
+                requireFreshExecutorHeartbeat: _transport is AuthenticatedBrowserTransport,
+                validationTimeUtc: DateTimeOffset.UtcNow);
             if (conversationBindingInvalid &&
                 string.Equals(item.CaseId, "A2-P017-CONVERSATIONS-AFTER", StringComparison.Ordinal))
                 validation = new BlackboxValidationResult(
@@ -354,6 +359,7 @@ public sealed class BlackboxScenarioExecutor
         if (cases.Count < CommandConcurrencyCasesCount)
             throw new ArgumentException("Command concurrency suite requires four registered cases.", nameof(cases));
         string? secondCommandId = _options.AiOrchestrationSecondCommandId;
+        var requireFreshExecutorHeartbeat = _transport is AuthenticatedBrowserTransport;
         for (var index = 0; index < 2; index++)
         {
             var item = cases[index];
@@ -364,7 +370,9 @@ public sealed class BlackboxScenarioExecutor
             run.TargetAccessed |= response.TransportSucceeded;
             var validation = BlackboxResponseValidator.Validate(
                 item.CaseId, response, _options.ExpectedRevitVersion,
-                expectedSecondCommandId: secondCommandId);
+                expectedSecondCommandId: secondCommandId,
+                requireFreshExecutorHeartbeat: requireFreshExecutorHeartbeat,
+                validationTimeUtc: DateTimeOffset.UtcNow);
             if (validation.State == BlackboxRunState.PASSED && index == 1 && string.IsNullOrWhiteSpace(secondCommandId) &&
                 !BlackboxResponseValidator.TryGetApprovedSecondCommandId(response, out secondCommandId))
                 validation = new BlackboxValidationResult(BlackboxRunState.BLOCKED,
@@ -985,4 +993,21 @@ public sealed class BlackboxScenarioExecutor
     private static bool IsSuiteScenario(string? scenarioId) =>
         string.Equals(scenarioId, BlackboxScenarioIds.AcceptanceSuite, StringComparison.OrdinalIgnoreCase) ||
         string.Equals(scenarioId, BlackboxScenarioIds.FullCheckSuite, StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsFullCheckSuite(string? scenarioId) =>
+        string.Equals(scenarioId, BlackboxScenarioIds.FullCheckSuite, StringComparison.OrdinalIgnoreCase);
+
+    private static bool FullCheckPreconditionsPassed(BlackboxCase item, BlackboxRunResult run)
+    {
+        var requiredCaseIds = item.CaseId switch
+        {
+            "C3-P012-EXECUTE" or "A2-P016-ORCHESTRATION" =>
+                new[] { "E3-P010-STATUS", "E3-P011-REGISTRY" },
+            _ => Array.Empty<string>()
+        };
+
+        return requiredCaseIds.All(caseId =>
+            run.Steps.FirstOrDefault(step => string.Equals(step.CaseId, caseId, StringComparison.Ordinal))?.State ==
+            BlackboxRunState.PASSED);
+    }
 }

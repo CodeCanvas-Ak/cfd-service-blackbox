@@ -165,8 +165,8 @@ ProofBoard 的回归趋势和基线对比是 `/api/runs` 已提交历史的派�
 
 除正式服务器场景外，`service.blackbox.ai-service-connectivity.v1` 登记了 Youngala
 `https://sub.youngala.com/v1/responses` 的只读连通性探测。探测固定使用
-`gpt-5.5`、`gpt-5.6-sol`、`gpt-5.6-terra`、`gpt-5.6-luna` 和 `gpt-6-astra` 与短文本“回复 OK”，禁用工具、联网、文件、图像和存储，串行、零重试；原 5.5 请求至少等待 30 秒，新增四个模型至少等待 90 秒。新增四模型统一使用官方支持的 `reasoning.effort=low` 作为 Sub2API 兼容探测档位（5.6 的官方最低档其实是 `none`）。任一模型未形成通过的终态，后续模型不继续发送，完整批次仍按原 fail-closed 规则处理。
-API Key 仅可通过本机 loopback 控制面配置，使用当前 Windows 用户 DPAPI 加密持久化在运行时目录，重启后由同一用户恢复；既不写入配置/运行证据，也不记录完整响应或 Prompt。清除接口同时清除内存值和持久化文件；无法解密或文件损坏时按未配置处理，结果通过既有运行状态映射为 `HEALTHY`、`ATTENTION` 或 `UNKNOWN`。
+`gpt-5.6-sol`、`gpt-5.6-terra`、`gpt-5.6-luna`、`gpt-6-astra`、`gpt-6-sol` 和 `gpt-6-luna` 与短文本“回复 OK”，禁用工具、联网、文件、图像和存储，串行、零重试；每个模型至少等待 90 秒，并统一使用 `reasoning.effort=low` 作为 Sub2API 兼容探测档位。任一模型未形成通过的终态，后续模型不继续发送，完整批次仍按原 fail-closed 规则处理。
+API Key 仅可通过本机 loopback 控制面配置，使用当前 Windows 用户 DPAPI 加密持久化在运行时目录，重启后由同一用户恢复；既不写入配置/运行证据，也不记录完整响应或 Prompt。单独运行该场景时仍按模型串行、零重试和未知即停止处理；完整检查批次则为每个模型保留自己的结果，不因其他组件或模型失败而跳过本模型。清除接口同时清除内存值和持久化文件；无法解密或文件损坏时按未配置处理，结果通过既有运行状态映射为 `HEALTHY`、`ATTENTION` 或 `UNKNOWN`。
 
 当前 Registry 共 12 个场景。suite 保留 46 项冻结兼容形状，仅用于历史证据读取、轨道展示和离线验证器；公开 Foundation 则按 2.0 方案独立为 4 项。增量统一映射到唯一 2.0 方案的 `PLAN2-*` requirement，并在 evidence v2 中保存 `requirement_id`。客户端不能创建 case、修改方法或替换路径。
 
@@ -188,20 +188,20 @@ Setup/ZIP 只在内存中流式检查 PE/ZIP 标记、大小、SHA-256 和响应
 
 ### `service.blackbox.executor-readonly.v3`
 
-- `E3-P010-STATUS`：Revit 2019、online Executor、有效 `last_seen_at` 和非零 `commands_version`；Executor 具体版本只作观察，不作为通过条件；不假设顶层 `online` 字段。
+- `E3-P010-STATUS`：Revit 2019、online Executor、有效且新鲜的 `last_seen_at` 和非零 `commands_version`；认证浏览器现场执行时，最后心跳超过 5 分钟按 `INCONCLUSIVE / EXECUTOR_HEARTBEAT_STALE` 处理，并停止后续只读 Command/AI 编排请求；Executor 具体版本只作观察，不作为通过条件；不假设顶层 `online` 字段。
 - `E3-P011-REGISTRY`：9 个 Addin 分组 / 66 个 online Command，固定只读 Command 为 registered、online、non-destructive，并包含可校验的 input/output schema。当前 API 的 `plugin_is_built_in=false` 且不返回 tier，因此来源和 tier 不由该自动轨道推断，仍由独立发布/人工轨道复核；显式返回非 `best` tier 时继续拒绝。
 
 请求统一发送 `X-Device-MAC` 与 `X-CFD-Client: floating-ui`。Runner 只保存计数和字段断言，不保存完整 Registry descriptor。
 
 ### `service.blackbox.command-readonly.v3`
 
-复用紧邻的 E3 前置；`C3-P012-EXECUTE` 只提交固定 `revit.Copilot.Context.GetCurrentDocumentInfoCommand` 与空 object args，等待上限 90 秒且不重试。响应必须满足 `ok=true`、`wait=true`、非空 request_id、`result.status=completed`、非空 `content[]`，并依据 Registry `output_schema` 验证字段直接位于 content item。模型是否未修改和字段业务值是否正确仍由独立 Revit Oracle 判定。
+复用紧邻的 E3 前置；只有 Executor 最近心跳新鲜时才提交固定 `revit.Copilot.Context.GetCurrentDocumentInfoCommand` 与空 object args，等待上限 90 秒且不重试。响应必须满足 `ok=true`、`wait=true`、非空 request_id、`result.status=completed`、非空 `content[]`，并依据 Registry `output_schema` 验证字段直接位于 content item。模型是否未修改和字段业务值是否正确仍由独立 Revit Oracle 判定。
 
 P0-13 未知 Command 等安全失败只由隔离 fixture 和外部受控证据覆盖；本 Runner 不新增任意 Command ID 或破坏性负例。
 
 ### `service.blackbox.command-concurrency.v1`
 
-先读取 Executor 状态与 Registry，冻结固定 `GetCurrentDocumentInfoCommand` 和第二个同时满足 online、registered、non-destructive、object schema、无必填输入的只读 Command；前置失败时两个执行请求均不发送。两个 `/api/commands/execute` 请求随后由同一个认证浏览器上下文在一次 page-side `Promise.all` 中近同时提交，避免两个 persistent-context 进程争用同一 Profile 后退化为串行；两个目标请求仍各自执行一次且不重试。响应分别要求 HTTP 200、`ok=true`、非空且不同的 `request_id`、`result.status=completed` 和非空 content。证据只保存请求号指纹和脱敏断言；任一请求失败不会把另一请求的终态改写为成功或失败。
+先读取 Executor 状态与 Registry，并要求 Executor 最近心跳不超过 5 分钟；冻结固定 `GetCurrentDocumentInfoCommand` 和第二个同时满足 online、registered、non-destructive、object schema、无必填输入的只读 Command；任一前置失败时两个执行请求均不发送。两个 `/api/commands/execute` 请求随后由同一个认证浏览器上下文在一次 page-side `Promise.all` 中近同时提交，避免两个 persistent-context 进程争用同一 Profile 后退化为串行；两个目标请求仍各自执行一次且不重试。响应分别要求 HTTP 200、`ok=true`、非空且不同的 `request_id`、`result.status=completed` 和非空 content。证据只保存请求号指纹和脱敏断言；任一请求失败不会把另一请求的终态改写为成功或失败。
 
 该自动化能够证明 Runner 近同时发出了两个固定请求、各响应终态独立且 request ID 未串用。产品侧是否真正避免两个 Command 同时进入 Revit 执行区，只有服务端返回可靠的开始/完成时间或等价协议字段时才能自动断言；当前不得仅凭客户端任务重叠或总耗时宣称“不重入 Revit”。
 
@@ -214,7 +214,7 @@ P0-13 未知 Command 等安全失败只由隔离 fixture 和外部受控证据�
 
 ### `service.blackbox.ai-command-orchestration.v1`
 
-本场景覆盖固定 AI → Command 编排：先通过 Executor/Registry 前置，再向固定 `/api/chat/stream` 发送测试消息。真实 Agent 允许先产生 `ai_plan` 或 assistant 流式分片；随后必须恰好两次 `command/run`，按固定顺序携带两个 Command ID，均返回 `status=completed`；流中必须形成 assistant 文本和 terminal，且 terminal 位于第二个 Command 之后。第三个 Command、retry、静默断流或错误后无 terminal 均失败。会话持久化与恢复不在本自动化场景内，改由认证浏览器人工轨道复核。第二个 Command 可由受控配置预先冻结；未配置时，执行器只从本次 Registry 响应中按完整条件筛选一个候选并冻结到当前 run，找不到候选时返回 `BLOCKED / SECOND_READONLY_COMMAND_NOT_APPROVED`，不得猜测或放宽条件。证据只保存顺序、计数、耗时、命令身份指纹和布尔结论，不保存 Prompt 或完整正文。
+本场景覆盖固定 AI → Command 编排：先通过 Executor/Registry 前置，再向固定 `/api/chat/stream` 发送测试消息。请求体与当前正式 Floating 实现一致，只发送 `message`，在已有会话时才附带 `conversation_id`，不注入历史版本的 `command_ids` 字段。真实 Agent 允许先产生 `ai_plan` 或 assistant 流式分片；随后必须恰好两次 `command/run`，按固定顺序携带两个 Command ID，均返回 `status=completed`；流中必须形成 assistant 文本和 terminal，且 terminal 位于第二个 Command 之后。第三个 Command、retry、静默断流或错误后无 terminal 均失败。会话持久化与恢复不在本自动化场景内，改由认证浏览器人工轨道复核。第二个 Command 可由受控配置预先冻结；未配置时，执行器只从本次 Registry 响应中按完整条件筛选一个候选并冻结到当前 run，找不到候选时返回 `BLOCKED / SECOND_READONLY_COMMAND_NOT_APPROVED`，不得猜测或放宽条件。证据只保存顺序、计数、耗时、命令身份指纹和布尔结论，不保存 Prompt 或完整正文。
 
 ### `service.blackbox.revit-command-skill-package.v1`
 

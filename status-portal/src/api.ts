@@ -65,11 +65,12 @@ export interface StatusHistoryRunCheck {
 }
 
 export const AI_MODELS = [
-  { key: "gpt-5.5", name: "GPT-5.5" },
   { key: "gpt-5.6-sol", name: "GPT-5.6 Sol" },
   { key: "gpt-5.6-terra", name: "GPT-5.6 Terra" },
   { key: "gpt-5.6-luna", name: "GPT-5.6 Luna" },
   { key: "gpt-6-astra", name: "GPT-6 Astra" },
+  { key: "gpt-6-sol", name: "GPT-6 Sol" },
+  { key: "gpt-6-luna", name: "GPT-6 Luna" },
 ] as const;
 
 export type AiModelKey = (typeof AI_MODELS)[number]["key"];

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { getStatusOverview, type StatusOverview } from "./api";
 
 const REFRESH_INTERVAL_MS = 30_000;
+const ACTIVE_REFRESH_INTERVAL_MS = 1_000;
 
 export interface OverviewQuery {
   data: StatusOverview | null;
@@ -17,6 +18,7 @@ export function useStatusOverview(): OverviewQuery {
   const [initialLoading, setInitialLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const activeRequest = useRef<AbortController | null>(null);
+  const hasCheckingState = data?.state === "CHECKING" || data?.checks.some((check) => check.state === "CHECKING") === true;
 
   const refresh = useCallback(async () => {
     activeRequest.current?.abort();
@@ -47,12 +49,13 @@ export function useStatusOverview(): OverviewQuery {
 
   useEffect(() => {
     void refresh();
-    const timer = window.setInterval(() => void refresh(), REFRESH_INTERVAL_MS);
+    const interval = hasCheckingState ? ACTIVE_REFRESH_INTERVAL_MS : REFRESH_INTERVAL_MS;
+    const timer = window.setInterval(() => void refresh(), interval);
     return () => {
       window.clearInterval(timer);
       activeRequest.current?.abort();
     };
-  }, [refresh]);
+  }, [hasCheckingState, refresh]);
 
   return { data, error, initialLoading, refreshing, refresh };
 }

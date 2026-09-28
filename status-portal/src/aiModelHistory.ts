@@ -16,6 +16,16 @@ export function modelHistoryRuns(runs: StatusHistoryRun[], key: AiModelKey): Sta
   });
 }
 
+export function latestModelResult(runs: StatusHistoryRun[], key: AiModelKey): StatusHistoryRun | null {
+  return modelHistoryRuns(runs, key)
+    .filter((run) => run.state === "HEALTHY" || run.state === "ATTENTION")
+    .sort((first, second) => {
+      const firstTime = Date.parse(first.ended_at_utc ?? first.started_at_utc ?? "");
+      const secondTime = Date.parse(second.ended_at_utc ?? second.started_at_utc ?? "");
+      return secondTime - firstTime;
+    })[0] ?? null;
+}
+
 function dayState(states: PublicState[]): PublicState {
   if (states.includes("ATTENTION") || (states.includes("HEALTHY") && states.includes("UNKNOWN"))) return "ATTENTION";
   if (states.includes("CHECKING")) return "CHECKING";

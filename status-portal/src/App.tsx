@@ -11,7 +11,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { AI_MODELS, CHECK_KEYS, getQuickTestRun, getQuickTestStatus, QuickTestApiError, startQuickTest, type AiModelKey, type CheckKey, type CheckSummary, type StatusHistoryDay, type StatusHistoryRun, type StatusOverview } from "./api";
-import { modelHistoryDays, modelHistoryRuns } from "./aiModelHistory";
+import { latestModelResult, modelHistoryDays, modelHistoryRuns } from "./aiModelHistory";
 import { CheckDetailDialog } from "./components/CheckDetailDialog";
 import {
   AuthenticationDetailDialog,
@@ -23,6 +23,35 @@ import { PortalSkeleton } from "./components/PortalSkeleton";
 import { StateMark } from "./components/StateMark";
 import { checkSourceLabel, CHECK_NAMES, formatDateTime, STATE_PRESENTATION, toShanghaiDateKey } from "./statusPresentation";
 import { useStatusOverview } from "./useStatusOverview";
+
+const QUICK_TEST_POLL_INTERVAL_MS = 1_000;
+const QUICK_TEST_MAX_POLL_ATTEMPTS = 10 * 60;
+const QUICK_TEST_TERMINAL_STATES = new Set([
+  "PASSED",
+  "FAILED",
+  "BLOCKED",
+  "INCONCLUSIVE",
+  "ERROR",
+  "CANCELLED",
+  "INTERRUPTED",
+]);
+
+export function isTerminalQuickTestState(state: unknown): boolean {
+  return QUICK_TEST_TERMINAL_STATES.has(String(state ?? "").trim().toUpperCase());
+}
+
+export async function waitForQuickTestTerminal(
+  started: Awaited<ReturnType<typeof startQuickTest>>,
+  readRun: (runId: string) => Promise<Awaited<ReturnType<typeof getQuickTestRun>>> = getQuickTestRun,
+  wait: (delayMs: number) => Promise<void> = (delayMs) => new Promise((resolve) => window.setTimeout(resolve, delayMs)),
+): Promise<{ run: Awaited<ReturnType<typeof getQuickTestRun>>; terminal: boolean }> {
+  let current = started;
+  for (let attempt = 0; attempt < QUICK_TEST_MAX_POLL_ATTEMPTS && !isTerminalQuickTestState(current.state); attempt += 1) {
+    await wait(QUICK_TEST_POLL_INTERVAL_MS);
+    current = await readRun(started.run_id);
+  }
+  return { run: current, terminal: isTerminalQuickTestState(current.state) };
+}
 
 const UNKNOWN_CHECK = (key: CheckKey): CheckSummary => ({
   key,
@@ -142,21 +171,23 @@ function AiStatusPage({ check, stale, onRefresh, refreshing, onQuickTest, quickT
 }) {
   const [selectedDay, setSelectedDay] = useState<StatusHistoryDay | null>(null);
   const [selectedModel, setSelectedModel] = useState<{ key: AiModelKey; day: StatusHistoryDay } | null>(null);
-  const state = stale ? "UNKNOWN" : check.state;
   const days = check.history_days ?? [];
   const closeDay = useCallback(() => setSelectedDay(null), []);
   const closeModelDay = useCallback(() => setSelectedModel(null), []);
   const models = AI_MODELS.map((definition) => ({
     ...definition,
-    state: check.models?.find((model) => model.key === definition.key)?.state ?? "UNKNOWN",
+    currentState: check.models?.find((model) => model.key === definition.key)?.state ?? "UNKNOWN",
+    runs: modelHistoryRuns(historyRuns ?? [], definition.key),
     days: modelHistoryDays(days, historyRuns ?? [], definition.key),
+  })).map((model) => ({
+    ...model,
+    latestResult: latestModelResult(historyRuns ?? [], model.key),
+  })).map((model) => ({
+    ...model,
+    state: model.latestResult?.state ?? model.currentState,
   }));
   const selectedModelRow = models.find((model) => model.key === selectedModel?.key);
   const hasResult = Boolean(check.checked_at_utc);
-  const headline = stale ? "暂时无法确认 AI 服务状态" : !hasResult ? "尚未测试 AI 服务" : STATE_PRESENTATION[state].label;
-  const summary = stale
-    ? "状态服务暂时不可用，页面保留为不可确认状态。"
-    : check.reason || "AI 服务连通性检查已完成。";
   return (
     <div className="portal-shell">
       <SiteHeader
@@ -168,36 +199,51 @@ function AiStatusPage({ check, stale, onRefresh, refreshing, onQuickTest, quickT
       />
       <main className="portal-main ai-status-page">
         <a className="back-link" href="/">← 返回服务状态</a>
-        <section className={`status-hero status-hero--${STATE_PRESENTATION[state].tone}`} aria-labelledby="ai-status-title">
-          <div className="hero-copy">
-            <p className="eyebrow">AI 服务连通性</p>
-            <StateMark state={state} labelOverride={!stale && !hasResult ? "尚未测试" : undefined} />
-            <h1 id="ai-status-title">{headline}</h1>
-            <p>{summary}</p>
-          </div>
-          <dl className="freshness-panel">
-            <div><dt>最近检查</dt><dd>{formatDateTime(check.checked_at_utc)}</dd></div>
-            <div><dt>检查来源</dt><dd>完整自动化检查</dd></div>
-          </dl>
-        </section>
         {stale ? (
           <div className="stale-notice" role="alert">
             <span>当前无法确认最新状态，页面正保留上一次记录。</span>
             <button type="button" onClick={onRefresh} disabled={refreshing}><RotateCcw aria-hidden="true" size={15} />{refreshing ? "正在重试" : "立即重试"}</button>
           </div>
         ) : null}
-        <section className="ai-history-section" aria-labelledby="ai-models-title">
+        <section className="latest-checks-section ai-latest-models-section" aria-labelledby="ai-latest-models-title">
           <div className="section-heading">
-            <div><p className="eyebrow">逐模型结果</p><h2 id="ai-models-title">五个模型的检查结果</h2><p className="section-note">每个模型独立显示最近结果和历史；灰色表示该次没有可验证的模型结果。</p></div>
+             <div><p className="eyebrow">各项最近有效结果</p><h2 id="ai-latest-models-title">六个模型最近一次测试情况</h2><p className="section-note">显示每个模型最近一次已形成终态的测试；未执行的新批次不会覆盖已有结果。</p></div>
+          </div>
+          <div className="latest-check-list ai-model-latest-list">
+            {models.map((model) => (
+              <div key={model.key} className="ai-model-latest-row">
+                <span className="latest-check-copy"><strong>{model.name}</strong></span>
+                <span className="latest-check-meta">
+                  <span>{formatDateTime(model.latestResult?.ended_at_utc ?? model.latestResult?.started_at_utc)}</span>
+                  <StateMark
+                    state={stale ? "UNKNOWN" : model.latestResult?.state ?? model.currentState}
+                    compact
+                    labelOverride={!stale && !model.latestResult && !hasResult ? "尚未测试" : undefined}
+                  />
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
+        <section className="ai-history-section" aria-labelledby="ai-model-history-title">
+          <div className="section-heading">
+             <div><p className="eyebrow">模型每日状态</p><h2 id="ai-model-history-title">六个模型的每日状态历史</h2><p className="section-note">每日状态按模型独立保留；每天内部按每次测试细分；点击日期查看当天记录。</p></div>
           </div>
           <ol className="ai-model-list">
             {models.map((model) => (
               <li key={model.key} aria-label={model.name}>
                 <div className="ai-model-current">
-                  <strong>{model.name}</strong>
-                  <StateMark state={stale ? "UNKNOWN" : model.state} compact labelOverride={!stale && !hasResult ? "尚未测试" : undefined} />
+                  <div className="ai-model-current-copy">
+                    <strong>{model.name}</strong>
+                    <span className="ai-model-latest">最近测试：{formatDateTime(model.latestResult?.ended_at_utc ?? model.latestResult?.started_at_utc)}</span>
+                  </div>
+                  <StateMark
+                    state={stale ? "UNKNOWN" : model.latestResult?.state ?? model.currentState}
+                    compact
+                    labelOverride={!stale && !model.latestResult && !hasResult ? "尚未测试" : undefined}
+                  />
                 </div>
-                <HistoryBar days={model.days} stale={stale} label={model.name} heading="状态历史" onDayClick={(day) => setSelectedModel({ key: model.key, day })} />
+                <HistoryBar days={model.days} segments={model.runs} stale={stale} label={model.name} heading="状态历史" onDayClick={(day) => setSelectedModel({ key: model.key, day })} />
               </li>
             ))}
           </ol>
@@ -405,15 +451,12 @@ export function App() {
       const started = await startQuickTest();
       setQuickTestCooldownUntil(Date.now() + 5 * 60 * 1000);
       setQuickTestState("running");
-      let current = started;
-      for (let attempt = 0; attempt < 180; attempt += 1) {
-        const state = String(current.state ?? "").toUpperCase();
-        if (state && !["PENDING", "RUNNING", "CHECKING", "QUEUED"].includes(state)) break;
-        await new Promise((resolve) => window.setTimeout(resolve, 1000));
-        current = await getQuickTestRun(started.run_id);
+      const result = await waitForQuickTestTerminal(started);
+      if (result.terminal) {
+        setQuickTestMessage(result.run.state === "PASSED" ? "一键测试已完成，最近状态已更新。" : "一键测试已完成，请查看最新状态。" );
+      } else {
+        setQuickTestMessage("一键测试仍在后台进行，当前结果尚未形成终态；页面会继续更新状态。" );
       }
-      const finalState = String(current.state ?? "").toUpperCase();
-      setQuickTestMessage(finalState === "PASSED" ? "一键测试已完成，最近状态已更新。" : "一键测试已完成，请查看最新状态。" );
       await refresh();
     } catch (requestError) {
       if (requestError instanceof QuickTestApiError && requestError.status === 429) {

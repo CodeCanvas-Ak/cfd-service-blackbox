@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CHECK_KEYS, type CheckDetail, type StatusOverview } from "./api";
-import { App } from "./App";
+import { App, isTerminalQuickTestState, waitForQuickTestTerminal } from "./App";
 
 const historyDays = Array.from({ length: 14 }, (_, index) => ({
   date: `2026-09-${String(index + 1).padStart(2, "0")}`,
@@ -102,6 +102,33 @@ const detail: CheckDetail = {
     },
   ],
 };
+
+describe("quick-test lifecycle", () => {
+  it("only treats explicit backend terminal states as complete", () => {
+    expect(isTerminalQuickTestState("RUNNING")).toBe(false);
+    expect(isTerminalQuickTestState("PENDING")).toBe(false);
+    expect(isTerminalQuickTestState("INCONCLUSIVE")).toBe(true);
+    expect(isTerminalQuickTestState("FAILED")).toBe(true);
+  });
+
+  it("keeps polling beyond the previous three-minute cutoff", async () => {
+    let readCount = 0;
+    const result = await waitForQuickTestTerminal(
+      { run_id: "run-1", state: "RUNNING" },
+      async () => {
+        readCount += 1;
+        return { run_id: "run-1", state: readCount >= 181 ? "INCONCLUSIVE" : "RUNNING" };
+      },
+      async () => undefined,
+    );
+
+    expect(readCount).toBe(181);
+    expect(result).toEqual({
+      terminal: true,
+      run: { run_id: "run-1", state: "INCONCLUSIVE" },
+    });
+  });
+});
 
 const installUpdateDetail: CheckDetail = {
   key: "install-update",
@@ -217,7 +244,7 @@ describe("status portal", () => {
     render(<App />);
 
     expect(await screen.findByRole("heading", { name: "最近 14 天 AI 服务状态" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "最近检查未发现异常" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "六个模型最近一次测试情况" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "八项基础检查结果" })).not.toBeInTheDocument();
     expect(screen.queryByText("这项检查只验证登记的 AI 服务是否能够返回可验证的文字结果，不代表其他 AI 功能或外部服务的整体可用性。")).not.toBeInTheDocument();
     const history = screen.getByRole("list", { name: "AI 服务连通性，最近 14 天" });
@@ -229,11 +256,12 @@ describe("status portal", () => {
   it("shows each fixed AI model and its own timestamped history on the AI page", async () => {
     window.location.hash = "#ai-status";
     const models = [
-      { key: "gpt-5.5" as const, name: "GPT-5.5", state: "HEALTHY" as const },
       { key: "gpt-5.6-sol" as const, name: "GPT-5.6 Sol", state: "HEALTHY" as const },
       { key: "gpt-5.6-terra" as const, name: "GPT-5.6 Terra", state: "HEALTHY" as const },
       { key: "gpt-5.6-luna" as const, name: "GPT-5.6 Luna", state: "HEALTHY" as const },
       { key: "gpt-6-astra" as const, name: "GPT-6 Astra", state: "ATTENTION" as const },
+      { key: "gpt-6-sol" as const, name: "GPT-6 Sol", state: "HEALTHY" as const },
+      { key: "gpt-6-luna" as const, name: "GPT-6 Luna", state: "HEALTHY" as const },
     ];
     const aiOverview: StatusOverview = {
       ...overview,
@@ -248,7 +276,7 @@ describe("status portal", () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(aiOverview));
     render(<App />);
 
-    expect(await screen.findByRole("heading", { name: "五个模型的检查结果" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "六个模型最近一次测试情况" })).toBeInTheDocument();
     for (const model of models) {
       const row = screen.getByRole("listitem", { name: model.name });
       expect(within(row).getByText(model.name)).toBeInTheDocument();
@@ -262,6 +290,43 @@ describe("status portal", () => {
     const dialog = screen.getByRole("dialog", { name: /9月7日/ });
     expect(within(dialog).getByRole("heading", { name: "GPT-6 Astra检查结果" })).toBeInTheDocument();
     expect(within(dialog).getByText("1 次运行")).toBeInTheDocument();
+  });
+
+  it("shows each model's latest terminal result when the newest batch skipped AI", async () => {
+    window.location.hash = "#ai-status";
+    const unknownModels = [
+      { key: "gpt-5.6-sol" as const, name: "GPT-5.6 Sol", state: "UNKNOWN" as const },
+      { key: "gpt-5.6-terra" as const, name: "GPT-5.6 Terra", state: "UNKNOWN" as const },
+      { key: "gpt-5.6-luna" as const, name: "GPT-5.6 Luna", state: "UNKNOWN" as const },
+      { key: "gpt-6-astra" as const, name: "GPT-6 Astra", state: "UNKNOWN" as const },
+      { key: "gpt-6-sol" as const, name: "GPT-6 Sol", state: "UNKNOWN" as const },
+      { key: "gpt-6-luna" as const, name: "GPT-6 Luna", state: "UNKNOWN" as const },
+    ];
+    const healthyModels = unknownModels.map((model) => ({ ...model, state: "HEALTHY" as const }));
+    const aiOverview: StatusOverview = {
+      ...overview,
+      checks: overview.checks.map((check) => check.key === "ai-service-connectivity"
+        ? { ...check, state: "ATTENTION", checked_at_utc: "2026-09-07T02:00:00Z", models: unknownModels } : check),
+      history_runs: [
+        {
+          started_at_utc: "2026-09-07T01:59:00Z", ended_at_utc: "2026-09-07T02:00:00Z", state: "ATTENTION",
+          checks: [{ key: "ai-service-connectivity", name: "AI 服务连通性", state: "UNKNOWN", models: unknownModels }],
+        },
+        {
+          started_at_utc: "2026-09-06T10:00:00Z", ended_at_utc: "2026-09-06T10:01:00Z", state: "HEALTHY",
+          checks: [{ key: "ai-service-connectivity", name: "AI 服务连通性", state: "HEALTHY", models: healthyModels }],
+        },
+      ],
+    };
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(aiOverview));
+
+    render(<App />);
+
+    const sol = await screen.findByRole("listitem", { name: "GPT-5.6 Sol" });
+    expect(within(sol).getByText("正常")).toBeInTheDocument();
+    expect(within(sol).getByText(/最近测试：2026\/09\/06/)).toBeInTheDocument();
+    const astra = screen.getByRole("listitem", { name: "GPT-6 Astra" });
+    expect(within(astra).getByText("正常")).toBeInTheDocument();
   });
 
   it("reveals business check contents from a compact chain without exposing technical assertions", async () => {

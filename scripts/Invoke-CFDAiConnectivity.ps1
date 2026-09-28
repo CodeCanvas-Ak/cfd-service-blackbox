@@ -71,11 +71,12 @@ try {
         default { 'UNKNOWN' }
     }
     $models = @{
-        'AI-P021-CONNECTIVITY' = 'gpt-5.5'
         'AI-P021-GPT-5-6-SOL' = 'gpt-5.6-sol'
         'AI-P021-GPT-5-6-TERRA' = 'gpt-5.6-terra'
         'AI-P021-GPT-5-6-LUNA' = 'gpt-5.6-luna'
         'AI-P021-GPT-6-ASTRA' = 'gpt-6-astra'
+        'AI-P021-GPT-6-SOL' = 'gpt-6-sol'
+        'AI-P021-GPT-6-LUNA' = 'gpt-6-luna'
     }
     $modelResults = @($run.steps | Where-Object { $models.ContainsKey([string]$_.case_id) } | ForEach-Object {
         [pscustomobject]@{ model = $models[[string]$_.case_id]; state = $_.state }

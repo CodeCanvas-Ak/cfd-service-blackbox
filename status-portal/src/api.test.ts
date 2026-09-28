@@ -127,13 +127,14 @@ describe("public API client", () => {
     });
   });
 
-  it("accepts only the five fixed AI model states in current and historical results", async () => {
+  it("accepts only the six fixed AI model states in current and historical results", async () => {
     const models = [
-      { key: "gpt-5.5", name: "GPT-5.5", state: "HEALTHY" },
       { key: "gpt-5.6-sol", name: "GPT-5.6 Sol", state: "HEALTHY" },
       { key: "gpt-5.6-terra", name: "GPT-5.6 Terra", state: "HEALTHY" },
       { key: "gpt-5.6-luna", name: "GPT-5.6 Luna", state: "HEALTHY" },
       { key: "gpt-6-astra", name: "GPT-6 Astra", state: "ATTENTION" },
+      { key: "gpt-6-sol", name: "GPT-6 Sol", state: "HEALTHY" },
+      { key: "gpt-6-luna", name: "GPT-6 Luna", state: "HEALTHY" },
     ];
     const payload = {
       ...validOverview(),

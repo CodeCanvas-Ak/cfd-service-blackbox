@@ -28,16 +28,17 @@ public static class BlackboxCaseCatalog
     private static BlackboxRequest Get(string path, BlackboxOptions options, BlackboxAuthority authority = BlackboxAuthority.ApprovedFqdn) =>
         new(HttpMethod.Get, path, null, false, options.RequestTimeoutSeconds, Authority: authority);
 
-    // Keep the original case ID for historical evidence. Each additional model
-    // has its own terminal result while sharing the same fixed, no-tool probe.
+    // Each registered model has its own terminal result while sharing the same
+    // fixed, no-tool probe.
     public static IReadOnlyDictionary<string, (string Model, string? Effort)> AiConnectivityModels { get; } =
         new Dictionary<string, (string, string?)>(StringComparer.Ordinal)
         {
-            ["AI-P021-CONNECTIVITY"] = ("gpt-5.5", null),
             ["AI-P021-GPT-5-6-SOL"] = ("gpt-5.6-sol", "low"),
             ["AI-P021-GPT-5-6-TERRA"] = ("gpt-5.6-terra", "low"),
             ["AI-P021-GPT-5-6-LUNA"] = ("gpt-5.6-luna", "low"),
-            ["AI-P021-GPT-6-ASTRA"] = ("gpt-6-astra", "low")
+            ["AI-P021-GPT-6-ASTRA"] = ("gpt-6-astra", "low"),
+            ["AI-P021-GPT-6-SOL"] = ("gpt-6-sol", "low"),
+            ["AI-P021-GPT-6-LUNA"] = ("gpt-6-luna", "low")
         };
 
     public static IReadOnlyList<BlackboxCase> AiConnectivityCases { get; } =
@@ -54,9 +55,7 @@ public static class BlackboxCaseCatalog
                     stream = false,
                     reasoning = entry.Value.Effort is null ? null : new { effort = entry.Value.Effort }
                 }, new JsonSerializerOptions { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull }),
-                // New model routes get a larger, still finite observation
-                // window; the original 5.5 contract keeps its 30s floor.
-                false, Math.Max(o.RequestTimeoutSeconds, entry.Value.Effort is null ? 30 : 90),
+                false, Math.Max(o.RequestTimeoutSeconds, 90),
                 CaptureBody: true, Authority: BlackboxAuthority.ApprovedAiService),
             o => o.HasAiConnectivityAccess,
             "AI_CONNECTIVITY_NOT_CONFIGURED", "未登记 Youngala Responses 入口或未启用 AI 连通性测试。"))
@@ -158,7 +157,7 @@ public static class BlackboxCaseCatalog
         .. ExecutorReadOnlyCases,
         new("A2-P016-ORCHESTRATION", HttpMethod.Post, "/api/chat/stream", "AI 对话串行编排两个只读 Command",
             o => new BlackboxRequest(HttpMethod.Post, "/api/chat/stream",
-                $"{{\"message\":\"仅按以下顺序执行两个只读 Revit Command：第一步 {BlackboxScenarioIds.ReadOnlyCommandId}，第二步 {o.AiOrchestrationSecondCommandId ?? "__SECOND_COMMAND_ID__"}。两个命令均使用空对象参数。不得调用第三个 Revit Command，不得修改模型。完成后简要总结文档和活动视图信息。\",\"command_ids\":[\"{BlackboxScenarioIds.ReadOnlyCommandId}\",\"{o.AiOrchestrationSecondCommandId ?? "__SECOND_COMMAND_ID__"}\"]}}",
+                $"{{\"message\":\"仅按以下顺序执行两个只读 Revit Command：第一步 {BlackboxScenarioIds.ReadOnlyCommandId}，第二步 {o.AiOrchestrationSecondCommandId ?? "__SECOND_COMMAND_ID__"}。两个命令均使用空对象参数。不得调用第三个 Revit Command，不得修改模型。完成后简要总结文档和活动视图信息。\"}}",
                 true, Math.Max(o.RequestTimeoutSeconds, 180), IncludeFloatingClientHeader: true),
             o => o.AllowAiCommandOrchestration,
             "SECOND_READONLY_COMMAND_NOT_APPROVED", "未登记第二个满足条件的只读 Command；本轮未发送 AI 请求。", true)
@@ -202,7 +201,7 @@ public static class BlackboxCaseCatalog
             "ACCEPTANCE_SUITE_FIXED_READ_ONLY", true,
             [BlackboxScenarioIds.Foundation, BlackboxScenarioIds.ReleaseContract, BlackboxScenarioIds.ExecutorReadOnly, BlackboxScenarioIds.CommandReadOnly], true),
         Scenario(BlackboxScenarioIds.FullCheckSuite, "正式服务器完整检查批次 v1", "Foundation、Release、Executor、Command 隔离、AI 与技能包",
-            "固定主线、命令隔离和三项公开检查由一个 run_id 统一编排；除命令隔离阶段按协议并发发出两个请求外，其余阶段严格串行。每次运行都记录八项公开检查对应步骤，未执行阶段明确为 BLOCKED。SSE 负例和认证浏览器 UI 仍保持独立轨道。", FullCheckSuiteCases,
+            "八项公开检查由一个 run_id 统一编排并按组件独立执行；某一组件失败不阻断其他组件，组件内部仍遵守固定前置、串行请求、零自动重试和未知即停止。命令隔离阶段按协议并发发出两个请求，SSE 负例和认证浏览器 UI 仍保持独立轨道。", FullCheckSuiteCases,
             ["P0-01","P0-02","P0-03","P0-04","P0-05","P0-06","P0-07","P0-08","P0-09","P0-10","P0-11","P0-12","PLAN2-AI-01","PLAN2-6.4","PLAN2-6.5","P0-20"],
             "FULL_CHECK_SUITE_FIXED_READ_ONLY", true,
             [BlackboxScenarioIds.Foundation, BlackboxScenarioIds.ReleaseContract, BlackboxScenarioIds.ExecutorReadOnly, BlackboxScenarioIds.CommandReadOnly,
@@ -236,7 +235,7 @@ public static class BlackboxCaseCatalog
             AgentCommandSurfaceCases,
             ["PLAN2-6.3", "PLAN2-9.1"],
             "AGENT_COMMAND_SURFACE_V1_FIXED_READ_ONLY", requiresAuthenticatedBrowserSession: true),
-        Scenario(BlackboxScenarioIds.AiConnectivity, "AI 服务连通性", "Youngala Responses API 五个固定模型连通性",
+        Scenario(BlackboxScenarioIds.AiConnectivity, "AI 服务连通性", "Youngala Responses API 六个固定模型连通性",
             "仅发送固定短文本，验证 API Key、模型路由与 Responses 请求链路；禁用工具、联网、文件和图像能力。",
             AiConnectivityCases, ["PLAN2-AI-01"], "AI_CONNECTIVITY_RESPONSES_READ_ONLY")
     ];
