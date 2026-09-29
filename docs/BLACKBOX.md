@@ -149,6 +149,12 @@ ProofBoard 的回归趋势和基线对比是 `/api/runs` 已提交历史的派�
 
 `scripts/Invoke-CFDWebSocketProbe.ps1` 是单独的固定协议工具，不属于 HTTP 场景或 monitor profile。它只允许 canonical `ws://XZA000766616.lhwork.net/ws/executor/` 与 `ws://XZA000766616.lhwork.net/ws/client/` 两个路径；可记录升级、受控认证、协议版本、关闭码/类别、服务端错误码、online/offline/reconnect 顺序、重复会话与状态串用。认证 JSON 只允许位于已忽略的 `runtime/websocket-auth/`，拒绝链接，正文只在内存中使用，发送和接收均受超时约束；认证成功但缺少安全协议版本不能判为通过。工具实现和假传输自测并不构成现场执行；当前仍无可据此宣称的现场 WebSocket 认证/恢复结论。
 
+### Executor 在线状态与时间字段语义
+
+正式 Executor HTTP 状态契约不提供 heartbeat、renew、ACK 或基于 TTL 的在线租约。当前在线事实只由连接状态的 `online` 布尔字段决定：连接存在且服务端报告 `online=true` 才可继续检查；连接断开或报告 `online=false` 时必须保持 fail-closed。`last_seen_at` 表示该 Executor 连接建立时间，仅用于展示和可解析性校验，不表示最后活动时间，也不能与当前时间比较来判断 freshness。Runner 不生成 `EXECUTOR_HEARTBEAT_STALE`，也不会因为连接建立时间较早而阻断后续步骤。
+
+独立 WebSocket 探测器只观察登记的升级、认证、online/offline/reconnect、关闭和重复会话事件；它不是正式 Executor HTTP 状态的 renew/fencing 实现。除非服务端另行发布并登记协议，Runner 不伪造 heartbeat、ACK、TTL 或旧连接 fencing，也不修改官方客户端 DLL。
+
 ## 当前登记场景
 
 除正式服务器场景外，`service.blackbox.ai-service-connectivity.v1` 登记了 Youngala
@@ -176,7 +182,7 @@ Setup/ZIP 只在内存中流式检查 PE/ZIP 标记、大小、SHA-256 和响应
 
 ### `service.blackbox.executor-readonly.v3`
 
-- `E3-P010-STATUS`：Revit 2019、online Executor、有效且新鲜的 `last_seen_at` 和非零 `commands_version`；认证浏览器现场执行时，最后心跳超过 5 分钟按 `INCONCLUSIVE / EXECUTOR_HEARTBEAT_STALE` 处理，并停止后续只读 Command/AI 编排请求；Executor 具体版本只作观察，不作为通过条件；不假设顶层 `online` 字段。
+- `E3-P010-STATUS`：Revit 2019、online Executor、可解析的连接建立时间和非零 `commands_version`；`last_seen_at` 不参与 freshness 判定，Executor 具体版本只作观察，不作为通过条件；不假设顶层 `online` 字段。
 - `E3-P011-REGISTRY`：9 个 Addin 分组 / 66 个 online Command，固定只读 Command 为 registered、online、non-destructive，并包含可校验的 input/output schema。当前 API 的 `plugin_is_built_in=false` 且不返回 tier，因此来源和 tier 不由该自动检查推断，仍由独立发布来源复核；显式返回非 `best` tier 时继续拒绝。
 
 请求统一发送 `X-Device-MAC` 与 `X-CFD-Client: floating-ui`。Runner 只保存计数和字段断言，不保存完整 Registry descriptor。

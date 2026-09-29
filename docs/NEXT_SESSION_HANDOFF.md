@@ -60,13 +60,16 @@
 - 模型目录调整前，本轮通过门户一键入口完成了新的唯一批次；逐模型展示使用该批次的脱敏步骤，浏览器只读复核了五个模型的最新时间、状态和每日历史，未保存完整响应正文。
 - SSE 连通性校验已补齐同一完成事件内 `response.model` 的精确读取，嵌套 `metadata.model` 不再能冒充目标模型；本轮只用构造响应回归测试，未据此改写旧 run 或触发新检测。
 - 认证 Profile、目标访问、Prompt/响应、设备身份和凭据继续按固定脱敏合同处理；需要密码或 MFA 时由项目所有者接管。
+- 服务端答复已确认正式 Executor 连接没有 heartbeat/renew/ACK/TTL 语义，在线事实由连接状态决定，`last_seen_at` 仅表示连接建立时间。Runner 已移除把该字段与当前时间比较的本地 freshness 分类，不再生成 `EXECUTOR_HEARTBEAT_STALE`，历史 run 中的该标签不应作为服务端根因或现场能力结论。
+- 独立 WebSocket 探测器继续只观察登记的认证、online/offline/reconnect 和关闭事件；没有已登记的服务端 renew handler、客户端 ACK 看门狗或可供本仓库实现的 authority fencing 入口，不应臆造或添加。
+- 门户的下游阻断语义仍保持 fail-closed：只有 `online=false`、缺失/不可解析状态或真实 Command/AI 终态失败才阻断；前置未通过的下游继续标记为未执行，不得改判为 PASS。
 
 ## 6. 下一步
 
-1. 正式目标当前仍能报告固定 Executor 新鲜在线，但固定只读 Command 没有形成结果；现场下一步必须确认认证会话是否与固定 Executor 配对，并在不丢失未保存工作的前提下恢复 Revit/Executor 的 Command 回调。完成现场修复后再用门户或单场景入口创建新的唯一 `run_id` 复跑；不要通过放宽 `completed`、非空结果或 terminal 条件来伪装通过，也不要自动重试。
+1. 正式目标当前仍能报告固定 Executor 在线，但固定只读 Command 没有形成结果；现场下一步必须确认认证会话是否与固定 Executor 配对，并在不丢失未保存工作的前提下恢复 Revit/Executor 的 Command 回调。完成现场修复后再用门户或单场景入口创建新的唯一 `run_id` 复跑；不要通过放宽 `completed`、非空结果或 terminal 条件来伪装通过，也不要自动重试。
 2. 先只读比较 `Backups\Revit\20260923-094055-...-pre-2.0.8` 与当前 `AppData\Local\CopilotForDesign\Revit` 的 `Main.dll`、配置、Addins 清单和日志。当前证据只支持“2.0.11 版本切换后出现回归嫌疑”，尚未证明根因；不要把本地新增 Command 与主动升级混成同一事件。
 3. 设备身份和 Command 集合要分开记录：当前现场相对旧现场的变化是“服务器默认 Command + 用户本地上传的三个 Command”，不是更新器触发条件。不要删除、覆盖或复制身份来排查；如需对照，使用可恢复、可审计的固定只读方案。
-4. Executor 在线检查已不再要求与下载页版本一致；下一次正式服务器复跑只需验证新鲜心跳、Registry 和固定只读能力，不能因为现场版本变化单独判失败。
+4. Executor 在线检查已不再要求与下载页版本一致；下一次正式服务器复跑只需验证 `online=true`、可解析的连接建立时间、Registry 和固定只读能力，不能因为 `last_seen_at` 较早或现场版本变化单独判失败。
 5. 若验收企业 HTTPS 入口，从批准的内网机器复核 8 项公共接口、固定一键测试三条路径、其他写方法 405、控制面/runtime 404，以及 43120/43121 不可直连。
 6. 若点击一键测试，记录该次唯一 `run_id` 的最终状态；不要把页面按钮可用、HTTP 200、HTTP 202、request ID 或历史 PASS 写成业务 PASS。
 7. 现场事实更新只改本文件的“当前”章节；历史详情留在对应证据和 rollout summary，不再新增逐日流水账。
