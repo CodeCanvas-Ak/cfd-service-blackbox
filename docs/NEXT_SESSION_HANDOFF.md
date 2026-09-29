@@ -1,6 +1,6 @@
 # 下一会话交接
 
-更新时间：2026-09-28（Asia/Shanghai）
+更新时间：2026-09-29（Asia/Shanghai）
 
 本文件只保存下一次接手所需的当前现场、授权边界、未闭环事项和权威文档入口。历史过程、完整测试输出和旧 run 详情留在 Git、`runtime/` 证据及 rollout summary 中，不在这里重复堆积。
 
@@ -16,9 +16,9 @@
 
 - 2026-09-23 16:00 已重建并重启状态门户，确认最新批次的八项卡片统一使用批次时间；前序失败导致的未执行项显示同批次时间并标记需关注，不再回落到旧独立结果时间。
 
-- 当前工作树仍有本地未提交改动；本轮实测 `main` 相对 `origin/main` 为 ahead 1，已有改动均按现场保护规则保留。继续操作前以 `git status --short --branch` 实测为准；默认交付方式仍是本地验证和提交，未明确要求时不 push、建 PR 或合并。
+- 2026-09-29 已按精简主线完成本地整合：`cfd-service-blackbox-test-trim` 的 `main` 以 `9929596` 为代码基线，并在其上增加本交接提交，相对 `origin/main` ahead 15；其余 7 个本地 topic 分支及 4 个冗余 linked worktree 已删除。原主工作树保留为同一提交的 detached checkout，以承载共享 Git 元数据和现有运行态；两处未提交现场已分别保存到 stash，并另存为桌面本地 bundle。未 push、未创建 PR，也未改动远端分支。
 - 工作区：五模型 AI 连通性检查与 ProofBoard 总览精简等既有改动均保留；浏览器认证轨道默认收起诊断，“证据索引”入口已移除，运行详情仍保留证据完整性。保留现有 `runtime/` 和历史证据。
-- 本轮已重建并重启项目自有的 `43120`/`43121` 监听；当前进程分别为 `11760`/`21476`，均为本 checkout 的 Debug apphost。上一现场批次 `run_id=c3bdf4b3-2de7-44da-9ee1-4b3561785cd3` 保留正式目标的 Command 终态失败和 AI 超时证据；随后通过门户唯一一键入口执行 `run_id=3033c2ac-21d1-4158-a424-c588e7e2d6d8`，于 2026-09-24 13:59:00 至 14:00:30 终止。该批次读取到 Executor 在线但 `last_seen_at` 超过 5 分钟，返回 `INCONCLUSIVE/EXECUTOR_HEARTBEAT_STALE`；`C3-P012-EXECUTE`、`CC1-FIRST/SECOND` 和 `A2-P016-ORCHESTRATION` 均在前置门禁处阻断，未再发送会产生无效等待的目标 Command/AI 请求。五模型 AI 连通性、技能包及其他独立组件均完成并保留各自结果。
+- 当前项目自有 `43120`/`43121` 监听仍在，进程分别为 `34800`/`10176`，均来自保留的原主工作树 Debug apphost；本轮没有停止或重启它们。上一现场批次 `run_id=c3bdf4b3-2de7-44da-9ee1-4b3561785cd3` 保留正式目标的 Command 终态失败和 AI 超时证据；随后通过门户唯一一键入口执行 `run_id=3033c2ac-21d1-4158-a424-c588e7e2d6d8`，于 2026-09-24 13:59:00 至 14:00:30 终止。该批次读取到 Executor 在线但 `last_seen_at` 超过 5 分钟，返回 `INCONCLUSIVE/EXECUTOR_HEARTBEAT_STALE`；`C3-P012-EXECUTE`、`CC1-FIRST/SECOND` 和 `A2-P016-ORCHESTRATION` 均在前置门禁处阻断，未再发送会产生无效等待的目标 Command/AI 请求。五模型 AI 连通性、技能包及其他独立组件均完成并保留各自结果。
 - 本轮随后在 Revit/Executor 心跳新鲜、无活动运行的条件下单独执行 `service.blackbox.command-readonly.v3`，唯一 `run_id=09ec0022-b9de-49fb-bd2a-98706d0bee57` 于 2026-09-24 16:42:58 至 16:43:22 形成 `FAILED/COMMAND_CONTRACT_FAILED`。`E3-P010-STATUS`、`E3-P011-REGISTRY` 和 `last_seen_at_fresh` 均通过；`C3-P012-EXECUTE` 仍收到 HTTP 200、`ok=true`、`wait=true`、request_id，但 `result.status=completed` 与非空 `content[]` 均未形成。该结果再次证明请求已到达正式目标，失败发生在目标 Executor/Revit 结果回传边界，不是门户聚合、旧 `command_ids` 请求体或本地 validator 门禁。
 - 2026-09-24 已修复门户一键测试过早结束显示的问题：真实批次 `a5c43000-f401-4837-a7bc-c52f9272cc90` 从 11:24:48 运行到 11:29:24（276 秒），前端此前 180 秒就把仍为 `RUNNING` 的运行误报为完成；现在只接受明确终态并最多轮询 10 分钟，最新静态资源已由当前 checkout 的 `43121` 进程 `21476` 重新加载。
 - 当前状态门户总览为 `ATTENTION`、覆盖 `8/8`；最新批次时间统一为 `2026-09-24 14:00:30`。服务入口、安装更新、Agent/Command、AI 服务连通性和技能包为 `HEALTHY`，Executor、操作结果彼此独立与 AI 会话链路按各自真实证据显示 `ATTENTION`；不能把本批次 `INCONCLUSIVE` 写成完整业务 PASS。
@@ -122,7 +122,7 @@
 - 质量门全通过不等于正式目标通过：本会话已通过主前端 `125/125`、状态门户前端 `88/88`、核心 .NET `293/293`、状态门户 .NET `87/87` 和 Release 构建，但现场 Command 回调仍失败。
 - 运行态修复后必须重新读取 `/api/status`、`/api/scenarios`，检查监听归属，并创建新的唯一 `run_id`；不能只看编译成功或旧页面截图。
 - `AGENTS.md` 中列出的 `r0`、`r1` 是技能根目录别名，不是实际路径片段。实际调试技能路径是 `C:\Users\w_ankaieryasen\.agents\skills\systematic-debugging\SKILL.md`，前端技能路径是 `C:\Users\w_ankaieryasen\.codex\skills\oil-frontend\SKILL.md`。
-- 当前工作树有未提交改动，`main` 相对 `origin/main` 曾显示 ahead 1；下一会话开始仍要先执行 `git status --short --branch`、端口检查和 `git remote -v`，不自动 commit、push、建 PR 或切分支。
+- 当前本地分支只剩干净的 `main`；原主工作树是同一提交的 detached checkout。下一会话开始仍要先执行 `git status --short --branch`、端口检查和 `git remote -v`，不自动 push、建 PR 或切分支。
 - 只读比较安装文件时输出文件名、大小、版本和哈希即可；不要把完整日志、响应正文或身份文件内容复制到交接文档。
 
 ### 7.7 推荐接手顺序
