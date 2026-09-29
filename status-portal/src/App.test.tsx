@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CHECK_KEYS, type CheckDetail, type StatusOverview } from "./api";
-import { App, isTerminalQuickTestState, waitForQuickTestTerminal } from "./App";
+import { App, canOpenLocalAiCredentials, isTerminalQuickTestState, waitForQuickTestTerminal } from "./App";
 
 const historyDays = Array.from({ length: 14 }, (_, index) => ({
   date: `2026-09-${String(index + 1).padStart(2, "0")}`,
@@ -130,6 +130,15 @@ describe("quick-test lifecycle", () => {
   });
 });
 
+describe("local AI credential entry", () => {
+  it("allows the credential window only for a local HTTP portal", () => {
+    expect(canOpenLocalAiCredentials({ hostname: "127.0.0.1", protocol: "http:" })).toBe(true);
+    expect(canOpenLocalAiCredentials({ hostname: "localhost", protocol: "http:" })).toBe(true);
+    expect(canOpenLocalAiCredentials({ hostname: "portal.example", protocol: "http:" })).toBe(false);
+    expect(canOpenLocalAiCredentials({ hostname: "127.0.0.1", protocol: "https:" })).toBe(false);
+  });
+});
+
 const installUpdateDetail: CheckDetail = {
   key: "install-update",
   name: "安装与更新",
@@ -236,6 +245,41 @@ describe("status portal", () => {
     expect(within(dialog).queryByRole("button", { name: /执行|保存|编辑/ })).not.toBeInTheDocument();
   });
 
+  it("renders AI connectivity on its standalone status page", async () => {
+    window.location.hash = "#ai-status";
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(overview));
+
+    render(<App />);
+
+    expect(await screen.findByRole("heading", { name: "最近 14 天 AI 服务状态" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "各个模型最近一次测试情况" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "八项基础检查结果" })).not.toBeInTheDocument();
+    expect(screen.queryByText("这项检查只验证登记的 AI 服务是否能够返回可验证的文字结果，不代表其他 AI 功能或外部服务的整体可用性。")).not.toBeInTheDocument();
+    const history = screen.getByRole("list", { name: "AI 服务连通性，最近 14 天" });
+    expect(history.querySelectorAll(".history-bar-day")).toHaveLength(14);
+    fireEvent.click(within(history).getByRole("button", { name: /9月13日/ }));
+    expect(screen.getByRole("heading", { name: "AI 服务连通性检查结果" })).toBeInTheDocument();
+  });
+
+  it("opens the loopback credential page from an explicit click", async () => {
+    window.location.hash = "#ai-status";
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(overview));
+    const focus = vi.fn();
+    const open = vi.spyOn(window, "open").mockReturnValue({ focus } as unknown as Window);
+
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "配置 API Key" }));
+
+    expect(open).toHaveBeenCalledWith(
+      "http://127.0.0.1:43120/ai-credentials.html",
+      "cfd-ai-credentials",
+      expect.stringContaining("noopener"),
+    );
+    expect(open.mock.calls[0]?.[2]).toEqual(expect.stringContaining("noreferrer"));
+    expect(focus).toHaveBeenCalledTimes(1);
+  });
+
   it("shows each fixed AI model and its own timestamped history on the AI page", async () => {
     window.location.hash = "#ai-status";
     const models = [
@@ -245,6 +289,7 @@ describe("status portal", () => {
       { key: "gpt-6-astra" as const, name: "GPT-6 Astra", state: "ATTENTION" as const },
       { key: "gpt-6-sol" as const, name: "GPT-6 Sol", state: "HEALTHY" as const },
       { key: "gpt-6-luna" as const, name: "GPT-6 Luna", state: "HEALTHY" as const },
+      { key: "deepseek-chat" as const, name: "DeepSeek Chat", state: "HEALTHY" as const },
     ];
     const aiOverview: StatusOverview = {
       ...overview,
@@ -259,7 +304,7 @@ describe("status portal", () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(aiOverview));
     render(<App />);
 
-    expect(await screen.findByRole("heading", { name: "六个模型最近一次测试情况" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "各个模型最近一次测试情况" })).toBeInTheDocument();
     for (const model of models) {
       const row = screen.getByRole("listitem", { name: model.name });
       expect(within(row).getByText(model.name)).toBeInTheDocument();
@@ -284,6 +329,7 @@ describe("status portal", () => {
       { key: "gpt-6-astra" as const, name: "GPT-6 Astra", state: "UNKNOWN" as const },
       { key: "gpt-6-sol" as const, name: "GPT-6 Sol", state: "UNKNOWN" as const },
       { key: "gpt-6-luna" as const, name: "GPT-6 Luna", state: "UNKNOWN" as const },
+      { key: "deepseek-chat" as const, name: "DeepSeek Chat", state: "UNKNOWN" as const },
     ];
     const healthyModels = unknownModels.map((model) => ({ ...model, state: "HEALTHY" as const }));
     const aiOverview: StatusOverview = {

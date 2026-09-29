@@ -205,7 +205,7 @@ public sealed class BlackboxExecutionTests
     }
 
     [Fact]
-    public async Task Ai_connectivity_runs_six_fixed_models_in_order_without_retry()
+    public async Task Ai_connectivity_runs_seven_fixed_models_in_order_without_retry()
     {
         var testRoot = NewTempRoot();
         try
@@ -230,7 +230,7 @@ public sealed class BlackboxExecutionTests
             Assert.Equal(BlackboxRunState.PASSED, outcome.State);
             Assert.Equal(BlackboxCaseCatalog.AiConnectivityCases.Select(item => item.CaseId), run.Steps.Select(step => step.CaseId));
             Assert.All(run.Steps, step => Assert.Equal(BlackboxRunState.PASSED, step.State));
-            Assert.Equal(6, transport.Requests.Count);
+            Assert.Equal(7, transport.Requests.Count);
         }
         finally { TryDelete(testRoot); }
     }

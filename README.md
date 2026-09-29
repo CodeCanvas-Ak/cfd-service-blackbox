@@ -11,7 +11,7 @@
 当前场景 Registry 共登记 12 个版本化场景。`service.blackbox.acceptance-suite.v2` 保留固定 46 项历史兼容形状；新增 `service.blackbox.full-check-suite.v1` 将八项公开检查统一到同一 `run_id`，整体标记为 `AUTHENTICATED_BROWSER`。公开 `service.blackbox.foundation.v3` 已独立收敛为 4 项，不再把短主机或受保护 API 混入公开轨道。
 
 - `service.blackbox.acceptance-suite.v2`：固定 46 项历史兼容合同（Foundation 兼容 9 + Release 34 + Executor 2 + Command 1）；仅供轨道展示、历史证据读取和离线验证器 fixture，不由生产无状态 Runner 执行。
-- `service.blackbox.full-check-suite.v1`：完整 70 项公开检查批次，在同一 `run_id` 内覆盖主线、命令隔离、五个固定模型的 AI 连通性、技能包和 AI 编排；各组件独立执行，某一组件失败不阻断其他组件；定时计划与“一键测试”均使用此场景。
+- `service.blackbox.full-check-suite.v1`：完整 72 项公开检查批次，在同一 `run_id` 内覆盖主线、命令隔离、七个固定模型的 AI 连通性、技能包和 AI 编排；各组件独立执行，某一组件失败不阻断其他组件；定时计划与“一键测试”均使用此场景。
 
 “检查场景”页面会把该冻结 suite 和全部受保护场景显示为“持久浏览器认证轨道 / 当前不可运行”，不会提交无状态 run；仍可单独运行已启用的公开场景。
 - `service.blackbox.foundation.v3`：4 项公开 canonical Landing、Floating、目标 live/ready 契约；Floating 还校验 `no-store/no-cache`，不再包含短主机、Agent、未知受保护 API 或登录态断言。
@@ -48,7 +48,7 @@ Youngala API Key 只能通过本机 loopback 控制面配置，由当前 Windows
 
 上述质量门只做离线验证，不启动服务、不创建 run、不访问正式入口，也不构成现场 PASS。
 
-`status-portal/` 是独立的 React 构建，`src/CFDServiceBlackbox.StatusPortal/` 是独立的 43121 状态投影进程。它从同一份后台运行历史投影最近一次 `automated-suite-v1` 定时验收结果，并按登记映射回填八项细分状态；`monitor-suite-v1` 优先，未覆盖的细分再补充后台最近可验证场景结果，认证浏览器脱敏摘要仍以独立面板显示。页面只提供固定的一键测试，不接受任意场景、地址、Header 或正文；刷新只恢复状态和冷却，不会重复启动。`scripts/Publish-CFDStatusPortal.ps1` 生成不含控制面 apphost 的独立候选/正式包，`scripts/Test-CFDStatusPortalDeployment.ps1` 从本机或批准的内网机器验证公共 DTO、固定一键测试路径、其他写方法拒绝、敏感字段和端口隔离。部署、反向代理白名单和状态口径见 [`docs/operations/STATUS_PORTAL.md`](./docs/operations/STATUS_PORTAL.md)。
+`status-portal/` 是独立的 React 构建，`src/CFDServiceBlackbox.StatusPortal/` 是独立的 43121 状态投影进程。它从同一份后台运行历史投影最近一次 `automated-suite-v1` 定时验收结果，并按登记映射回填八项细分状态；`monitor-suite-v1` 优先，未覆盖的细分再补充后台最近可验证场景结果，认证浏览器脱敏摘要仍以独立面板显示。页面只提供固定的一键测试，不接受任意场景、地址、Header 或正文；AI 页面需要 Key 时，仅在本机状态门户打开 43120 的独立 `ai-credentials.html` 窗口，远端反向代理页面不显示该入口，Key 只在控制面 DPAPI 存储，不经过 43121。刷新只恢复状态和冷却，不会重复启动。`scripts/Publish-CFDStatusPortal.ps1` 生成不含控制面 apphost 的独立候选/正式包，`scripts/Test-CFDStatusPortalDeployment.ps1` 从本机或批准的内网机器验证公共 DTO、固定一键测试路径、其他写方法拒绝、敏感字段和端口隔离。部署、反向代理白名单和状态口径见 [`docs/operations/STATUS_PORTAL.md`](./docs/operations/STATUS_PORTAL.md)。
 
 ## 默认安全态启动
 
