@@ -14,7 +14,7 @@ git remote -v
 
 ## 2. 启动与健康
 
-日常运行优先从根目录执行 `& .\Start-CFDServiceBlackbox.ps1`，统一启动或安全复用 `43120` 后台和 `43121` 只读状态门户；顺序固定为后台先就绪、门户后启动。仅调试后台时可运行 `& .\Start-CFDServiceBlackboxBackend.ps1`，仅调试门户失联表现时可运行 `& .\Start-CFDStatusPortal.ps1`。随后只读取本机存活、就绪、指标、状态、场景、计划、验收和门户总览接口。存活仅说明进程响应；就绪还要求存储可写、单实例成立且坏状态被安全隔离；两者都不证明正式目标已验证。指标中的磁盘、坏证据、活动 run、调度暂停和通知状态用于值守，不构成 PASS。
+日常运行优先从根目录执行 `& .\Start-CFDServiceBlackbox.ps1`，统一启动或安全复用 `43120` 后台和 `43121` 只读状态门户；顺序固定为后台先就绪、门户后启动。仅调试后台时可运行 `& .\Start-CFDServiceBlackboxBackend.ps1`，仅调试门户失联表现时可运行 `& .\Start-CFDStatusPortal.ps1`。随后只读取本机存活、就绪、指标、状态、场景、计划、运行历史和门户总览接口。存活仅说明进程响应；就绪还要求存储可写、单实例成立且坏状态被安全隔离；两者都不证明正式目标已验证。指标中的磁盘、坏证据、活动 run、调度暂停和通知状态用于值守，不构成 PASS。
 
 运行认证浏览器场景时，必须用 `-AuthenticatedBrowserProfileDir` 传入与 `CFD_MONITOR_PROFILE_DIR` 相同的绝对路径，例如 `& .\Start-CFDServiceBlackbox.ps1 -AuthenticatedBrowserProfileDir 'C:\Users\<user>\AppData\Local\CFDServiceBlackbox\AuthMonitorProfile'`。若 43120 已是本项目进程，启动器会先安全重启它，使 Runner 继承 Profile；路径不会写入 API、日志或证据。
 
@@ -28,7 +28,7 @@ git remote -v
 
 异常退出后重新启动会把未提交的 `PENDING/RUNNING` 收敛为 `INTERRUPTED`，不会补跑。证据损坏、未知 schema 或缺 marker 的既有终态保持隔离。先读取就绪详情和历史 warnings，再按 [`INCIDENT_RESPONSE.md`](./INCIDENT_RESPONSE.md) 处置；不要手改原证据。
 
-runtime 备份/恢复使用 [`BACKUP_RESTORE.md`](./BACKUP_RESTORE.md)，升级/回滚使用 [`RELEASE_ROLLBACK.md`](./RELEASE_ROLLBACK.md)。恢复文件校验、本机启动和 API 可读仍只是恢复技术验收，不是现场业务验收。
+runtime 备份/恢复使用 [`RUNTIME_BACKUP_RESTORE.md`](./RUNTIME_BACKUP_RESTORE.md)，升级/回滚使用 [`RELEASE.md`](./RELEASE.md)。恢复文件校验、本机启动和 API 可读仍只是恢复技术验收，不是现场业务验收。
 
 ## 5. 值守记录最小字段
 

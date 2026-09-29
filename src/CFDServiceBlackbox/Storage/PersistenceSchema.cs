@@ -30,8 +30,4 @@ internal static class PersistenceSchema
 }
 
 internal sealed class UnsupportedPersistenceSchemaException(int actualVersion, int currentVersion)
-    : Exception($"Persisted schema_version {actualVersion} is unsupported; current version is {currentVersion}.")
-{
-    public int ActualVersion { get; } = actualVersion;
-    public int CurrentVersion { get; } = currentVersion;
-}
+    : Exception($"Persisted schema_version {actualVersion} is unsupported; current version is {currentVersion}.");

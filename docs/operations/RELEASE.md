@@ -65,7 +65,7 @@ foreach ($item in $index.artifacts) {
 3. 解压新版本到并列的新目录，核对发布 index；不得覆盖旧二进制。
 4. 对备份执行恢复 dry-run。为新版本创建空的 `runtime` 父目录，再把备份实际恢复到新版本的 `runtime/blackbox-runs`；旧 runtime 保持原样。
 5. 复制本机配置只能在受控终端内进行，不回显秘密；先保持所有外部轨道关闭。然后在新版本目录对恢复副本执行 `& .\tools\Invoke-PackagedPersistenceMigration.ps1` dry-run；只有结果、备份和回滚路径经复核后，才显式增加 `-Apply -ConfirmRuntimeQuiesced -ConfirmBackupCreated`。迁移只处理登记的可变 state，不改写 ledger 或最终 run 证据。
-6. 启动新版本，重新读取本机 `/api/status`、`/api/scenarios`、`/api/schedules` 和 `/api/acceptance-batches`，验证旧历史可读、未知格式 fail-closed、没有自动运行或补跑。
+6. 启动新版本，重新读取本机 `/api/status`、`/api/scenarios`、`/api/schedules` 和运行历史，验证旧历史可读、未知格式 fail-closed、没有自动运行或补跑。
 7. 只有离线/本机兼容检查通过且取得新授权后，才按 `TESTING.md` 运行某一现场轨道。升级成功本身不形成 PASS。
 
 ## 6. 故障注入与回滚演练

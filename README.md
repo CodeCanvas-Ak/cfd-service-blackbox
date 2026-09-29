@@ -8,10 +8,10 @@
 
 ## 当前固定场景
 
-当前场景 Registry 共登记 12 个版本化场景。`service.blackbox.acceptance-suite.v2` 保留固定 46 项历史兼容形状；新增 `service.blackbox.full-check-suite.v1` 将八项公开检查统一到同一 `run_id`，整体标记为 `AUTHENTICATED_BROWSER`。公开 `service.blackbox.foundation.v3` 已独立收敛为 4 项，不再把短主机或受保护 API 混入公开轨道。schema v2 验收批次仍兼容 7 条自动化轨道和 11 条人工/外部轨道，其中受保护轨道拒绝关联历史无状态 run。
+当前场景 Registry 共登记 12 个版本化场景。`service.blackbox.acceptance-suite.v2` 保留固定 46 项历史兼容形状；新增 `service.blackbox.full-check-suite.v1` 将八项公开检查统一到同一 `run_id`，整体标记为 `AUTHENTICATED_BROWSER`。公开 `service.blackbox.foundation.v3` 已独立收敛为 4 项，不再把短主机或受保护 API 混入公开轨道。
 
 - `service.blackbox.acceptance-suite.v2`：固定 46 项历史兼容合同（Foundation 兼容 9 + Release 34 + Executor 2 + Command 1）；仅供轨道展示、历史证据读取和离线验证器 fixture，不由生产无状态 Runner 执行。
-- `service.blackbox.full-check-suite.v1`：完整 70 项公开检查批次，在同一 `run_id` 内覆盖主线、命令隔离、五个固定模型的 AI 连通性、技能包和 AI 编排；各组件独立执行，某一组件失败不阻断其他组件；定时计划与“一键测试”均使用此场景。
+- `service.blackbox.full-check-suite.v1`：完整 72 项公开检查批次，在同一 `run_id` 内覆盖主线、命令隔离、七个固定模型的 AI 连通性、技能包和 AI 编排；各组件独立执行，某一组件失败不阻断其他组件；定时计划与“一键测试”均使用此场景。
 
 “检查场景”页面会把该冻结 suite 和全部受保护场景显示为“持久浏览器认证轨道 / 当前不可运行”，不会提交无状态 run；仍可单独运行已启用的公开场景。
 - `service.blackbox.foundation.v3`：4 项公开 canonical Landing、Floating、目标 live/ready 契约；Floating 还校验 `no-store/no-cache`，不再包含短主机、Agent、未知受保护 API 或登录态断言。
@@ -20,7 +20,7 @@
 - `service.blackbox.command-readonly.v3`：紧邻 Executor/Registry 前置和固定 `GetCurrentDocumentInfoCommand` 只读执行；需要独立 Oracle 才能判定业务正确。
 - `service.blackbox.command-concurrency.v1`：冻结两个已批准只读 Command 后近同时提交，分别校验独立 `request_id`、成功终态和结果隔离；没有可靠服务端执行时间字段时，不把它写成产品侧“不重入 Revit”的证明。
 - `service.blackbox.sse-negative.v2`：OPTIONS、空对象、非法 JSON；不发送真实 Prompt。
-- `service.blackbox.ai-command-orchestration.v1`：验证固定对话按顺序调用两个登记的只读 Command；会话持久化/恢复不纳入自动化子步骤，改由认证浏览器人工轨道复核。
+- `service.blackbox.ai-command-orchestration.v1`：验证固定对话按顺序调用两个登记的只读 Command；会话持久化/恢复不纳入自动化子步骤，改由独立认证浏览器监测复核。
 - `service.blackbox.revit-command-skill-package.v1`：只允许 `/revit-command-template.zip`，固定 20160 字节、文件名、`application/zip`、受控 SHA-256、ZIP 模板/README、安全头和方法矩阵；旧 `/static/revit-command-template.zip` 所有方法必须为 404。
 - `service.blackbox.agent-command-surface.v1`：固定覆盖 Agent action 非法 JSON、`command/list`、`command/schema`、兼容下载页 POST 405 和兼容 Setup 未知文件名 404。
 
@@ -44,11 +44,11 @@ Youngala API Key 只能通过本机 loopback 控制面配置，由当前 Windows
 
 认证浏览器监测默认关闭。准备好测试人员本人持久 Profile 后，可在 `frontend/` 下设置 `CFD_FORMAL_AUTH_MONITOR_ENABLED=1`、`CFD_FORMAL_AUTH_MONITOR_DECISION=AUTHORIZED` 和绝对路径 `CFD_MONITOR_PROFILE_DIR`，再运行 `npm run monitor:auth`；未启用返回 `Not configured`，决策为 `NOT_AUTHORIZED` 或 `DEFERRED_BY_DESIGN` 时分别返回对应结论，三者均不会访问目标。命令固定使用不继承系统代理的内网直连浏览器上下文，在真实 Floating UI 中检查完整未登录门禁、认证后主界面、固定文字输入/回复渲染并从 UI 历史恢复会话，再以原子方式更新 `runtime/auth-monitor/status.json` 的严格脱敏摘要；本机只读 API、ProofBoard 和 43121 状态门户只读取该摘要，不会从页面启动监测。两套页面均显示未登录门禁、认证后 Floating、Profile/Session、脱敏 `/api/me`、固定文字 AI/SSE、工具调用、无需用户输入 Provider/Model/API key 和会话恢复结果，不显示 Cookie、Token、Prompt、回复或 conversation ID。
 
-前端源码位于 `frontend/`，使用 React、TypeScript 和 Vite。ProofBoard 按桌面网页端工作台组织，左侧栏依次通过 `#overview`、`#scenarios`、`#schedules`、`#runs`、`#comparison`、`#evidence` 切换模块；一次只显示一个模块，刷新和浏览器前进/后退会恢复当前模块。旧 `#acceptance` 书签会转到“证据索引”；人工验收材料作为按需展开的证据工作区，不再单独占用主导航。生产构建输出 `frontend/dist/`，由 ASP.NET Core 项目复制到输出目录的 `wwwroot/`；`node_modules/`、`dist/`、`bin/`、`obj/` 均不得提交。
+前端源码位于 `frontend/`，使用 React、TypeScript 和 Vite。ProofBoard 按桌面网页端工作台组织，左侧栏依次通过 `#overview`、`#scenarios`、`#schedules`、`#runs`、`#comparison` 切换模块；一次只显示一个模块，刷新和浏览器前进/后退会恢复当前模块。生产构建输出 `frontend/dist/`，由 ASP.NET Core 项目复制到输出目录的 `wwwroot/`；`node_modules/`、`dist/`、`bin/`、`obj/` 均不得提交。
 
 上述质量门只做离线验证，不启动服务、不创建 run、不访问正式入口，也不构成现场 PASS。
 
-`status-portal/` 是独立的 React 构建，`src/CFDServiceBlackbox.StatusPortal/` 是独立的 43121 状态投影进程。它从同一份后台运行历史投影最近一次 `automated-suite-v1` 定时验收结果，并按登记映射回填八项细分状态；`monitor-suite-v1` 优先，未覆盖的细分再补充后台最近可验证场景结果，认证浏览器脱敏摘要仍以独立面板显示。页面只提供固定的一键测试，不接受任意场景、地址、Header 或正文；刷新只恢复状态和冷却，不会重复启动。`scripts/Publish-CFDStatusPortal.ps1` 生成不含控制面 apphost 的独立候选/正式包，`scripts/Test-CFDStatusPortalDeployment.ps1` 从本机或批准的内网机器验证公共 DTO、固定一键测试路径、其他写方法拒绝、敏感字段和端口隔离。部署、反向代理白名单和状态口径见 [`docs/operations/STATUS_PORTAL.md`](./docs/operations/STATUS_PORTAL.md)。
+`status-portal/` 是独立的 React 构建，`src/CFDServiceBlackbox.StatusPortal/` 是独立的 43121 状态投影进程。它从同一份后台运行历史投影最近一次 `automated-suite-v1` 定时验收结果，并按登记映射回填八项细分状态；`monitor-suite-v1` 优先，未覆盖的细分再补充后台最近可验证场景结果，认证浏览器脱敏摘要仍以独立面板显示。页面只提供固定的一键测试，不接受任意场景、地址、Header 或正文；AI 页面需要 Key 时，仅在本机状态门户打开 43120 的独立 `ai-credentials.html` 窗口，远端反向代理页面不显示该入口，Key 只在控制面 DPAPI 存储，不经过 43121。刷新只恢复状态和冷却，不会重复启动。`scripts/Publish-CFDStatusPortal.ps1` 生成不含控制面 apphost 的独立候选/正式包，`scripts/Test-CFDStatusPortalDeployment.ps1` 从本机或批准的内网机器验证公共 DTO、固定一键测试路径、其他写方法拒绝、敏感字段和端口隔离。部署、反向代理白名单和状态口径见 [`docs/operations/STATUS_PORTAL.md`](./docs/operations/STATUS_PORTAL.md)。
 
 ## 默认安全态启动
 
@@ -75,11 +75,7 @@ Invoke-RestMethod http://127.0.0.1:43120/health/ready
 Invoke-RestMethod http://127.0.0.1:43120/api/v1/contracts
 ```
 
-首页 `http://127.0.0.1:43120/` 默认只读取本机状态、固定场景、调度摘要、人工验收材料摘要和历史。回归对比区会从同一 `scenario_id` 的已提交终态历史中选择最新结果和一条旧基线，展示趋势、结论/耗时、证据完整性和步骤变化。每个新 run 冻结非秘密 contract/provenance；只有用户明确点击已登记场景后，才会向本机 `/api/runs` 提交固定 `scenario_id`。主线项目数和分组来自后端场景目录，不接受客户端场景数组或目标参数。`GET /api/schedules` 只读取调度状态；页面保存计划只更新未来配置，不立即触发目标请求或创建 `run_id`。
-
-“证据索引”中的“人工验收材料”工作区汇总 7 条自动化轨道和 11 条独立人工/外部轨道（共 18 条），日常运行与回归不需要进入该工作区。自动化关联要求同场景终态、已校验最终证据、批次授权时间窗和冻结环境一致；读取批次时会重新验证已关联证据。人工检查可用 `scripts/New-ManualAcceptanceEvidence.ps1` 按轨道固定布尔 `Checklist` 写入已忽略的 `runtime/manual-evidence/<batch_id>/`；脚本只返回 `controlled-evidence:<slug>` 引用，不接收自由文本或秘密，也不自行判定 PASS。`release_deployment` 复核测试机可见的最终制品、已配置 metadata、安装结果和外部部署行为；现有 `executor_source_commit` / `release_commit` 只保留为提供方声明的 provenance，测试机未独立验证。`READY_FOR_OWNER_REVIEW` 只表示材料齐备、等待所有者复核，不是整体 PASS，也不是正式服务器切流授权。
-
-正式服务器已完成当前版本切流；“人工验收材料”仍只表示各独立轨道的记录状态，不把材料齐备或单轨结果自动解释为切流后的整体业务 PASS。
+首页 `http://127.0.0.1:43120/` 默认只读取本机状态、固定场景、调度摘要和历史。回归对比区会从同一 `scenario_id` 的已提交终态历史中选择最新结果和一条旧基线，展示趋势、结论/耗时、证据完整性和步骤变化。每个新 run 冻结非秘密 contract/provenance；只有用户明确点击已登记场景后，才会向本机 `/api/runs` 提交固定 `scenario_id`。主线项目数和分组来自后端场景目录，不接受客户端场景数组或目标参数。`GET /api/schedules` 只读取调度状态；页面保存计划只更新未来配置，不立即触发目标请求或创建 `run_id`。
 
 公开合同路径为 `/api/v1`，现有 `/api` 是兼容别名；OpenAPI、JSON Schema 和固定场景 Registry 可从本机合同端点读取。写操作还要求 10 分钟本机会话能力，浏览器首页自动取得 HttpOnly cookie；CLI 可先 GET `/api/control-capability` 并复用返回 cookie。能力不会进入 URL、证据或日志。历史接口支持稳定游标及场景、UTC 时间、终态筛选；前端分页显式加载后续结果。`/health/live`、`/health/ready` 和 `/api/metrics` 只说明本机运行条件，不证明正式目标通过。正式服务器已完成当前版本切流，但这些本机健康接口仍不替代切流后的完整业务验收。
 
@@ -125,7 +121,7 @@ Copy-Item .\blackbox.config.example.json .\blackbox.config.local.json
 
 本机可用性监控是另一条独立的本地观察链路。`local_availability_monitor_enabled=false` 默认关闭；启用后默认每 `900` 秒（15 分钟）读取本机 liveness/readiness/status，并把脱敏摘要写入 `runtime/availability-monitor/`（与 `runtime/blackbox-runs/` 并列）。它不访问正式目标、不创建黑盒 run、不写入 `PASSED` 或切流证据。需要更高频率时只能在 `60–86400` 秒范围内配置，并仍应由负责人确认本机资源和告警策略。
 
-历史 46 项 suite 的旧 `PASSED` 只代表对应旧 `run_id`，不证明当前 Django Session 或正式现场；新结论必须来自公开无状态轨道与受保护浏览器/人工轨道各自的新证据。
+历史 46 项 suite 的旧 `PASSED` 只代表对应旧 `run_id`，不证明当前 Django Session 或正式现场；新结论必须来自公开无状态轨道、受保护浏览器监测和必要现场复核各自的新证据。
 
 ## 版本、发布与 runtime 生命周期
 

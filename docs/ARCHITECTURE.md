@@ -14,7 +14,6 @@
 | `Transport/` | 执行登记后的 HTTP 请求并产生脱敏观察 | 自动重试、Prompt、生产身份复用 |
 | `Storage/` | marker-last 最终证据、派生历史索引、隔离损坏输入 | 用索引替代原证据、静默修复未知格式 |
 | `Scheduling/` | 四种固定 cadence、授权窗、防重复台账 | 通用 Cron、任意 interval、补跑和多场景动态编排 |
-| `Acceptance/` | 九条固定轨道、人工 Oracle 引用、受控归因与环境档案 | 把材料齐备写成 PASS、扩成 UI 自动化 |
 | `Observability/` | 本机健康、指标、脱敏结构化日志 | 输出秘密、把在线状态外推成现场通过 |
 | `Security/` | Host/Origin、写能力、单实例和脱敏 | URL 中能力值、共享生产 Credential |
 | `CFDServiceBlackbox.StatusPortal` | 43121 状态投影、固定八项映射、新鲜度、字段脱敏和一键测试代理 | 任意控制面代理、任意输入转发、持久化第二份证据 |
@@ -28,9 +27,9 @@ run 状态从 `PENDING` 到 `RUNNING`，再进入 `PASSED/FAILED/BLOCKED/INCONCL
 
 ## 4. 原子写与事实边界
 
-`result.json` 和每次事件落盘使用同目录临时文件、WriteThrough 与 durable flush；`final.commit` 最后写入，逻辑提交点只由 marker 表示。调度和验收可变 state 使用版本化、原子替换；追加 ledger 不原地重写。未知 schema、损坏证据或损坏派生索引都 fail-closed；派生索引可从已校验证据重建，不能改变原始结论。
+`result.json` 和每次事件落盘使用同目录临时文件、WriteThrough 与 durable flush；`final.commit` 最后写入，逻辑提交点只由 marker 表示。调度可变 state 使用版本化、原子替换；追加 ledger 不原地重写。未知 schema、损坏证据或损坏派生索引都 fail-closed；派生索引可从已校验证据重建，不能改变原始结论。
 
-以下关系不可混用：源码/测试说明实现；唯一 `run_id` 说明一次现场事实；本机健康说明进程和存储；正式方案说明验收标准；所有者授权说明能否执行。HTTP 200、`READY`、索引成功或 `READY_FOR_OWNER_REVIEW` 都不是业务 PASS。
+以下关系不可混用：源码/测试说明实现；唯一 `run_id` 说明一次现场事实；本机健康说明进程和存储；正式方案说明验收标准；所有者授权说明能否执行。HTTP 200、`READY` 或索引成功都不是业务 PASS。
 
 ## 5. 版本与扩展规则
 

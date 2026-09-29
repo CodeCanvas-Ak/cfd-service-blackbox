@@ -1,12 +1,12 @@
 # ProofBoard 前端
 
-该目录是 `cfd-service-blackbox` 同包交付的 React/TypeScript/Vite 桌面网页端。它用于浏览本机状态、固定场景、分页历史、证据、受控计划和九轨验收批次；不直接读取 runtime，不保存秘密，也不把本机 `READY`、HTTP 200 或材料齐备呈现成正式服务器 PASS。
+该目录是 `cfd-service-blackbox` 同包交付的 React/TypeScript/Vite 桌面网页端。它用于浏览本机状态、固定场景、分页历史、证据和受控计划；不直接读取 runtime，不保存秘密，也不把本机 `READY` 或 HTTP 200 呈现成正式服务器 PASS。
 
 ## 数据与代码归属
 
 - `src/api/`：唯一 API client 与公开 TypeScript 合同；
 - `src/hooks/`：查询、轮询和已提交查询快照；
-- `src/features/`：按 runs/scenarios/schedules/acceptance 业务对象组织页面、组件和测试；
+- `src/features/`：按 runs/scenarios/schedules/authentication 业务对象组织页面、组件和测试；
 - `src/components/`：稳定跨模块的加载、错误、空状态和状态徽标；
 - `tests/`：Playwright 桌面端流程。
 

@@ -41,7 +41,7 @@ public sealed class AgentCommandSurfaceTests
             var transport = new FakeBlackboxTransport(ResponseFor);
             var store = new BlackboxEvidenceStore(testRoot);
             await store.InitializeAsync();
-            var executor = BlackboxScenarioExecutor.CreateAuthenticatedFixtureForTests(options, store, transport);
+            var executor = TestExecutors.CreateAuthenticated(options, store, transport);
             var run = new BlackboxRunResult
             {
                 RunId = Guid.NewGuid().ToString("D"),
@@ -75,7 +75,7 @@ public sealed class AgentCommandSurfaceTests
             var transport = new FakeBlackboxTransport(ResponseFor);
             var store = new BlackboxEvidenceStore(testRoot);
             await store.InitializeAsync();
-            var executor = BlackboxScenarioExecutor.CreateAuthenticatedFixtureForTests(options, store, transport);
+            var executor = TestExecutors.CreateAuthenticated(options, store, transport);
             var run = new BlackboxRunResult
             {
                 RunId = Guid.NewGuid().ToString("D"),

@@ -65,11 +65,7 @@ public sealed record BlackboxResponse(
     bool ZipEntriesSafe = false,
     bool ZipContainsTemplate = false,
     bool ZipContainsReadme = false,
-    [property: JsonIgnore] string? ArtifactSha256 = null)
-{
-    public bool IsTimeout => string.Equals(FailureCode, "TARGET_TIMEOUT", StringComparison.Ordinal);
-    public bool IsConnectionFailure => string.Equals(FailureCode, "TARGET_CONNECTION_FAILED", StringComparison.Ordinal);
-}
+    [property: JsonIgnore] string? ArtifactSha256 = null);
 
 public interface IBlackboxTransport
 {

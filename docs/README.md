@@ -11,7 +11,6 @@
 | [`REPO_MAP.md`](./REPO_MAP.md) | 实际目录、模块、依赖、命令和调试路线 | 结构或入口变化时更新 |
 | [`ARCHITECTURE.md`](./ARCHITECTURE.md) | 模块依赖、状态机、并发、原子写和扩展边界 | 架构或安全边界变化时更新 |
 | [`API_COMPATIBILITY.md`](./API_COMPATIBILITY.md) | `/api/v1`、兼容别名、弃用和合同演进 | API 合同变化时更新 |
-| [`DATA_RETENTION.md`](./DATA_RETENTION.md) | 数据保留稳定入口与当前不自动删除默认 | 数据治理变化时更新 |
 | [`operations/RUNBOOK.md`](./operations/RUNBOOK.md) | 启动、健康、暂停、安全停止与恢复 | 运维接口或流程变化时更新 |
 | [`operations/RELEASE.md`](./operations/RELEASE.md) | 单一版本、内部发布包、升级和回滚 | 版本或发布流程变化时更新 |
 | [`operations/COMPATIBILITY_MATRIX.md`](./operations/COMPATIBILITY_MATRIX.md) | Runner、前端、runtime 与正式契约兼容边界 | 每个正式版本更新 |

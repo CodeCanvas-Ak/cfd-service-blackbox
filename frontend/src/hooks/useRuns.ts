@@ -73,14 +73,3 @@ export function useCreateRun() {
     },
   });
 }
-
-export function useCancelRun() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (runId: string) => blackboxApi.cancelRun(runId),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: runsQueryKey });
-      await queryClient.invalidateQueries({ queryKey: ["blackbox", "status"] });
-    },
-  });
-}

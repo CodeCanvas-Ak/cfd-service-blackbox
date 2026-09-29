@@ -19,6 +19,10 @@
 - 贡献指南的标准前端质量门包含 Playwright E2E。
 - handoff 只保留当前统一质量门快照，不再并列陈旧测试计数。
 
+### Removed
+
+- 按项目所有者的退役决定，删除后台人工验收记录子系统、`/api/acceptance-batches*` 契约和配套 PowerShell 记录脚本。这是破坏性 API 退役，不影响自动 `acceptance-suite.v2` / `full-check-suite.v1`；旧 `runtime/acceptance-batches` 与 `runtime/manual-evidence` 不自动删除，只随完整 runtime 备份保留并可由旧版本回滚读取。
+
 ## [0.1.0] - Unreleased baseline
 
 `0.1.0` 是建立正式发布流程时选定的首个版本基线，目前没有对应正式 tag 或批准的发布记录。只有完成 [`docs/operations/RELEASE.md`](./docs/operations/RELEASE.md) 中的发布门禁后，才能把本节日期改为实际发布日期并作为正式版本发布。

@@ -17,7 +17,7 @@ public sealed class BlackboxExecutionTests
                 Task.FromException<BlackboxResponse>(new UnauthorizedAccessException("profile is temporarily locked")));
             var store = new BlackboxEvidenceStore(testRoot);
             await store.InitializeAsync();
-            var executor = BlackboxScenarioExecutor.CreateAuthenticatedFixtureForTests(options, store, transport);
+            var executor = TestExecutors.CreateAuthenticated(options, store, transport);
             var run = NewRun(BlackboxScenarioIds.Foundation);
 
             var outcome = await executor.ExecuteAsync(run);
@@ -51,7 +51,7 @@ public sealed class BlackboxExecutionTests
             });
             var store = new BlackboxEvidenceStore(testRoot);
             await store.InitializeAsync();
-            var executor = BlackboxScenarioExecutor.CreateAuthenticatedFixtureForTests(options, store, transport);
+            var executor = TestExecutors.CreateAuthenticated(options, store, transport);
             var run = NewRun(BlackboxScenarioIds.AcceptanceSuite);
 
             var outcome = await executor.ExecuteAsync(run);
@@ -97,7 +97,7 @@ public sealed class BlackboxExecutionTests
             var transport = new FakeBlackboxTransport(_ => throw new InvalidOperationException("no request expected"));
             var store = new BlackboxEvidenceStore(testRoot);
             await store.InitializeAsync();
-            var executor = BlackboxScenarioExecutor.CreateAuthenticatedFixtureForTests(options, store, transport);
+            var executor = TestExecutors.CreateAuthenticated(options, store, transport);
             var run = NewRun(BlackboxScenarioIds.AcceptanceSuite);
 
             var outcome = await executor.ExecuteAsync(run);
@@ -139,7 +139,7 @@ public sealed class BlackboxExecutionTests
                 ]);
             var store = new BlackboxEvidenceStore(testRoot);
             await store.InitializeAsync();
-            var executor = BlackboxScenarioExecutor.CreateAuthenticatedFixtureForTests(options, store, transport);
+            var executor = TestExecutors.CreateAuthenticated(options, store, transport);
 
             var run = NewRun(BlackboxScenarioIds.FullCheckSuite);
             await executor.ExecuteAsync(run);
@@ -183,7 +183,7 @@ public sealed class BlackboxExecutionTests
                 ]);
             var store = new BlackboxEvidenceStore(testRoot);
             await store.InitializeAsync();
-            var executor = BlackboxScenarioExecutor.CreateAuthenticatedFixtureForTests(options, store, transport);
+            var executor = TestExecutors.CreateAuthenticated(options, store, transport);
             var run = NewRun(BlackboxScenarioIds.FullCheckSuite);
 
             var outcome = await executor.ExecuteAsync(run);
@@ -205,7 +205,7 @@ public sealed class BlackboxExecutionTests
     }
 
     [Fact]
-    public async Task Ai_connectivity_runs_six_fixed_models_in_order_without_retry()
+    public async Task Ai_connectivity_runs_seven_fixed_models_in_order_without_retry()
     {
         var testRoot = NewTempRoot();
         try
@@ -230,7 +230,7 @@ public sealed class BlackboxExecutionTests
             Assert.Equal(BlackboxRunState.PASSED, outcome.State);
             Assert.Equal(BlackboxCaseCatalog.AiConnectivityCases.Select(item => item.CaseId), run.Steps.Select(step => step.CaseId));
             Assert.All(run.Steps, step => Assert.Equal(BlackboxRunState.PASSED, step.State));
-            Assert.Equal(6, transport.Requests.Count);
+            Assert.Equal(7, transport.Requests.Count);
         }
         finally { TryDelete(testRoot); }
     }
@@ -290,7 +290,7 @@ public sealed class BlackboxExecutionTests
             });
             var store = new BlackboxEvidenceStore(testRoot);
             await store.InitializeAsync();
-            var executor = BlackboxScenarioExecutor.CreateAuthenticatedFixtureForTests(options, store, transport);
+            var executor = TestExecutors.CreateAuthenticated(options, store, transport);
             var run = NewRun(BlackboxScenarioIds.AcceptanceSuite);
 
             var outcome = await executor.ExecuteAsync(run);
@@ -320,7 +320,7 @@ public sealed class BlackboxExecutionTests
             var transport = new FakeBlackboxTransport(FoundationResponseFor);
             var store = new BlackboxEvidenceStore(testRoot);
             await store.InitializeAsync();
-            var executor = BlackboxScenarioExecutor.CreateAuthenticatedFixtureForTests(options, store, transport);
+            var executor = TestExecutors.CreateAuthenticated(options, store, transport);
             var run = NewRun();
 
             var outcome = await executor.ExecuteAsync(run);
@@ -338,33 +338,6 @@ public sealed class BlackboxExecutionTests
             Assert.All(transport.Requests, request => Assert.False(request.IncludeFloatingClientHeader));
             Assert.All(transport.Requests, request => Assert.Equal(BlackboxAuthority.ApprovedFqdn, request.Authority));
             Assert.All(transport.Requests, request => Assert.False(request.ObserveDnsAlias));
-        }
-        finally
-        {
-            TryDelete(testRoot);
-        }
-    }
-
-    [Fact]
-    public async Task Disabled_foundation_v2_is_blocked_without_requests()
-    {
-        var testRoot = NewTempRoot();
-        try
-        {
-            var options = new BlackboxOptions();
-            options.Normalize();
-            var transport = new FakeBlackboxTransport(_ => throw new InvalidOperationException("no request expected"));
-            var store = new BlackboxEvidenceStore(testRoot);
-            await store.InitializeAsync();
-            var executor = BlackboxScenarioExecutor.CreateAuthenticatedFixtureForTests(options, store, transport);
-            var run = NewRun();
-
-            var outcome = await executor.ExecuteAsync(run);
-
-            Assert.Equal(BlackboxRunState.BLOCKED, outcome.State);
-            Assert.Equal(4, run.Steps.Count);
-            Assert.Empty(transport.Requests);
-            Assert.False(run.TargetAccessed);
         }
         finally
         {
@@ -408,7 +381,7 @@ public sealed class BlackboxExecutionTests
             var transport = new FakeBlackboxTransport(_ => TestResponses.Timeout());
             var store = new BlackboxEvidenceStore(testRoot);
             await store.InitializeAsync();
-            var executor = BlackboxScenarioExecutor.CreateAuthenticatedFixtureForTests(options, store, transport);
+            var executor = TestExecutors.CreateAuthenticated(options, store, transport);
             var run = NewRun();
 
             var outcome = await executor.ExecuteAsync(run);
@@ -440,7 +413,7 @@ public sealed class BlackboxExecutionTests
             var transport = new FakeBlackboxTransport(ExecutorResponseFor);
             var store = new BlackboxEvidenceStore(testRoot);
             await store.InitializeAsync();
-            var executor = BlackboxScenarioExecutor.CreateAuthenticatedFixtureForTests(options, store, transport);
+            var executor = TestExecutors.CreateAuthenticated(options, store, transport);
 
             var outcome = await executor.ExecuteAsync(NewRun(BlackboxScenarioIds.ExecutorReadOnly));
 
@@ -472,7 +445,7 @@ public sealed class BlackboxExecutionTests
                 : ExecutorResponseFor(request));
             var store = new BlackboxEvidenceStore(testRoot);
             await store.InitializeAsync();
-            var executor = BlackboxScenarioExecutor.CreateAuthenticatedFixtureForTests(options, store, transport);
+            var executor = TestExecutors.CreateAuthenticated(options, store, transport);
             var run = NewRun(BlackboxScenarioIds.CommandReadOnly);
 
             var outcome = await executor.ExecuteAsync(run);
@@ -501,7 +474,7 @@ public sealed class BlackboxExecutionTests
             var transport = new FakeBlackboxTransport(CommandResponseFor);
             var store = new BlackboxEvidenceStore(testRoot);
             await store.InitializeAsync();
-            var executor = BlackboxScenarioExecutor.CreateAuthenticatedFixtureForTests(options, store, transport);
+            var executor = TestExecutors.CreateAuthenticated(options, store, transport);
 
             var outcome = await executor.ExecuteAsync(NewRun(BlackboxScenarioIds.CommandReadOnly));
 
@@ -565,7 +538,7 @@ public sealed class BlackboxExecutionTests
             });
             var store = new BlackboxEvidenceStore(testRoot);
             await store.InitializeAsync();
-            var executor = BlackboxScenarioExecutor.CreateAuthenticatedFixtureForTests(options, store, transport);
+            var executor = TestExecutors.CreateAuthenticated(options, store, transport);
 
             var run = NewRun(BlackboxScenarioIds.AiCommandOrchestration);
             var outcome = await executor.ExecuteAsync(run);
@@ -593,7 +566,7 @@ public sealed class BlackboxExecutionTests
             var transport = new FakeBlackboxTransport(_ => throw new InvalidOperationException("no request expected"));
             var store = new BlackboxEvidenceStore(testRoot);
             await store.InitializeAsync();
-            var executor = BlackboxScenarioExecutor.CreateAuthenticatedFixtureForTests(options, store, transport);
+            var executor = TestExecutors.CreateAuthenticated(options, store, transport);
 
             var blocked = await executor.ExecuteAsync(NewRun(BlackboxScenarioIds.SseNegative));
 
@@ -602,7 +575,7 @@ public sealed class BlackboxExecutionTests
 
             options.AllowSseNegativeTests = true;
             transport = new FakeBlackboxTransport(SseResponseFor);
-            executor = BlackboxScenarioExecutor.CreateAuthenticatedFixtureForTests(options, store, transport);
+            executor = TestExecutors.CreateAuthenticated(options, store, transport);
             var passed = await executor.ExecuteAsync(NewRun(BlackboxScenarioIds.SseNegative));
 
             Assert.Equal(BlackboxRunState.PASSED, passed.State);
@@ -926,7 +899,7 @@ public sealed class BlackboxExecutionTests
             });
             var store = new BlackboxEvidenceStore(testRoot);
             await store.InitializeAsync();
-            var executor = BlackboxScenarioExecutor.CreateAuthenticatedFixtureForTests(options, store, transport);
+            var executor = TestExecutors.CreateAuthenticated(options, store, transport);
 
             var run = NewRun(BlackboxScenarioIds.CommandConcurrency);
             var outcome = await executor.ExecuteAsync(run);
@@ -977,7 +950,7 @@ public sealed class BlackboxExecutionTests
                 ]);
             var store = new BlackboxEvidenceStore(testRoot);
             await store.InitializeAsync();
-            var executor = BlackboxScenarioExecutor.CreateAuthenticatedFixtureForTests(options, store, transport);
+            var executor = TestExecutors.CreateAuthenticated(options, store, transport);
 
             var outcome = await executor.ExecuteAsync(NewRun(BlackboxScenarioIds.CommandConcurrency));
 
@@ -1010,7 +983,7 @@ public sealed class BlackboxExecutionTests
             }));
             var store = new BlackboxEvidenceStore(testRoot);
             await store.InitializeAsync();
-            var executor = BlackboxScenarioExecutor.CreateAuthenticatedFixtureForTests(options, store, transport);
+            var executor = TestExecutors.CreateAuthenticated(options, store, transport);
             var run = NewRun(BlackboxScenarioIds.CommandConcurrency);
 
             var outcome = await executor.ExecuteAsync(run);
@@ -1048,7 +1021,7 @@ public sealed class BlackboxExecutionTests
             }));
             var store = new BlackboxEvidenceStore(testRoot);
             await store.InitializeAsync();
-            var executor = BlackboxScenarioExecutor.CreateAuthenticatedFixtureForTests(options, store, transport);
+            var executor = TestExecutors.CreateAuthenticated(options, store, transport);
             var run = NewRun(BlackboxScenarioIds.CommandConcurrency);
 
             var outcome = await executor.ExecuteAsync(run);
@@ -1086,7 +1059,7 @@ public sealed class BlackboxExecutionTests
             });
             var store = new BlackboxEvidenceStore(testRoot);
             await store.InitializeAsync();
-            var executor = BlackboxScenarioExecutor.CreateAuthenticatedFixtureForTests(options, store, transport);
+            var executor = TestExecutors.CreateAuthenticated(options, store, transport);
             var run = NewRun(BlackboxScenarioIds.CommandConcurrency);
 
             var outcome = await executor.ExecuteAsync(run);

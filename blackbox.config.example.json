@@ -15,7 +15,6 @@
   "expected_skill_package_content_type": null,
   "expected_skill_package_size_bytes": null,
   "expected_skill_package_sha256": null,
-  "require_skill_package_zip": true,
   "expected_revit_version": "2019",
   "expected_setup_size_bytes": null,
   "expected_setup_sha256": null,

@@ -36,7 +36,6 @@ public sealed class BlackboxOptions
     public string? ExpectedSkillPackageContentType { get; set; }
     public long? ExpectedSkillPackageSizeBytes { get; set; }
     public string? ExpectedSkillPackageSha256 { get; set; }
-    public bool RequireSkillPackageZip { get; set; } = true;
     public string ExpectedRevitVersion { get; set; } = "2019";
     public long? ExpectedSetupSizeBytes { get; set; }
     public string? ExpectedSetupSha256 { get; set; }
@@ -46,20 +45,13 @@ public sealed class BlackboxOptions
     public int AgentStateTimeoutSeconds { get; set; } = 3;
     public int MaxResponseBytes { get; set; } = 2 * 1024 * 1024;
     public string RuntimeRoot { get; set; } = DefaultRuntimeRoot;
-    public bool SchedulerEnabled { get; set; }
-    public string SchedulePlanId { get; set; } = "weekday.foundation.v2";
     public string ScheduleTimeLocal { get; set; } = "10:00";
     public string ScheduleWindowStartLocal { get; set; } = "09:00";
     public string ScheduleWindowEndLocal { get; set; } = "18:00";
-    public List<int> ScheduleWeekdays { get; set; } = [1, 2, 3, 4, 5];
-    public string? ScheduleAuthorizationReference { get; set; }
-    public DateTimeOffset? ScheduleAuthorizedFromUtc { get; set; }
-    public DateTimeOffset? ScheduleAuthorizedUntilUtc { get; set; }
     // Local-only availability observation is deliberately opt-in. It never
     // enables black-box target access and does not create runs or PASS results.
     public bool LocalAvailabilityMonitorEnabled { get; set; }
     public int LocalAvailabilityMonitorIntervalSeconds { get; set; } = 15 * 60;
-    public bool IsScheduleConfigurationValid { get; private set; } = true;
     public bool IsScheduleWindowConfigurationValid { get; private set; } = true;
 
     public bool IsApprovedTarget =>
@@ -157,12 +149,6 @@ public sealed class BlackboxOptions
     public bool HasSkillPackageAccess => HasFoundationAccess && HasSkillPackageMetadata;
     public string? SkillPackageBlockedReason => HasSkillPackageMetadata ? null : "SKILL_PACKAGE_METADATA_NOT_CONFIGURED";
 
-    private static bool IsRegisteredPath(string? path) =>
-        !string.IsNullOrWhiteSpace(path) && path.StartsWith("/", StringComparison.Ordinal) &&
-        !path.StartsWith("//", StringComparison.Ordinal) && !path.Contains("..", StringComparison.Ordinal) &&
-        !path.Contains('\\') && !path.Contains("://", StringComparison.Ordinal) &&
-        !path.Contains("?", StringComparison.Ordinal) && !path.Contains("#", StringComparison.Ordinal);
-
     private static bool IsApprovedSecondCommandId(string? commandId) =>
         !string.IsNullOrWhiteSpace(commandId) && commandId.Length <= 200 &&
         !string.Equals(commandId, BlackboxScenarioIds.ReadOnlyCommandId, StringComparison.Ordinal) &&
@@ -203,38 +189,17 @@ public sealed class BlackboxOptions
             : TestDeviceId.Trim();
         TargetServiceBaseUrl = TargetServiceBaseUrl?.Trim() ?? string.Empty;
         AiServiceBaseUrl = AiServiceBaseUrl?.Trim() ?? ApprovedAiServiceUrl;
-        SchedulePlanId = string.IsNullOrWhiteSpace(SchedulePlanId)
-            ? "weekday.foundation.v2"
-            : SchedulePlanId.Trim();
         var scheduleTimeValid = TryNormalizeLocalTime(ScheduleTimeLocal, out var scheduleTime);
         var windowStartValid = TryNormalizeLocalTime(ScheduleWindowStartLocal, out var windowStart);
         var windowEndValid = TryNormalizeLocalTime(ScheduleWindowEndLocal, out var windowEnd);
         ScheduleTimeLocal = scheduleTimeValid ? scheduleTime : "10:00";
         ScheduleWindowStartLocal = windowStartValid ? windowStart : "09:00";
         ScheduleWindowEndLocal = windowEndValid ? windowEnd : "18:00";
-        var configuredWeekdays = ScheduleWeekdays;
-        ScheduleWeekdays = configuredWeekdays
-            .Where(day => day is >= 1 and <= 7)
-            .Distinct()
-            .OrderBy(day => day)
-            .ToList();
-        var weekdaysValid = configuredWeekdays.Count > 0 && ScheduleWeekdays.Count == configuredWeekdays.Distinct().Count();
-        if (ScheduleWeekdays.Count == 0)
-            ScheduleWeekdays = [1, 2, 3, 4, 5];
         var start = TimeOnly.ParseExact(ScheduleWindowStartLocal, "HH:mm", CultureInfo.InvariantCulture);
-        var trigger = TimeOnly.ParseExact(ScheduleTimeLocal, "HH:mm", CultureInfo.InvariantCulture);
         var end = TimeOnly.ParseExact(ScheduleWindowEndLocal, "HH:mm", CultureInfo.InvariantCulture);
         IsScheduleWindowConfigurationValid &= windowStartValid &&
                                               windowEndValid &&
                                               start < end;
-        IsScheduleConfigurationValid &= scheduleTimeValid &&
-                                        weekdaysValid &&
-                                        IsScheduleWindowConfigurationValid &&
-                                        trigger >= start &&
-                                        trigger <= end;
-        ScheduleAuthorizationReference = IsValidAuthorizationReference(ScheduleAuthorizationReference)
-            ? ScheduleAuthorizationReference!.Trim()
-            : null;
     }
 
     public static bool IsValidTestDeviceId(string? value) =>
@@ -383,7 +348,6 @@ public sealed class BlackboxOptions
                 case "expected_skill_package_content_type": options.ExpectedSkillPackageContentType = property.Value.ValueKind == JsonValueKind.Null ? null : property.Value.ToString(); break;
                 case "expected_skill_package_size_bytes": options.ExpectedSkillPackageSizeBytes = ReadLong(property.Value, options.ExpectedSkillPackageSizeBytes); break;
                 case "expected_skill_package_sha256": options.ExpectedSkillPackageSha256 = property.Value.ValueKind == JsonValueKind.Null ? null : property.Value.ToString(); break;
-                case "require_skill_package_zip": options.RequireSkillPackageZip = ReadBool(property.Value, options.RequireSkillPackageZip); break;
                 case "expected_revit_version": options.ExpectedRevitVersion = property.Value.ToString(); break;
                 case "expected_setup_size_bytes": options.ExpectedSetupSizeBytes = ReadLong(property.Value, options.ExpectedSetupSizeBytes); break;
                 case "expected_setup_sha256": options.ExpectedSetupSha256 = property.Value.ValueKind == JsonValueKind.Null ? null : property.Value.ToString(); break;
@@ -393,15 +357,9 @@ public sealed class BlackboxOptions
                 case "agent_state_timeout_seconds": options.AgentStateTimeoutSeconds = ReadInt(property.Value, options.AgentStateTimeoutSeconds); break;
                 case "max_response_bytes": options.MaxResponseBytes = ReadInt(property.Value, options.MaxResponseBytes); break;
                 case "runtime_root": options.RuntimeRoot = property.Value.ToString(); break;
-                case "scheduler_enabled": options.SchedulerEnabled = ReadBool(property.Value, options.SchedulerEnabled); break;
-                case "schedule_plan_id": options.SchedulePlanId = property.Value.ToString(); break;
                 case "schedule_time_local": options.ScheduleTimeLocal = property.Value.ToString(); break;
                 case "schedule_window_start_local": options.ScheduleWindowStartLocal = property.Value.ToString(); break;
                 case "schedule_window_end_local": options.ScheduleWindowEndLocal = property.Value.ToString(); break;
-                case "schedule_weekdays": options.ScheduleWeekdays = ReadWeekdays(property.Value, options.ScheduleWeekdays); break;
-                case "schedule_authorization_reference": options.ScheduleAuthorizationReference = property.Value.ValueKind == JsonValueKind.Null ? null : property.Value.ToString(); break;
-                case "schedule_authorized_from_utc": options.ScheduleAuthorizedFromUtc = ReadDateTimeOffset(property.Value, options.ScheduleAuthorizedFromUtc); break;
-                case "schedule_authorized_until_utc": options.ScheduleAuthorizedUntilUtc = ReadDateTimeOffset(property.Value, options.ScheduleAuthorizedUntilUtc); break;
                 case "local_availability_monitor_enabled": options.LocalAvailabilityMonitorEnabled = ReadBool(property.Value, options.LocalAvailabilityMonitorEnabled); break;
                 case "local_availability_monitor_interval_seconds": options.LocalAvailabilityMonitorIntervalSeconds = ReadInt(property.Value, options.LocalAvailabilityMonitorIntervalSeconds); break;
             }
@@ -432,27 +390,6 @@ public sealed class BlackboxOptions
         return IsSha256(normalized) ? normalized : null;
     }
 
-    private static List<int> ReadWeekdays(JsonElement value, List<int> fallback)
-    {
-        if (value.ValueKind != JsonValueKind.Array) return fallback;
-        return value.EnumerateArray()
-            .Where(item => item.TryGetInt32(out _))
-            .Select(item => item.GetInt32())
-            .ToList();
-    }
-
-    private static DateTimeOffset? ReadDateTimeOffset(JsonElement value, DateTimeOffset? fallback)
-    {
-        if (value.ValueKind == JsonValueKind.Null) return null;
-        return DateTimeOffset.TryParse(
-            value.ToString(),
-            CultureInfo.InvariantCulture,
-            DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
-            out var parsed)
-            ? parsed
-            : fallback;
-    }
-
     private static bool TryNormalizeLocalTime(string? value, out string normalized)
     {
         var valid = TimeOnly.TryParseExact(value, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed);
@@ -460,8 +397,4 @@ public sealed class BlackboxOptions
         return valid;
     }
 
-    private static bool IsValidAuthorizationReference(string? value) =>
-        !string.IsNullOrWhiteSpace(value) &&
-        value.Length <= 128 &&
-        !value.Any(char.IsControl);
 }

@@ -23,6 +23,26 @@ public sealed class StatusSnapshotAggregatorTests
     }
 
     [Fact]
+    public void Historical_ai_v2_run_keeps_its_step_detail_readable()
+    {
+        var run = new RunnerRunSource
+        {
+            ScenarioId = "service.blackbox.ai-command-orchestration.v2",
+            State = "PASSED",
+            StartedAtUtc = Now.AddMinutes(-2),
+            EndedAtUtc = Now.AddMinutes(-1),
+            EvidenceIntegrity = "VERIFIED",
+            Steps = [new RunnerStepSource { CaseId = "A2-P016-ORCHESTRATION", State = "PASSED" }],
+            Provenance = new RunnerProvenanceSource { RunOrigin = "MANUAL" }
+        };
+
+        var detail = Aggregate(Source([run])).Checks.Single(check => check.Key == "ai-session");
+
+        Assert.Equal(PublicStatusState.HEALTHY, detail.State);
+        Assert.Contains(detail.Steps, step => step.Name == "AI 只读命令编排");
+    }
+
+    [Fact]
     public void Latest_scheduled_plan_is_projected_into_the_shared_overview()
     {
         var scheduled = new RunnerRunSource
@@ -318,7 +338,8 @@ public sealed class StatusSnapshotAggregatorTests
                 new RunnerStepSource { CaseId = "AI-P021-GPT-5-6-LUNA", State = "BLOCKED", ObservedCode = "PREVIOUS_STAGE_NOT_PASSED" },
                 new RunnerStepSource { CaseId = "AI-P021-GPT-6-ASTRA", State = "BLOCKED", ObservedCode = "PREVIOUS_STAGE_NOT_PASSED" },
                 new RunnerStepSource { CaseId = "AI-P021-GPT-6-SOL", State = "BLOCKED", ObservedCode = "PREVIOUS_STAGE_NOT_PASSED" },
-                new RunnerStepSource { CaseId = "AI-P021-GPT-6-LUNA", State = "BLOCKED", ObservedCode = "PREVIOUS_STAGE_NOT_PASSED" }
+                new RunnerStepSource { CaseId = "AI-P021-GPT-6-LUNA", State = "BLOCKED", ObservedCode = "PREVIOUS_STAGE_NOT_PASSED" },
+                new RunnerStepSource { CaseId = "AI-P021-DEEPSEEK", State = "BLOCKED", ObservedCode = "PREVIOUS_STAGE_NOT_PASSED" }
             ],
             Provenance = new RunnerProvenanceSource { RunOrigin = "MANUAL" }
         };
@@ -327,7 +348,8 @@ public sealed class StatusSnapshotAggregatorTests
         Assert.Equal(PublicStatusState.ATTENTION, check.State);
         Assert.Equal(
             ["AI 服务连通性 · GPT-5.6 Sol", "AI 服务连通性 · GPT-5.6 Terra", "AI 服务连通性 · GPT-5.6 Luna",
-             "AI 服务连通性 · GPT-6 Astra", "AI 服务连通性 · GPT-6 Sol", "AI 服务连通性 · GPT-6 Luna"],
+             "AI 服务连通性 · GPT-6 Astra", "AI 服务连通性 · GPT-6 Sol", "AI 服务连通性 · GPT-6 Luna",
+             "AI 服务连通性 · DeepSeek Chat"],
             check.Steps.Where(step => step.Name != "证据校验").Select(step => step.Name).ToArray());
         Assert.Equal(PublicStatusState.ATTENTION, check.Steps.Single(step => step.Name.EndsWith("Terra", StringComparison.Ordinal)).State);
         Assert.Equal(PublicStatusState.UNKNOWN,
@@ -338,10 +360,12 @@ public sealed class StatusSnapshotAggregatorTests
             check.Steps.Single(step => step.Name == "AI 服务连通性 · GPT-6 Sol").State);
         Assert.Equal(PublicStatusState.UNKNOWN,
             check.Steps.Single(step => step.Name == "AI 服务连通性 · GPT-6 Luna").State);
-        Assert.Equal(["gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna"],
+        Assert.Equal(PublicStatusState.UNKNOWN,
+            check.Steps.Single(step => step.Name == "AI 服务连通性 · DeepSeek Chat").State);
+        Assert.Equal(["gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "deepseek-chat"],
             check.Models!.Select(model => model.Key).ToArray());
         Assert.Equal([PublicStatusState.HEALTHY, PublicStatusState.ATTENTION, PublicStatusState.UNKNOWN,
-                PublicStatusState.UNKNOWN, PublicStatusState.UNKNOWN, PublicStatusState.UNKNOWN],
+                PublicStatusState.UNKNOWN, PublicStatusState.UNKNOWN, PublicStatusState.UNKNOWN, PublicStatusState.UNKNOWN],
             check.Models!.Select(model => model.State).ToArray());
         var history = Assert.Single(Aggregate(Source([run])).HistoryRuns,
             item => item.Checks.Any(item => item.Key == "ai-service-connectivity"));
@@ -930,6 +954,34 @@ public sealed class StatusSnapshotAggregatorTests
 
         Assert.Equal(PublicStatusState.CHECKING,
             overview.Checks.Single(check => check.Key == "command-isolation").State);
+    }
+
+    [Fact]
+    public void Active_full_check_projects_current_ai_models_after_the_fixed_set_is_complete()
+    {
+        var activeRun = new RunnerRunSource
+        {
+            RunId = "run-active-ai-complete",
+            ScenarioId = "service.blackbox.full-check-suite.v1",
+            State = "RUNNING",
+            StartedAtUtc = Now,
+            Steps =
+            [
+                new RunnerStepSource { CaseId = "AI-P021-GPT-5-6-SOL", State = "PASSED" },
+                new RunnerStepSource { CaseId = "AI-P021-GPT-5-6-TERRA", State = "PASSED" },
+                new RunnerStepSource { CaseId = "AI-P021-GPT-5-6-LUNA", State = "PASSED" },
+                new RunnerStepSource { CaseId = "AI-P021-GPT-6-ASTRA", State = "PASSED" },
+                new RunnerStepSource { CaseId = "AI-P021-GPT-6-SOL", State = "PASSED" },
+                new RunnerStepSource { CaseId = "AI-P021-GPT-6-LUNA", State = "PASSED" },
+                new RunnerStepSource { CaseId = "AI-P021-DEEPSEEK", State = "PASSED" }
+            ],
+            Provenance = new RunnerProvenanceSource { RunOrigin = "MANUAL" }
+        };
+
+        var overview = Aggregate(Source([]) with { ActiveRun = activeRun });
+
+        Assert.Equal(PublicStatusState.HEALTHY,
+            overview.Checks.Single(check => check.Key == "ai-service-connectivity").State);
     }
 
     [Fact]
