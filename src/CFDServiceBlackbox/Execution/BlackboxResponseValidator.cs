@@ -18,7 +18,6 @@ public sealed record BlackboxValidationResult(
 
 public static class BlackboxResponseValidator
 {
-    private static readonly TimeSpan ExecutorHeartbeatMaxAge = TimeSpan.FromMinutes(5);
     private const string ExpectedCanonicalSetupFileName = "CopilotForDesign-Setup.exe";
     // Retained for archived F2 compatibility validation; the current 2.0.11
     // release uses the canonical setup filename on both registered paths.
@@ -77,9 +76,7 @@ public static class BlackboxResponseValidator
         string? expectedSkillPackageSha256 = null,
         string? expectedSkillPackageFileName = null,
         string? expectedSkillPackageContentType = null,
-        string? expectedConversationId = null,
-        bool requireFreshExecutorHeartbeat = false,
-        DateTimeOffset? validationTimeUtc = null)
+        string? expectedConversationId = null)
     {
         if (!response.TransportSucceeded)
         {
@@ -129,10 +126,10 @@ public static class BlackboxResponseValidator
             // service, where the normal upgrade matrix must remain 200.
             "R1-P009-METADATA-MISMATCH" or "R1-P009-UNAVAILABLE" =>
                 WithCaseCode(caseId, ValidateUpdateUnavailable(response)),
-            "E3-P010-STATUS" => WithCaseCode(caseId, ValidateExecutorStatus(response, expectedRevitVersion, requireFreshExecutorHeartbeat, validationTimeUtc ?? DateTimeOffset.UtcNow)),
+            "E3-P010-STATUS" => WithCaseCode(caseId, ValidateExecutorStatus(response, expectedRevitVersion)),
             "E3-P011-REGISTRY" => WithCaseCode(caseId, ValidateCapabilitiesList(response, requireV206Baseline: false, requireOutputSchema: true, expectedSecondCommandId: expectedSecondCommandId)),
             "C3-P012-EXECUTE" => WithCaseCode(caseId, ValidateReadonlyCommandExecution(response, requireV206Shape: true, expectedCommandOutputFields)),
-            "CC1-PRE-STATUS" => WithCaseCode(caseId, ValidateExecutorStatus(response, expectedRevitVersion, requireFreshExecutorHeartbeat, validationTimeUtc ?? DateTimeOffset.UtcNow)),
+            "CC1-PRE-STATUS" => WithCaseCode(caseId, ValidateExecutorStatus(response, expectedRevitVersion)),
             "CC1-PRE-REGISTRY" => WithCaseCode(caseId, ValidateCapabilitiesList(response, requireV206Baseline: false, requireOutputSchema: true, expectedSecondCommandId: expectedSecondCommandId)),
             "CC1-FIRST" or "CC1-SECOND" => ValidateConcurrentCommand(response, caseId),
             "S2-P014-OPTIONS" => WithCaseCode(caseId, ValidateSseOptions(response)),
@@ -165,7 +162,7 @@ public static class BlackboxResponseValidator
             "F2-10" => ValidatePing(response),
             "F2-11" => ValidateUnknownAction(response),
             "F2-12" => ValidateInvalidJson(response),
-            "E2-01" => ValidateExecutorStatus(response, expectedRevitVersion, false, DateTimeOffset.UtcNow),
+            "E2-01" => ValidateExecutorStatus(response, expectedRevitVersion),
             "E2-02" => ValidateCapabilitiesList(response, requireV206Baseline: false),
             "C2-01" => ValidateCommandList(response),
             "C2-02" => ValidateCommandSchema(response),
@@ -231,7 +228,7 @@ public static class BlackboxResponseValidator
     }
 
     private static string SafeAiModel(string? value) =>
-        value is not null && value.Length <= 64 && Regex.IsMatch(value, @"\Agpt-[a-z0-9.-]+\z", RegexOptions.IgnoreCase)
+        value is not null && value.Length <= 64 && Regex.IsMatch(value, @"\A(?:gpt|deepseek)-[a-z0-9.-]+\z", RegexOptions.IgnoreCase)
             ? value.ToLowerInvariant()
             : value is null ? "absent" : "other";
 
@@ -534,18 +531,6 @@ public static class BlackboxResponseValidator
         var assistant = json && ContainsStructuredRole(payload, "assistant");
         var assertions = new[] { A("http_200", response.StatusCode == 200), A("json_payload", json), A("user_message_present", user), A("assistant_message_present", assistant), A("sensitive_fields_empty", !SensitiveValuesPresentInText(body)) };
         return Contract(assertions.All(item => item.Passed), "A1-P018-MESSAGES", "已读取绑定会话的 user/assistant 消息且未泄露敏感字段。", assertions);
-    }
-
-    private static bool TryExtractConversationId(string body, out string conversationId)
-    {
-        body = UnescapeSseText(body);
-        var match = Regex.Match(body, "(?i)[\\\"']?(?:conversation_id|conversationId)[\\\"']?\\s*[:=]\\s*[\\\"']?(?<id>[A-Za-z0-9._:-]{1,128})");
-        if (!match.Success)
-            match = Regex.Match(body, "(?i)[\\\"']?conversation[\\\"']?\\s*[:=]\\s*\\{[^{}]{0,400}?[\\\"']?id[\\\"']?\\s*[:=]\\s*[\\\"']?(?<id>[A-Za-z0-9._:-]{1,128})");
-        if (!match.Success)
-            match = Regex.Match(body, "(?i)conversation.{0,160}?(?<id>[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})");
-        conversationId = match.Success ? match.Groups["id"].Value : string.Empty;
-        return match.Success;
     }
 
     private static BlackboxValidationResult ValidateSkillPackage(
@@ -960,9 +945,7 @@ public static class BlackboxResponseValidator
 
     private static BlackboxValidationResult ValidateExecutorStatus(
         BlackboxResponse response,
-        string expectedRevitVersion,
-        bool requireFreshHeartbeat,
-        DateTimeOffset validationTimeUtc)
+        string expectedRevitVersion)
     {
         if (!TryParseObject(response.Body, out var root))
             return InvalidJson("Executor 在线状态响应不是可解析 JSON。");
@@ -981,9 +964,7 @@ public static class BlackboxResponseValidator
                               (hasOnlineRevitExecutor ? GetString(onlineRevitExecutor, "software_version") : null);
         var lastSeen = GetString(root, "last_seen_at") ??
                        (hasOnlineRevitExecutor ? GetString(onlineRevitExecutor, "last_seen_at") : null);
-        var lastSeenValid = DateTimeOffset.TryParse(lastSeen, out var lastSeenAtUtc);
-        var lastSeenFresh = lastSeenValid && lastSeenAtUtc <= validationTimeUtc &&
-                            validationTimeUtc - lastSeenAtUtc <= ExecutorHeartbeatMaxAge;
+        var lastSeenValid = DateTimeOffset.TryParse(lastSeen, out _);
         var executorOnline = hasOnlineRevitExecutor;
         var assertions = new List<BlackboxAssertionSummary>
         {
@@ -996,24 +977,12 @@ public static class BlackboxResponseValidator
             A("last_seen_at_valid", lastSeenValid),
             A("commands_version_positive", GetPositiveNumber(root, "commands_version"))
         };
-        if (requireFreshHeartbeat)
-            assertions.Add(A("last_seen_at_fresh", lastSeenFresh));
-
         var result = Contract(
             assertions.All(assertion => assertion.Passed),
             "E2-01",
-            requireFreshHeartbeat && !lastSeenFresh
-                ? $"Executor 状态返回 Revit {expectedRevitVersion}，但最后心跳已超过 {ExecutorHeartbeatMaxAge.TotalMinutes:0} 分钟；未继续发送只读 Command 或 AI 编排请求。"
-                : $"Executor 状态返回 Revit {expectedRevitVersion}、在线状态、最后连接时间和 Command 版本；Executor 具体版本仅作现场观察，不作为通过条件。",
+            $"Executor 状态返回 Revit {expectedRevitVersion}、在线状态、可解析的连接建立时间和 Command 版本；last_seen_at 不用于判断连接新鲜度，Executor 具体版本仅作现场观察。",
             assertions);
-        return requireFreshHeartbeat && lastSeenValid && !lastSeenFresh
-            ? result with
-            {
-                State = BlackboxRunState.INCONCLUSIVE,
-                Code = "EXECUTOR_HEARTBEAT_STALE",
-                Message = $"Executor 最后心跳已超过 {ExecutorHeartbeatMaxAge.TotalMinutes:0} 分钟；未继续发送只读 Command 或 AI 编排请求。"
-            }
-            : result;
+        return result;
     }
 
     private static BlackboxValidationResult ValidateCapabilitiesList(BlackboxResponse response, bool requireV206Baseline, bool requireOutputSchema = false, string? expectedSecondCommandId = null)

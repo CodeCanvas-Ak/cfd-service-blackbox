@@ -21,10 +21,8 @@ public sealed record LocalAvailabilitySnapshot
 
 public interface ILocalAvailabilitySnapshotStore
 {
-    string RootDirectory { get; }
     Task InitializeAsync(CancellationToken cancellationToken = default);
     Task AppendAsync(LocalAvailabilitySnapshot snapshot, CancellationToken cancellationToken = default);
-    Task<LocalAvailabilitySnapshot?> ReadLatestAsync(CancellationToken cancellationToken = default);
 }
 
 /// <summary>Stores operational observations separately from immutable black-box evidence.</summary>
@@ -36,6 +34,7 @@ public sealed class LocalAvailabilitySnapshotStore : ILocalAvailabilitySnapshotS
         Converters = { new JsonStringEnumConverter() }
     };
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly string _directory;
     private readonly string _path;
 
     public LocalAvailabilitySnapshotStore(string runtimeRoot)
@@ -46,16 +45,14 @@ public sealed class LocalAvailabilitySnapshotStore : ILocalAvailabilitySnapshotS
         // mistaken for run evidence or be served by the public evidence route.
         var fullRuntimeRoot = Path.GetFullPath(runtimeRoot);
         var parent = Directory.GetParent(fullRuntimeRoot)?.FullName ?? fullRuntimeRoot;
-        RootDirectory = Path.Combine(parent, "availability-monitor");
-        _path = Path.Combine(RootDirectory, "snapshots.jsonl");
+        _directory = Path.Combine(parent, "availability-monitor");
+        _path = Path.Combine(_directory, "snapshots.jsonl");
     }
-
-    public string RootDirectory { get; }
 
     public Task InitializeAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        Directory.CreateDirectory(RootDirectory);
+        Directory.CreateDirectory(_directory);
         return Task.CompletedTask;
     }
 
@@ -65,24 +62,11 @@ public sealed class LocalAvailabilitySnapshotStore : ILocalAvailabilitySnapshotS
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            Directory.CreateDirectory(RootDirectory);
+            Directory.CreateDirectory(_directory);
             var json = JsonSerializer.Serialize(snapshot, JsonOptions);
             await File.AppendAllTextAsync(_path, json + Environment.NewLine, cancellationToken).ConfigureAwait(false);
         }
         finally { _gate.Release(); }
-    }
-
-    public async Task<LocalAvailabilitySnapshot?> ReadLatestAsync(CancellationToken cancellationToken = default)
-    {
-        if (!File.Exists(_path)) return null;
-        var latest = default(LocalAvailabilitySnapshot);
-        foreach (var line in await File.ReadAllLinesAsync(_path, cancellationToken).ConfigureAwait(false))
-        {
-            if (string.IsNullOrWhiteSpace(line)) continue;
-            try { latest = JsonSerializer.Deserialize<LocalAvailabilitySnapshot>(line, JsonOptions); }
-            catch (JsonException) { return null; }
-        }
-        return latest;
     }
 }
 

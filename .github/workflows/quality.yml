@@ -105,9 +105,5 @@ jobs:
         shell: pwsh
         run: ./scripts/Test-UpdateRollbackFixture.ps1
 
-      - name: Controlled manual acceptance evidence
-        shell: pwsh
-        run: ./scripts/Test-ManualAcceptanceEvidence.ps1
-
       - name: Check whitespace errors
         run: git diff --check

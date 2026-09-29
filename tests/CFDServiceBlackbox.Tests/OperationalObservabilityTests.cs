@@ -148,7 +148,7 @@ public sealed class OperationalObservabilityTests
         Assert.True(snapshot.RuntimeRootWritable);
         Assert.False(snapshot.FormalTargetVerified);
         Assert.Equal(
-            "REQUIRES_APPROVED_ACCEPTANCE_BATCH_AND_INDEPENDENT_REVIT_ORACLE",
+            "REQUIRES_APPROVED_FIELD_ACCEPTANCE_AND_INDEPENDENT_REVIT_ORACLE",
             snapshot.FormalTargetVerificationReason);
     }
 

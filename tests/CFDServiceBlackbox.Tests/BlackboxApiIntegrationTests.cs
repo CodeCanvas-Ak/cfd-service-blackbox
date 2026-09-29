@@ -3,7 +3,6 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using CFDServiceBlackbox.Acceptance;
 using CFDServiceBlackbox.Configuration;
 using CFDServiceBlackbox.Execution;
 using CFDServiceBlackbox.Models;
@@ -126,7 +125,6 @@ public sealed class BlackboxApiIntegrationTests
         using var scenarios = await GetJsonAsync(client, "/api/v1/scenarios");
         using var history = await GetJsonAsync(client, "/api/v1/runs");
         using var schedules = await GetJsonAsync(client, "/api/v1/schedules");
-        using var batches = await GetJsonAsync(client, "/api/v1/acceptance-batches");
 
         Assert.NotEmpty(scenarios.RootElement.EnumerateArray());
         Assert.All(scenarios.RootElement.EnumerateArray(), scenario =>
@@ -145,7 +143,6 @@ public sealed class BlackboxApiIntegrationTests
                 new[] { "corrupt-run", "future-run" });
         });
         Assert.Single(schedules.RootElement.GetProperty("schedules").EnumerateArray());
-        Assert.Empty(batches.RootElement.GetProperty("batches").EnumerateArray());
     }
 
     [Fact]
@@ -154,46 +151,6 @@ public sealed class BlackboxApiIntegrationTests
         await using var factory = new IsolatedBlackboxApiFactory();
         using var client = factory.CreateLocalClient();
         await AcquireWriteCapabilityIfAvailableAsync(client);
-
-        using var batchResponse = await client.PostAsJsonAsync("/api/v1/acceptance-batches", new
-        {
-            label = "local-api-integration",
-            device_alias = "TEST-DEVICE",
-            test_model_alias = "NON-PRODUCTION-COPY",
-            authorization_reference = "approved-local-test-reference",
-            authorized_from_utc = DateTimeOffset.UtcNow.AddMinutes(-5),
-            authorized_until_utc = DateTimeOffset.UtcNow.AddMinutes(30),
-            revit_version = AcceptanceContract.CurrentRevitVersion,
-            executor_version = "2.0.3",
-            authorization_state = AcceptanceAuthorizationStates.Authorized,
-            last_online_at_utc = DateTimeOffset.UtcNow
-        });
-        Assert.Equal(HttpStatusCode.Created, batchResponse.StatusCode);
-        Assert.StartsWith("/api/v1/acceptance-batches/", batchResponse.Headers.Location?.OriginalString, StringComparison.Ordinal);
-        using var batchDocument = JsonDocument.Parse(await batchResponse.Content.ReadAsStringAsync());
-        var tracks = batchDocument.RootElement.GetProperty("tracks").EnumerateArray().ToArray();
-        Assert.All(
-            tracks.Where(track => track.GetProperty("kind").GetString() == AcceptanceTrackKinds.Automated),
-            track => Assert.Empty(track.GetProperty("allowed_statuses").EnumerateArray()));
-
-        var commonManualStatuses = new[]
-        {
-            AcceptanceManualTrackStatuses.Passed,
-            AcceptanceManualTrackStatuses.Failed,
-            AcceptanceManualTrackStatuses.Blocked,
-            AcceptanceManualTrackStatuses.Inconclusive,
-            AcceptanceManualTrackStatuses.NotAuthorized,
-            AcceptanceManualTrackStatuses.DeferredByDesign
-        };
-        Assert.Equal(
-            commonManualStatuses,
-            AllowedStatuses(tracks, AcceptanceTrackIds.CommandOracle));
-        Assert.Equal(
-            [.. commonManualStatuses, AcceptanceManualTrackStatuses.NotApplicable],
-            AllowedStatuses(tracks, AcceptanceTrackIds.LegacyBootstrap));
-        Assert.Equal(
-            [.. commonManualStatuses, AcceptanceManualTrackStatuses.RiskAccepted],
-            AllowedStatuses(tracks, AcceptanceTrackIds.UpdateE2E));
 
         using var runResponse = await client.PostAsJsonAsync("/api/v1/runs", new
         {
@@ -276,6 +233,51 @@ public sealed class BlackboxApiIntegrationTests
     }
 
     [Fact]
+    public async Task Credential_page_uses_external_script_and_key_round_trip_never_echoes_the_value()
+    {
+        await using var factory = new IsolatedBlackboxApiFactory();
+        using var client = factory.CreateLocalClient();
+
+        using var page = await client.GetAsync("/ai-credentials.html");
+        Assert.Equal(HttpStatusCode.OK, page.StatusCode);
+        var html = await page.Content.ReadAsStringAsync();
+        Assert.Contains("<script src=\"/ai-credentials.js\" defer></script>", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("<script>", html, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("script-src 'self'", page.Headers.GetValues("Content-Security-Policy").Single(), StringComparison.Ordinal);
+
+        using var script = await client.GetAsync("/ai-credentials.js");
+        Assert.Equal(HttpStatusCode.OK, script.StatusCode);
+        var scriptText = await script.Content.ReadAsStringAsync();
+        Assert.Contains("/api/control-capability", scriptText, StringComparison.Ordinal);
+        Assert.Contains("/api/ai-credentials", scriptText, StringComparison.Ordinal);
+        Assert.DoesNotContain("localStorage", scriptText, StringComparison.Ordinal);
+        Assert.DoesNotContain("sessionStorage", scriptText, StringComparison.Ordinal);
+        Assert.DoesNotContain("postMessage", scriptText, StringComparison.Ordinal);
+
+        await AcquireWriteCapabilityIfAvailableAsync(client);
+        using var initial = await client.GetAsync("/api/ai-credentials/status");
+        Assert.Equal(HttpStatusCode.OK, initial.StatusCode);
+        using var initialBody = JsonDocument.Parse(await initial.Content.ReadAsStringAsync());
+        Assert.False(initialBody.RootElement.GetProperty("configured").GetBoolean());
+
+        const string fixtureKey = "fixture-key-never-echoed";
+        using var save = await client.PutAsJsonAsync("/api/ai-credentials", new { api_key = fixtureKey });
+        Assert.Equal(HttpStatusCode.OK, save.StatusCode);
+        var saveBody = await save.Content.ReadAsStringAsync();
+        Assert.DoesNotContain(fixtureKey, saveBody, StringComparison.Ordinal);
+
+        using var configured = await client.GetAsync("/api/ai-credentials/status");
+        using var configuredBody = JsonDocument.Parse(await configured.Content.ReadAsStringAsync());
+        Assert.True(configuredBody.RootElement.GetProperty("configured").GetBoolean());
+
+        using var clear = await client.DeleteAsync("/api/ai-credentials");
+        Assert.Equal(HttpStatusCode.NoContent, clear.StatusCode);
+        using var cleared = await client.GetAsync("/api/ai-credentials/status");
+        using var clearedBody = JsonDocument.Parse(await cleared.Content.ReadAsStringAsync());
+        Assert.False(clearedBody.RootElement.GetProperty("configured").GetBoolean());
+    }
+
+    [Fact]
     public async Task Machine_readable_registry_openapi_and_schema_match_the_fixed_scenarios()
     {
         await using var factory = new IsolatedBlackboxApiFactory();
@@ -347,13 +349,6 @@ public sealed class BlackboxApiIntegrationTests
         return JsonDocument.Parse(await response.Content.ReadAsStringAsync());
     }
 
-    private static string[] AllowedStatuses(JsonElement[] tracks, string trackId) =>
-        tracks.Single(track => track.GetProperty("track_id").GetString() == trackId)
-            .GetProperty("allowed_statuses")
-            .EnumerateArray()
-            .Select(status => status.GetString()!)
-            .ToArray();
-
     private static async Task AcquireWriteCapabilityIfAvailableAsync(HttpClient client)
     {
         // B5 may require a short-lived loopback capability. Older compatibility
@@ -410,8 +405,7 @@ internal sealed class IsolatedBlackboxApiFactory : WebApplicationFactory<Program
             {
                 BlackboxEnabled = false,
                 TargetServiceBaseUrl = string.Empty,
-                RuntimeRoot = Path.Combine(_testRoot, "runtime"),
-                SchedulerEnabled = false
+                RuntimeRoot = Path.Combine(_testRoot, "runtime")
             };
             options.Normalize();
 

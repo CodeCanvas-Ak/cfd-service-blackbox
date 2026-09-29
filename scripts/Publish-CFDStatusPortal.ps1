@@ -99,6 +99,30 @@ function Get-RelativeChildPath([string] $Root, [string] $Path) {
     return $fullPath.Substring($rootPrefix.Length).Replace('\', '/')
 }
 
+function Write-Utf8NoBom([string] $Path, [string] $Content) {
+    [IO.File]::WriteAllText($Path, $Content, [Text.UTF8Encoding]::new($false))
+}
+
+function Assert-PackagedMarkdownLinks([string] $Root) {
+    $rootFull = [IO.Path]::GetFullPath($Root)
+    $rootPrefix = $rootFull.TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
+    foreach ($file in Get-ChildItem -LiteralPath $rootFull -Recurse -File -Filter '*.md') {
+        $content = Get-Content -LiteralPath $file.FullName -Raw -Encoding UTF8
+        foreach ($match in [regex]::Matches($content, '\[[^\]]*\]\((?<target>[^)]+)\)')) {
+            $target = $match.Groups['target'].Value.Trim().Trim('<', '>')
+            if ($target -match '^(?:https?:|mailto:|#)') { continue }
+            $relativeTarget = ($target -split '#', 2)[0]
+            $relativeTarget = ($relativeTarget -split '\?', 2)[0]
+            if ([string]::IsNullOrWhiteSpace($relativeTarget)) { continue }
+            $resolved = [IO.Path]::GetFullPath((Join-Path $file.DirectoryName ([Uri]::UnescapeDataString($relativeTarget))))
+            if (-not $resolved.StartsWith($rootPrefix, [StringComparison]::OrdinalIgnoreCase) -or
+                -not (Test-Path -LiteralPath $resolved)) {
+                throw "Packaged Markdown link is missing or escapes the release root: $($file.Name) -> $target"
+            }
+        }
+    }
+}
+
 try {
     [IO.Directory]::CreateDirectory($stageFull) | Out-Null
     $appDirectory = Join-Path $stageFull 'app'
@@ -170,12 +194,26 @@ try {
 
     Copy-Item -LiteralPath (Join-Path $repoRoot 'VERSION') -Destination $stageFull
     Copy-Item -LiteralPath (Join-Path $repoRoot 'LICENSE') -Destination $stageFull
-    Copy-Item -LiteralPath (Join-Path $repoRoot 'docs\operations\STATUS_PORTAL.md') -Destination $documentationDirectory
-    Copy-Item -LiteralPath (Join-Path $repoRoot 'docs\security\THREAT_MODEL.md') -Destination $documentationDirectory
+    $statusPortalDocument = Join-Path $documentationDirectory 'STATUS_PORTAL.md'
+    $threatModelDocument = Join-Path $documentationDirectory 'THREAT_MODEL.md'
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'docs\operations\STATUS_PORTAL.md') -Destination $statusPortalDocument
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'docs\security\THREAT_MODEL.md') -Destination $threatModelDocument
+    Write-Utf8NoBom $statusPortalDocument ((Get-Content -LiteralPath $statusPortalDocument -Raw -Encoding UTF8).Replace(
+        '../../deploy/iis/CFDServiceBlackbox.StatusPortal.web.config.example',
+        '../deployment/iis/CFDServiceBlackbox.StatusPortal.web.config.example'))
+    $packagedThreatModel = (Get-Content -LiteralPath $threatModelDocument -Raw -Encoding UTF8).Replace(
+        '[`SECURITY.md`](../../SECURITY.md)',
+        'repository root `SECURITY.md` (not bundled)').Replace(
+        '[`BLACKBOX.md`](../BLACKBOX.md)',
+        'repository `docs/BLACKBOX.md` (not bundled)').Replace(
+        '[`TESTING.md`](../TESTING.md)',
+        'repository `docs/TESTING.md` (not bundled)')
+    Write-Utf8NoBom $threatModelDocument $packagedThreatModel
     Copy-Item -LiteralPath (Join-Path $supplyChainDirectory 'bom.cdx.json') -Destination $supplyChainDocumentationDirectory
     Copy-Item -LiteralPath (Join-Path $supplyChainDirectory 'third-party-licenses.json') -Destination $supplyChainDocumentationDirectory
     Copy-Item -LiteralPath (Join-Path $repoRoot 'deploy\iis\CFDServiceBlackbox.StatusPortal.web.config.example') -Destination $deploymentDirectory
     Copy-Item -LiteralPath (Join-Path $repoRoot 'scripts\Test-CFDStatusPortalDeployment.ps1') -Destination $toolsDirectory
+    Assert-PackagedMarkdownLinks $stageFull
 
     $payloadFiles = @(
         Get-ChildItem -LiteralPath $stageFull -Recurse -File -Force |

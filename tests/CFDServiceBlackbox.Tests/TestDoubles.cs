@@ -1,8 +1,44 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
+using CFDServiceBlackbox.Observability;
 
 namespace CFDServiceBlackbox.Tests;
+
+internal static class TestExecutors
+{
+    private static readonly IAuthenticatedMonitorStatusReader AuthenticatedMonitor =
+        new FixedAuthenticatedMonitorStatusReader();
+
+    public static BlackboxScenarioExecutor CreateAuthenticated(
+        BlackboxOptions options,
+        IBlackboxEvidenceStore evidence,
+        IBlackboxTransport transport) =>
+        new(options, evidence, transport, authenticatedMonitor: AuthenticatedMonitor);
+
+    private sealed class FixedAuthenticatedMonitorStatusReader : IAuthenticatedMonitorStatusReader
+    {
+        private static readonly AuthenticatedMonitorStatus Status = new()
+        {
+            Result = AuthenticatedMonitorResultNames.Pass,
+            TargetAccessed = true,
+            ProfileConfigured = true,
+            SessionState = AuthenticatedMonitorSessionStates.Authenticated,
+            Identity = new AuthenticatedMonitorIdentity
+            {
+                Authenticated = true,
+                AccountPresent = true,
+                DevicePresent = true
+            }
+        };
+
+        public Task<AuthenticatedMonitorStatus> ReadAsync(CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(Status);
+        }
+    }
+}
 
 internal sealed class RecordingHandler : HttpMessageHandler
 {

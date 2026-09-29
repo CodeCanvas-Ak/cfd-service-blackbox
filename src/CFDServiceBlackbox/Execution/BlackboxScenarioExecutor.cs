@@ -21,7 +21,6 @@ public sealed class BlackboxScenarioExecutor
     private readonly IBlackboxTransport _transport;
     private readonly ILogger<BlackboxScenarioExecutor> _logger;
     private readonly OperationalMetrics _metrics;
-    private readonly bool _allowAuthenticatedBrowserFixture;
     private readonly IAuthenticatedMonitorStatusReader? _authenticatedMonitor;
     private readonly IAiApiKeyStore? _aiApiKeyStore;
 
@@ -33,35 +32,15 @@ public sealed class BlackboxScenarioExecutor
         OperationalMetrics? metrics = null,
         IAuthenticatedMonitorStatusReader? authenticatedMonitor = null,
         IAiApiKeyStore? aiApiKeyStore = null)
-        : this(options, evidence, transport, logger, metrics, allowAuthenticatedBrowserFixture: false, authenticatedMonitor: authenticatedMonitor, aiApiKeyStore: aiApiKeyStore)
-    {
-    }
-
-    private BlackboxScenarioExecutor(
-        BlackboxOptions options,
-        IBlackboxEvidenceStore evidence,
-        IBlackboxTransport transport,
-        ILogger<BlackboxScenarioExecutor>? logger,
-        OperationalMetrics? metrics,
-        bool allowAuthenticatedBrowserFixture,
-        IAuthenticatedMonitorStatusReader? authenticatedMonitor = null,
-        IAiApiKeyStore? aiApiKeyStore = null)
     {
         _options = options;
         _evidence = evidence;
         _transport = transport;
         _logger = logger ?? NullLogger<BlackboxScenarioExecutor>.Instance;
         _metrics = metrics ?? new OperationalMetrics();
-        _allowAuthenticatedBrowserFixture = allowAuthenticatedBrowserFixture;
         _authenticatedMonitor = authenticatedMonitor;
         _aiApiKeyStore = aiApiKeyStore;
     }
-
-    internal static BlackboxScenarioExecutor CreateAuthenticatedFixtureForTests(
-        BlackboxOptions options,
-        IBlackboxEvidenceStore evidence,
-        IBlackboxTransport transport) =>
-        new(options, evidence, transport, null, null, allowAuthenticatedBrowserFixture: true);
 
     public async Task<BlackboxExecutionOutcome> ExecuteAsync(
         BlackboxRunResult run,
@@ -71,8 +50,7 @@ public sealed class BlackboxScenarioExecutor
         if (cases is null)
             return await BlockAsync(run, "SCENARIO_NOT_SUPPORTED", "当前黑盒执行器未登记该场景。", cancellationToken).ConfigureAwait(false);
 
-        if (!_allowAuthenticatedBrowserFixture &&
-            BlackboxCaseCatalog.FindScenario(run.ScenarioId)?.RequiresAuthenticatedBrowserSession == true)
+        if (BlackboxCaseCatalog.FindScenario(run.ScenarioId)?.RequiresAuthenticatedBrowserSession == true)
         {
             var authenticated = _authenticatedMonitor is not null &&
                 (await _authenticatedMonitor.ReadAsync(cancellationToken).ConfigureAwait(false)).IsAuthenticatedSessionUsable;
@@ -284,9 +262,7 @@ public sealed class BlackboxScenarioExecutor
                 _options.ExpectedSkillPackageSha256,
                 _options.ExpectedSkillPackageFileName,
                 _options.ExpectedSkillPackageContentType,
-                orchestrationConversationId,
-                requireFreshExecutorHeartbeat: _transport is AuthenticatedBrowserTransport,
-                validationTimeUtc: DateTimeOffset.UtcNow);
+                orchestrationConversationId);
             if (conversationBindingInvalid &&
                 string.Equals(item.CaseId, "A2-P017-CONVERSATIONS-AFTER", StringComparison.Ordinal))
                 validation = new BlackboxValidationResult(
@@ -359,7 +335,6 @@ public sealed class BlackboxScenarioExecutor
         if (cases.Count < CommandConcurrencyCasesCount)
             throw new ArgumentException("Command concurrency suite requires four registered cases.", nameof(cases));
         string? secondCommandId = _options.AiOrchestrationSecondCommandId;
-        var requireFreshExecutorHeartbeat = _transport is AuthenticatedBrowserTransport;
         for (var index = 0; index < 2; index++)
         {
             var item = cases[index];
@@ -370,9 +345,7 @@ public sealed class BlackboxScenarioExecutor
             run.TargetAccessed |= response.TransportSucceeded;
             var validation = BlackboxResponseValidator.Validate(
                 item.CaseId, response, _options.ExpectedRevitVersion,
-                expectedSecondCommandId: secondCommandId,
-                requireFreshExecutorHeartbeat: requireFreshExecutorHeartbeat,
-                validationTimeUtc: DateTimeOffset.UtcNow);
+                expectedSecondCommandId: secondCommandId);
             if (validation.State == BlackboxRunState.PASSED && index == 1 && string.IsNullOrWhiteSpace(secondCommandId) &&
                 !BlackboxResponseValidator.TryGetApprovedSecondCommandId(response, out secondCommandId))
                 validation = new BlackboxValidationResult(BlackboxRunState.BLOCKED,
@@ -974,7 +947,7 @@ public sealed class BlackboxScenarioExecutor
             : string.Equals(scenarioId, BlackboxScenarioIds.ExecutorReadOnly, StringComparison.OrdinalIgnoreCase)
                 ? (BlackboxRunState.PASSED, "EXECUTOR_V3_ALL_PASSED", "P0-10～P0-11 全部满足正式 Executor 与 Registry 只读契约。")
             : string.Equals(scenarioId, BlackboxScenarioIds.ReleaseContract, StringComparison.OrdinalIgnoreCase)
-                ? (BlackboxRunState.PASSED, "RELEASE_V1_ALL_PASSED", "P0-06～P0-09 全部满足 2.0.11 发布契约。")
+                ? (BlackboxRunState.PASSED, "RELEASE_V1_ALL_PASSED", "P0-06～P0-09 全部满足 2.0.12 发布契约。")
             : string.Equals(scenarioId, BlackboxScenarioIds.CommandReadOnly, StringComparison.OrdinalIgnoreCase)
                 ? (BlackboxRunState.PASSED, "COMMAND_V3_ALL_PASSED", "Executor/Registry 前置和固定只读执行均满足契约。")
             : string.Equals(scenarioId, BlackboxScenarioIds.CommandConcurrency, StringComparison.OrdinalIgnoreCase)

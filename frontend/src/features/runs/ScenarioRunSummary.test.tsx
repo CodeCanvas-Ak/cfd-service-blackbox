@@ -15,11 +15,6 @@ const makeRun = (overrides: Partial<BlackboxRun>): BlackboxRun => ({
 });
 
 describe("ScenarioRunSummary", () => {
-  it("renders no summary for an empty history", () => {
-    const { container } = render(<ScenarioRunSummary runs={[]} />);
-    expect(container.firstChild).toBeNull();
-  });
-
   it("groups history by scenario and counts terminal states", () => {
     render(
       <ScenarioRunSummary

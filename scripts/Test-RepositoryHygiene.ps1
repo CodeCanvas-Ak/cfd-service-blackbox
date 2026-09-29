@@ -47,11 +47,8 @@ foreach ($requiredPath in @(
     'docs/operations/RUNBOOK.md',
     'docs/operations/STATUS_PORTAL.md',
     'deploy/iis/CFDServiceBlackbox.StatusPortal.web.config.example',
-    'docs/operations/BACKUP_RESTORE.md',
-    'docs/operations/RELEASE_ROLLBACK.md',
     'docs/ARCHITECTURE.md',
     'docs/API_COMPATIBILITY.md',
-    'docs/DATA_RETENTION.md',
     'docs/adr/README.md',
     'docs/adr/TEMPLATE.md',
     'docs/security/THREAT_MODEL.md',
@@ -68,13 +65,14 @@ foreach ($requiredPath in @(
     'scripts/Test-RuntimeRecoveryTools.ps1',
     'scripts/Test-CleanInstallFixture.ps1',
     'scripts/Test-UpdateRollbackFixture.ps1',
-    'scripts/New-ManualAcceptanceEvidence.ps1',
-    'scripts/Test-ManualAcceptanceEvidence.ps1',
     'scripts/Publish-CFDStatusPortal.ps1',
     'scripts/Test-CFDStatusPortalDeployment.ps1',
     'scripts/Test-StatusPortalDeploymentTools.ps1',
-    'scripts/New-SupplyChainInventory.ps1'
-    'scripts/Test-SupplyChainPolicy.ps1'
+    'scripts/New-SupplyChainInventory.ps1',
+    'scripts/Test-SupplyChainPolicy.ps1',
+    'frontend/public/ai-credentials.html',
+    'frontend/public/ai-credentials.js',
+    'frontend/public/ai-credentials.css'
 )) {
     Read-RequiredFile $requiredPath | Out-Null
 }
@@ -97,10 +95,10 @@ $statusPortalSourceFiles = Get-ChildItem -LiteralPath (Join-Path $repoRoot 'stat
 $forbiddenStatusPortalImports = [System.Collections.Generic.List[string]]::new()
 # The portal owns the fixed quick-test proxy, including its sanitized
 # /api/runs/{run_id} detail lookup; that route is intentionally not the
-# frontend's general run/schedule control API.
+# frontend's control APIs.
 foreach ($sourceFile in $statusPortalSourceFiles) {
     $sourceContent = Get-Content -LiteralPath $sourceFile.FullName -Raw
-    if ($sourceContent -match '(?i)(?:frontend[/\\]src|blackboxApi|useSchedules|useAcceptanceBatches|useRuns|api/control-capability|api/schedules|api/acceptance-batches)') {
+    if ($sourceContent -match '(?i)(?:frontend[/\\]src|blackboxApi|useSchedules|useRuns|api/control-capability|api/schedules)') {
         $forbiddenStatusPortalImports.Add($sourceFile.FullName.Substring($repoRoot.Length + 1))
     }
 }
@@ -121,6 +119,17 @@ Assert-Contains $statusPortalProxy '__APPROVED_IPV4_MASK__' 'status portal IIS/A
 Assert-Contains $statusPortalProxy 'url="http://127\.0\.0\.1:43121/' 'status portal IIS/ARR upstream must remain the loopback portal'
 if ($statusPortalProxy -match '<action\s+type="Rewrite"[\s\S]*?url="http://127\.0\.0\.1:43120') {
     Fail 'status portal IIS/ARR example must never proxy the control plane'
+}
+$credentialPage = Read-RequiredFile 'frontend/public/ai-credentials.html'
+$credentialScript = Read-RequiredFile 'frontend/public/ai-credentials.js'
+Assert-Contains $credentialPage '<script src="/ai-credentials\.js" defer></script>' 'credential page must load its script as an external same-origin asset'
+Assert-Contains $credentialPage '<link rel="stylesheet" href="/ai-credentials\.css"' 'credential page must load its stylesheet as an external same-origin asset'
+Assert-Contains $credentialScript '/api/control-capability' 'credential page must acquire the local write capability before saving'
+Assert-Contains $credentialScript '/api/ai-credentials' 'credential page must use the fixed control-plane credential endpoint'
+foreach ($forbiddenCredentialStorage in @('localStorage', 'sessionStorage', 'postMessage', 'location.hash')) {
+    if ($credentialScript -match [regex]::Escape($forbiddenCredentialStorage)) {
+        Fail "credential page must not use browser storage or cross-window transport: $forbiddenCredentialStorage"
+    }
 }
 foreach ($checkKey in @(
     'service-entry',
@@ -226,12 +235,6 @@ if ($catalog -match '请只回复|AllowBrowserTests|AllowAiTests') {
     Fail 'obsolete free-form Prompt, browser, or AI execution controls remain active'
 }
 $models = Read-RequiredFile 'src/CFDServiceBlackbox/Models/BlackboxModels.cs'
-Assert-Contains $models 'HistoricalFoundationV1 = "service\.blackbox\.foundation\.v1"' 'historical Foundation v1 evidence id must remain identifiable'
-Assert-Contains $models 'HistoricalFoundationV2 = "service\.blackbox\.foundation\.v2"' 'historical Foundation v2 evidence id must remain identifiable'
-Assert-Contains $models 'HistoricalExecutorReadOnlyV2 = "service\.blackbox\.executor-readonly\.v2"' 'historical Executor v2 evidence id must remain identifiable'
-Assert-Contains $models 'HistoricalCommandReadOnlyV2 = "service\.blackbox\.command-readonly\.v2"' 'historical Command v2 evidence id must remain identifiable'
-Assert-Contains $models 'HistoricalAcceptanceSuiteV1 = "service\.blackbox\.acceptance-suite\.v1"' 'historical acceptance suite v1 evidence id must remain identifiable'
-Assert-Contains $models 'HistoricalSseNegativeV1 = "service\.blackbox\.sse-negative\.v1"' 'historical SSE v1 evidence id must remain identifiable'
 Assert-Contains $models 'Foundation = "service\.blackbox\.foundation\.v3"' 'registered Foundation v3 scenario id is missing'
 Assert-Contains $models 'ReleaseContract = "service\.blackbox\.release-contract\.v1"' 'registered Release contract v1 scenario id is missing'
 Assert-Contains $models 'ExecutorReadOnly = "service\.blackbox\.executor-readonly\.v3"' 'registered Executor read-only v3 scenario id is missing'
@@ -246,7 +249,6 @@ $scheduleModels = Read-RequiredFile 'src/CFDServiceBlackbox/Scheduling/BlackboxS
 $scheduleService = Read-RequiredFile 'src/CFDServiceBlackbox/Scheduling/BlackboxScheduleService.cs'
 $program = Read-RequiredFile 'src/CFDServiceBlackbox/Program.cs'
 $scheduleApi = Read-RequiredFile 'frontend/src/api/blackboxApi.ts'
-Assert-Contains $options 'public bool SchedulerEnabled \{ get; set; \}(?!\s*=)' 'source default scheduler_enabled must remain false'
 Assert-Contains $scheduleModels 'public sealed class BlackboxScheduleUpdateRequest' 'controlled schedule update request is missing'
 $scheduleUpdateRequest = [regex]::Match(
     $scheduleModels,

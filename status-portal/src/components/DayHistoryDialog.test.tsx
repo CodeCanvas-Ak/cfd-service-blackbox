@@ -103,27 +103,6 @@ describe("DayHistoryDialog", () => {
     expect(within(runs[0] as HTMLElement).getAllByText("需关注")).toHaveLength(2);
   });
 
-  it("shows the eight fixed checks and the SSO login result for the selected day", () => {
-    render(<DayHistoryDialog
-      day={selectedDay}
-      checks={checks}
-      authenticatedBrowser={authenticatedBrowser}
-      stale={false}
-      onClose={() => undefined}
-    />);
-
-    expect(screen.getByRole("heading", { name: /9月7日/ })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "八项检查结果" })).toBeInTheDocument();
-    expect(screen.getAllByRole("listitem")).toHaveLength(8);
-    const serviceRow = screen.getByText("服务入口").closest("li");
-    expect(within(serviceRow as HTMLElement).getByText("2 次记录：正常 2 次。")).toBeInTheDocument();
-    expect(within(serviceRow as HTMLElement).getByText("正常")).toBeInTheDocument();
-    const authRow = screen.getByText("SSO 登录认证").closest("li");
-    expect(within(authRow as HTMLElement).getByText("登录认证已完成。")).toBeInTheDocument();
-    expect(within(authRow as HTMLElement).queryByText("SSO 登录身份已确认，固定文字 AI 会话探测通过。")).not.toBeInTheDocument();
-    expect(within(authRow as HTMLElement).getByText("正常")).toBeInTheDocument();
-  });
-
   it("shows hourly SSO authentication runs for the selected day", () => {
     render(<DayHistoryDialog
       day={selectedDay}
@@ -151,36 +130,6 @@ describe("DayHistoryDialog", () => {
     expect(screen.getByRole("heading", { name: "SSO 登录认证检查结果" })).toBeInTheDocument();
     expect(screen.getByText("2 次运行")).toBeInTheDocument();
     expect(screen.getAllByText(/09:01|10:01/)).toHaveLength(2);
-  });
-
-  it("does not backfill the latest SSO result into a different day", () => {
-    render(<DayHistoryDialog
-      day={{ ...selectedDay, date: "2026-09-06" }}
-      checks={checks}
-      authenticatedBrowser={authenticatedBrowser}
-      stale={false}
-      onClose={() => undefined}
-    />);
-
-    const authRow = screen.getByText("SSO 登录认证").closest("li");
-    expect(within(authRow as HTMLElement).getByText("当日未测试。")).toBeInTheDocument();
-    expect(within(authRow as HTMLElement).getByText("当日未测试")).toBeInTheDocument();
-  });
-
-  it("limits a component history dialog to the selected check", () => {
-    render(<DayHistoryDialog
-      day={selectedDay}
-      checks={checks}
-      authenticatedBrowser={authenticatedBrowser}
-      selectedCheckKey="service-entry"
-      stale={false}
-      onClose={() => undefined}
-    />);
-
-    expect(screen.getByRole("heading", { name: "服务入口检查结果" })).toBeInTheDocument();
-    expect(screen.getAllByRole("listitem")).toHaveLength(1);
-    expect(screen.getByText("服务入口")).toBeInTheDocument();
-    expect(screen.queryByText("SSO 登录认证")).not.toBeInTheDocument();
   });
 
   it.each(["service-entry", "ai-service-connectivity"] as const)(

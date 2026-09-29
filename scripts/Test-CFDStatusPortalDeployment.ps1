@@ -200,7 +200,6 @@ try {
         '/api/control-capability',
         '/api/runs',
         '/api/schedules',
-        '/api/acceptance-batches',
         '/runtime/blackbox-runs/forbidden/result.json'
     )) {
         $response = Send-PortalRequest 'GET' $path

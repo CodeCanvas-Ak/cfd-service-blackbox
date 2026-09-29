@@ -1,6 +1,6 @@
 # 下一会话交接
 
-更新时间：2026-09-24（Asia/Shanghai）
+更新时间：2026-09-29（Asia/Shanghai）
 
 本文件只保存下一次接手所需的当前现场、授权边界、未闭环事项和权威文档入口。历史过程、完整测试输出和旧 run 详情留在 Git、`runtime/` 证据及 rollout summary 中，不在这里重复堆积。
 
@@ -16,12 +16,13 @@
 
 - 2026-09-23 16:00 已重建并重启状态门户，确认最新批次的八项卡片统一使用批次时间；前序失败导致的未执行项显示同批次时间并标记需关注，不再回落到旧独立结果时间。
 
-- 当前工作树仍有本地未提交改动；本轮实测 `main` 相对 `origin/main` 为 ahead 1，已有改动均按现场保护规则保留。继续操作前以 `git status --short --branch` 实测为准；默认交付方式仍是本地验证和提交，未明确要求时不 push、建 PR 或合并。
+- 2026-09-29 已按精简主线完成本地整合：唯一本地分支为 `main`，代码整合基线为 `825340b`，当前 main 相对 `origin/main` ahead 16；其余 7 个本地 topic 分支及冗余 linked worktree 已删除。原 `cfd-service-blackbox-test-trim` 工作树已完整移到同级 `cfd-service-blackbox-test-trim-archive-20260929` 归档目录，运行时和构建产物保留；当前 Git 只登记根目录这一份 `main` 工作树。两处未提交现场已分别保存到 stash，并另存为桌面本地 bundle。未 push、未创建 PR，也未改动远端分支。
 - 工作区：五模型 AI 连通性检查与 ProofBoard 总览精简等既有改动均保留；浏览器认证轨道默认收起诊断，“证据索引”入口已移除，运行详情仍保留证据完整性。保留现有 `runtime/` 和历史证据。
-- 本轮已重建并重启项目自有的 `43120`/`43121` 监听；当前进程分别为 `11760`/`21476`，均为本 checkout 的 Debug apphost。上一现场批次 `run_id=c3bdf4b3-2de7-44da-9ee1-4b3561785cd3` 保留正式目标的 Command 终态失败和 AI 超时证据；随后通过门户唯一一键入口执行 `run_id=3033c2ac-21d1-4158-a424-c588e7e2d6d8`，于 2026-09-24 13:59:00 至 14:00:30 终止。该批次读取到 Executor 在线但 `last_seen_at` 超过 5 分钟，返回 `INCONCLUSIVE/EXECUTOR_HEARTBEAT_STALE`；`C3-P012-EXECUTE`、`CC1-FIRST/SECOND` 和 `A2-P016-ORCHESTRATION` 均在前置门禁处阻断，未再发送会产生无效等待的目标 Command/AI 请求。五模型 AI 连通性、技能包及其他独立组件均完成并保留各自结果。
+- 本轮已按项目启动脚本停止并重启 `43120`/`43121`；当前进程分别为 `33412`/`37416`，均来自根目录 Debug apphost。重启后 `/api/status` 返回 `READY`，`/api/scenarios` 可读，状态门户返回 `HTTP 200`。旧批次 `run_id=66525358-081a-4c39-a9ac-33bb8611cf11` 在重启时收敛为 `INTERRUPTED/RUN_INTERRUPTED_BY_PROCESS_EXIT`，其中的 `EXECUTOR_HEARTBEAT_STALE` 只属于旧 Runner 历史证据，不代表当前代码。
+- 2026-09-29 通过门户唯一一键入口启动新批次 `run_id=6720c81d-b0c5-4816-bfdb-26c8a141bb57`。新 Runner 的 `E3-P010-STATUS`、`C3-P012-EXECUTE`、`CC1-PRE-STATUS`、`CC1-PRE-REGISTRY`、`CC1-FIRST`、`CC1-SECOND` 和 `A2-P016-ORCHESTRATION` 均形成 `PASSED` 步骤；运行收尾时证据写入暂报 `UnauthorizedAccessException`，随后重启恢复逻辑生成匹配 `final.commit` 并将该 run 安全收敛为 `INTERRUPTED`，未改写原始步骤或自动重试。当前门户按已验证组件步骤显示 Executor、操作结果彼此独立和 AI 会话链路为 `HEALTHY`；安装与更新、AI 服务连通性仍有各自独立的制品/DeepSeek 失败。
 - 本轮随后在 Revit/Executor 心跳新鲜、无活动运行的条件下单独执行 `service.blackbox.command-readonly.v3`，唯一 `run_id=09ec0022-b9de-49fb-bd2a-98706d0bee57` 于 2026-09-24 16:42:58 至 16:43:22 形成 `FAILED/COMMAND_CONTRACT_FAILED`。`E3-P010-STATUS`、`E3-P011-REGISTRY` 和 `last_seen_at_fresh` 均通过；`C3-P012-EXECUTE` 仍收到 HTTP 200、`ok=true`、`wait=true`、request_id，但 `result.status=completed` 与非空 `content[]` 均未形成。该结果再次证明请求已到达正式目标，失败发生在目标 Executor/Revit 结果回传边界，不是门户聚合、旧 `command_ids` 请求体或本地 validator 门禁。
 - 2026-09-24 已修复门户一键测试过早结束显示的问题：真实批次 `a5c43000-f401-4837-a7bc-c52f9272cc90` 从 11:24:48 运行到 11:29:24（276 秒），前端此前 180 秒就把仍为 `RUNNING` 的运行误报为完成；现在只接受明确终态并最多轮询 10 分钟，最新静态资源已由当前 checkout 的 `43121` 进程 `21476` 重新加载。
-- 当前状态门户总览为 `ATTENTION`、覆盖 `8/8`；最新批次时间统一为 `2026-09-24 14:00:30`。服务入口、安装更新、Agent/Command、AI 服务连通性和技能包为 `HEALTHY`，Executor、操作结果彼此独立与 AI 会话链路按各自真实证据显示 `ATTENTION`；不能把本批次 `INCONCLUSIVE` 写成完整业务 PASS。
+- 当前状态门户总览为 `ATTENTION`、覆盖 `8/8`；最新定时批次 `run_id=0021b29b-36e5-4cbb-933a-c9ea5b1ec20e` 于 `2026-09-29 12:02:44` 结束。服务入口、Agent/Command、Executor、操作结果彼此独立、AI 会话链路和技能包为 `HEALTHY`；安装与更新、AI 服务连通性按各自真实证据为 `ATTENTION`。总体仍不是完整业务 PASS，不能把独立失败改写成通过。
 - 模型目录调整前，逐模型门户曾显示五个模型均为 `2026-09-24 14:00:30` 的最近一次终态且为 `HEALTHY`；新增投影不会用完整批次未执行的 `UNKNOWN` 覆盖模型历史终态。每日状态历史保持按模型独立记录，不篡改历史模型名称或删除旧检测证据。
 - 2026-09-24 已按正式 Floating 页面同步 AI 编排请求体：只发送 `message`，不再注入旧版 `command_ids`；对应单元测试和 .NET 全量质量门已通过。后台已重启加载该修复，但未因此改写历史 run。
 - 2026-09-24 的一次脱敏现场 Command 探测仍返回 HTTP 200、`ok=true`、`wait=true` 和请求标识，但 `result.status=error`，错误为目标在 10 秒内未收到 Command 结果；没有把该响应写成成功，也没有保存完整正文。随后使用新请求体的一次 AI 编排探测在 180 秒内超时。当前认证 Profile 已确认可认证，但其 `/api/me` 设备身份与固定 Executor 身份不一致；按 Profile 身份读取的状态/Registry 为 0 个 Executor/Command，而固定身份仍返回在线 Revit 2019 Executor 和 69 个 Registry Command。当前 Revit 实际加载用户目录 `Main.dll` 版本为 2.0.11，固定 Executor 设备文件与本地登记值一致，Revit/Worker 进程响应正常且目标 WebSocket TCP 连接已建立；因此不能通过替换身份、修改 localStorage 或放宽终态来掩盖问题，现场需要恢复与固定 Executor 配对的认证会话或修复目标 Executor 的 Command 回调。
@@ -46,26 +47,30 @@
 
 ## 5. 最新事实与未闭环
 
-- 本轮修复状态门户聚合器和刷新链路：活动 full-check-suite 会纳入状态投影，按固定组件步骤即时显示 `HEALTHY`/`CHECKING`/`ATTENTION`；活动检查不使用 30 秒快照缓存，前端在存在 `CHECKING` 时每秒刷新。完整组件仍需覆盖全部固定步骤，未到达项继续检查中，未放宽正式 Command/AI 终态契约。状态门户聚合器测试 `87/87`、核心测试 `292/292`、前端 `125/125`、状态门户前端 `88/88`，Release 构建 `0` 警告/`0` 错误；真实一键批次已复核服务入口、安装更新、Agent/Command、Executor、AI 连通性和技能包为 HEALTHY，命令隔离与 AI 会话按真实证据为 ATTENTION。
+- 本轮修复状态门户聚合器和刷新链路：活动 full-check-suite 会纳入状态投影，按固定组件步骤即时显示 `HEALTHY`/`CHECKING`/`ATTENTION`；活动检查不使用 30 秒快照缓存，前端在存在 `CHECKING` 时每秒刷新。完整组件仍需覆盖全部固定步骤，未到达项继续检查中，未放宽正式 Command/AI 终态契约。状态门户聚合器测试 `89/89`、核心测试 `255/255`、前端 `92/92`、状态门户前端 `76/76`，Release 构建 `0` 警告/`0` 错误；2026-09-29 12:02:44 定时批次和真实浏览器页面均复核 Executor、命令隔离和 AI 会话链路为 `HEALTHY`，旧 freshness 结果不再传播到这三项。
 
-- 公开状态门户当前可读取 8 项检查。AI 连通性现固定检查 `gpt-5.6-sol`、`gpt-5.6-terra`、`gpt-5.6-luna`、`gpt-6-astra`、`gpt-6-sol`、`gpt-6-luna`，所有型号统一按 `reasoning.effort=low` 探测；完整批次由 66 变为 71 项。历史 run 中的 GPT-5.5 证据只作为旧记录保留，不再进入当前检测目录或模型卡片。Sub2API 部署端是否有自定义思考档位映射尚未核实，不得仅凭公开源码推断当前部署。
+- 公开状态门户当前可读取 8 项检查。AI 连通性现固定检查 `gpt-5.6-sol`、`gpt-5.6-terra`、`gpt-5.6-luna`、`gpt-6-astra`、`gpt-6-sol`、`gpt-6-luna` 和 `deepseek-chat`；GPT 型号按 `reasoning.effort=low` 探测，DeepSeek 使用不带 reasoning 字段的短探测；完整批次由 66 变为 72 项。历史 run 中的 GPT-5.5 证据只作为旧记录保留，不再进入当前检测目录或模型卡片。DeepSeek 是否被当前 Youngala 部署端映射为 `deepseek-chat` 仍需用用户在独立 Key 页面配置后的真实请求验证，不得仅凭静态代码宣布已连通。
 - 2026-09-22 最新独立 AI run `a38fca73-b6d5-4242-93aa-55db2746863e` 为 `FAILED + VERIFIED`：5.5、5.6 Sol/Terra/Luna 均 `PASSED`；Astra 收到 HTTP 200 与 SSE 完成事件，但完成帧的脱敏模型标识为 `gpt-5.6-luna`，与固定请求的 `gpt-6-astra` 不一致（`AI_RESPONSES_SCHEMA_INVALID`）。前一 run `8f894ae0-5273-43e3-9b6f-3d00f6f8fb51` 也在 Astra 模型校验处失败；更早的 `d540c5d5-c1d7-4368-a88c-a791fda76476` 在 Sol 30 秒窗口超时。不能把其他模型的完成响应写成 Astra 连通；当前代码新模型至少等待 90 秒、`low`，只保存限定格式的模型标识而非完整响应。
 - 完整检查、认证浏览器、AI 编排、WebSocket、Revit/Executor、只读 Command、业务 Oracle 和切流后持续验收仍按各自门禁分轨；一条轨道通过不能替代其他轨道。
 - 任何新的正式检查都必须使用唯一 `run_id`，串行、零自动重试、未知即停止；不得用历史 run 覆盖当前现场。
 - 本轮已直接读取正式下载页说明文字确认 `Executor 2.0.11`，同步更新本机未跟踪 release metadata（Setup `804864` 字节、Update `792917` 字节），发布契约专项 `run_id=76d04c5c-a65e-4121-ab68-045016150289` 为 `PASSED + VERIFIED`（34/34）；随后复跑完整一键测试并保留上述唯一 run 证据。前端与 .NET 全量质量门通过。
-- 本轮将本地当前契约从 Executor 2.0.8 迁移到 2.0.11：更新 canonical Setup/Update、升级与未来版本拒绝、状态页版本断言、验收批次新建契约、前端夹具和离线安装脚本；2.0.6、2.0.8、2.0.9 schema-v2 批次保留为历史只读。正式下载页通过无代理直连返回 HTTP 200，并明确显示 Executor 2.0.11。
+- 本轮将本地当前契约从 Executor 2.0.8 迁移到 2.0.11：更新 canonical Setup/Update、升级与未来版本拒绝、状态页版本断言、前端夹具和离线安装脚本。正式下载页通过无代理直连返回 HTTP 200，并明确显示 Executor 2.0.11。原后台人工验收记录子系统虽曾作为生产 API 暴露，但当前前端、状态门户、启动器、发布包和运维均无调用方；项目所有者已明确人工记录能力不再需要，因此于 2026-09-28 作为破坏性 API 变更正式退役，而非作为纯静态死代码删除。旧 `runtime/acceptance-batches` 与 `runtime/manual-evidence` 只作为惰性历史数据随完整备份保留，当前程序不再读取或迁移；如需回滚读取，使用已备份的旧版本。
 - 2026-09-24 已将在线 Executor 检查改为版本无关：保留 Revit 基线、在线状态、最后连接时间、Command 版本和 Registry 能力检查，移除 `expected_executor_version` 配置及在线版本相等断言；验收材料仍可记录现场版本，但不再要求匹配某个固定版本。历史证据中的版本字段继续只读兼容。
-- 本次质量门全部通过：前端 `125/125`、状态门户前端 `88/88`、核心 .NET `293/293`、状态门户 .NET `87/87`；Release `.NET` 构建 `0` 警告/`0` 错误，两个前端生产构建成功。
+- 2026-09-28 已按生产入口可达图重做冗余审查：人工验收记录子系统按上述明确退役决定删除；其余纯冗余项包括只被测试读取的旧配置/类型成员、永不会由 JSX 生成的 CSS 组合和编译进生产程序集的测试绕门入口。审查规则已写入 `AGENTS.md` 和 `docs/TESTING.md`；自动 `acceptance-suite.v2` / `full-check-suite.v1` 及现场验收安全边界保持不变。
+- 2026-09-28 本地质量门全部通过：前端 `92/92`、状态门户前端 `73/73`、核心 .NET `251/251`、状态门户 .NET `88/88`，Playwright `6/6`；两个前端类型检查、Lint 和生产构建通过，Release `.NET` 构建 `0` 错误。仅保留 NuGet 漏洞源不可达的 `NU1900` 外部警告；仓库卫生、供应链、运行时恢复/篡改拒绝、安装/回滚 fixture、发布版本、状态门户部署工具、监测与 WebSocket 离线自测均通过。
 - 模型目录调整前，本轮通过门户一键入口完成了新的唯一批次；逐模型展示使用该批次的脱敏步骤，浏览器只读复核了五个模型的最新时间、状态和每日历史，未保存完整响应正文。
 - SSE 连通性校验已补齐同一完成事件内 `response.model` 的精确读取，嵌套 `metadata.model` 不再能冒充目标模型；本轮只用构造响应回归测试，未据此改写旧 run 或触发新检测。
 - 认证 Profile、目标访问、Prompt/响应、设备身份和凭据继续按固定脱敏合同处理；需要密码或 MFA 时由项目所有者接管。
+- 服务端答复已确认正式 Executor 连接没有 heartbeat/renew/ACK/TTL 语义，在线事实由连接状态决定，`last_seen_at` 仅表示连接建立时间。Runner 已移除把该字段与当前时间比较的本地 freshness 分类，不再生成 `EXECUTOR_HEARTBEAT_STALE`，历史 run 中的该标签不应作为服务端根因或现场能力结论。
+- 独立 WebSocket 探测器继续只观察登记的认证、online/offline/reconnect 和关闭事件；没有已登记的服务端 renew handler、客户端 ACK 看门狗或可供本仓库实现的 authority fencing 入口，不应臆造或添加。
+- 门户的下游阻断语义仍保持 fail-closed：只有 `online=false`、缺失/不可解析状态或真实 Command/AI 终态失败才阻断；前置未通过的下游继续标记为未执行，不得改判为 PASS。
 
 ## 6. 下一步
 
-1. 正式目标当前仍能报告固定 Executor 新鲜在线，但固定只读 Command 没有形成结果；现场下一步必须确认认证会话是否与固定 Executor 配对，并在不丢失未保存工作的前提下恢复 Revit/Executor 的 Command 回调。完成现场修复后再用门户或单场景入口创建新的唯一 `run_id` 复跑；不要通过放宽 `completed`、非空结果或 terminal 条件来伪装通过，也不要自动重试。
+1. 正式目标当前仍能报告固定 Executor 在线，但固定只读 Command 没有形成结果；现场下一步必须确认认证会话是否与固定 Executor 配对，并在不丢失未保存工作的前提下恢复 Revit/Executor 的 Command 回调。完成现场修复后再用门户或单场景入口创建新的唯一 `run_id` 复跑；不要通过放宽 `completed`、非空结果或 terminal 条件来伪装通过，也不要自动重试。
 2. 先只读比较 `Backups\Revit\20260923-094055-...-pre-2.0.8` 与当前 `AppData\Local\CopilotForDesign\Revit` 的 `Main.dll`、配置、Addins 清单和日志。当前证据只支持“2.0.11 版本切换后出现回归嫌疑”，尚未证明根因；不要把本地新增 Command 与主动升级混成同一事件。
 3. 设备身份和 Command 集合要分开记录：当前现场相对旧现场的变化是“服务器默认 Command + 用户本地上传的三个 Command”，不是更新器触发条件。不要删除、覆盖或复制身份来排查；如需对照，使用可恢复、可审计的固定只读方案。
-4. Executor 在线检查已不再要求与下载页版本一致；下一次正式服务器复跑只需验证新鲜心跳、Registry 和固定只读能力，不能因为现场版本变化单独判失败。
+4. Executor 在线检查已不再要求与下载页版本一致；下一次正式服务器复跑只需验证 `online=true`、可解析的连接建立时间、Registry 和固定只读能力，不能因为 `last_seen_at` 较早或现场版本变化单独判失败。
 5. 若验收企业 HTTPS 入口，从批准的内网机器复核 8 项公共接口、固定一键测试三条路径、其他写方法 405、控制面/runtime 404，以及 43120/43121 不可直连。
 6. 若点击一键测试，记录该次唯一 `run_id` 的最终状态；不要把页面按钮可用、HTTP 200、HTTP 202、request ID 或历史 PASS 写成业务 PASS。
 7. 现场事实更新只改本文件的“当前”章节；历史详情留在对应证据和 rollout summary，不再新增逐日流水账。
@@ -118,7 +123,7 @@
 - 质量门全通过不等于正式目标通过：本会话已通过主前端 `125/125`、状态门户前端 `88/88`、核心 .NET `293/293`、状态门户 .NET `87/87` 和 Release 构建，但现场 Command 回调仍失败。
 - 运行态修复后必须重新读取 `/api/status`、`/api/scenarios`，检查监听归属，并创建新的唯一 `run_id`；不能只看编译成功或旧页面截图。
 - `AGENTS.md` 中列出的 `r0`、`r1` 是技能根目录别名，不是实际路径片段。实际调试技能路径是 `C:\Users\w_ankaieryasen\.agents\skills\systematic-debugging\SKILL.md`，前端技能路径是 `C:\Users\w_ankaieryasen\.codex\skills\oil-frontend\SKILL.md`。
-- 当前工作树有未提交改动，`main` 相对 `origin/main` 曾显示 ahead 1；下一会话开始仍要先执行 `git status --short --branch`、端口检查和 `git remote -v`，不自动 commit、push、建 PR 或切分支。
+- 当前本地分支只剩干净的 `main`，且根目录就是唯一登记的工作树。下一会话开始仍要先执行 `git status --short --branch`、端口检查和 `git remote -v`，不自动 push、建 PR 或切分支。
 - 只读比较安装文件时输出文件名、大小、版本和哈希即可；不要把完整日志、响应正文或身份文件内容复制到交接文档。
 
 ### 7.7 推荐接手顺序
@@ -133,4 +138,4 @@
 
 - 历史实现、测试、部署和远端治理过程：Git 提交记录及 `.codex` rollout summaries。
 - 原始现场证据权威文件：`runtime/blackbox-runs/` 下对应 run 的 `result.json`、`events.jsonl`、`final.commit`。
-- 运行数据默认不自动删除；任何 runtime 清理、迁移或归档都必须遵循 [`docs/DATA_RETENTION.md`](./DATA_RETENTION.md) 和 [`docs/operations/RUNTIME_BACKUP_RESTORE.md`](./operations/RUNTIME_BACKUP_RESTORE.md)。
+- 运行数据默认不自动删除；任何 runtime 清理、迁移或归档都必须遵循 [`docs/operations/RUNTIME_BACKUP_RESTORE.md`](./operations/RUNTIME_BACKUP_RESTORE.md)。

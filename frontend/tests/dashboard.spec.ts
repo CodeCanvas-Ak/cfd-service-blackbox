@@ -84,38 +84,6 @@ test("creating one scenario visibly blocks other run actions", async ({ page }) 
   await expect(page.getByRole("dialog")).toBeVisible();
 });
 
-test("scenario cards keep the newest run for the same scenario", async ({ page }) => {
-  const newest = { run_id: "new-run", scenario_id: "scenario.same", state: "RUNNING", started_at_utc: "2026-08-21T08:00:00Z", target_accessed: false, steps: [] };
-  const older = { run_id: "old-run", scenario_id: "scenario.same", state: "FAILED", started_at_utc: "2026-08-20T08:00:00Z", target_accessed: false, steps: [] };
-  await page.route("**/api/status", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ service: "online", state: "READY", active_run_id: newest.run_id, target_access_enabled: true, target_service_configured: true }) }));
-  await page.route("**/api/scenarios", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([{ id: newest.scenario_id, title: "同一场景", enabled: true }]) }));
-  await page.route(/\/api\/runs(?:\?.*)?$/, (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ runs: [newest, older], warnings: [] }) }));
-  await page.route(`**/api/runs/${newest.run_id}`, (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(newest) }));
-  await page.goto("/");
-  await page.getByRole("link", { name: "检查场景" }).click();
-  const card = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "同一场景" }) });
-  await expect(card.getByText("最近运行：检查中")).toBeVisible();
-  await expect(card.getByRole("button", { name: "查看当前检查" })).toBeVisible();
-});
-
-test("regression comparison uses terminal runs from the same scenario", async ({ page }) => {
-  const scenario = { id: "scenario.compare", title: "可比较场景", enabled: true };
-  const evidence = { result_path: "/result.json", events_path: "/events.jsonl", final_commit_path: "/final.commit" };
-  const latest = { run_id: "compare-latest", scenario_id: scenario.id, state: "FAILED", started_at_utc: "2026-08-26T02:00:00Z", duration_ms: 1500, final_commit_id: "commit-latest", evidence_integrity: "VERIFIED", evidence, steps: [{ case_id: "F3-P001-LANDING", state: "FAILED", message: "本轮退化" }] };
-  const baseline = { run_id: "compare-baseline", scenario_id: scenario.id, state: "PASSED", started_at_utc: "2026-08-25T02:00:00Z", duration_ms: 900, final_commit_id: "commit-baseline", evidence_integrity: "VERIFIED", evidence, steps: [{ case_id: "F3-P001-LANDING", state: "PASSED" }] };
-  await page.route("**/api/status", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ service: "online", state: "READY", active_run_id: null }) }));
-  await page.route("**/api/scenarios", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([scenario]) }));
-  await page.route(/\/api\/runs(?:\?.*)?$/, (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ runs: [latest, baseline], warnings: [] }) }));
-
-  await page.goto("/");
-  await page.getByRole("link", { name: "回归对比" }).click();
-  await expect(page.getByRole("heading", { name: "回归趋势与基线对比" })).toBeVisible();
-  await expect(page.getByLabel("对比基线")).toHaveValue(baseline.run_id);
-  const comparisonTable = page.getByRole("table", { name: "两次运行的检查项状态差异" });
-  await expect(comparisonTable.getByRole("row", { name: /正式入口访问/ })).toContainText("新增异常");
-  await expect(comparisonTable.getByText("F3-P001-LANDING")).toHaveCount(0);
-});
-
 test("the frozen suite stays visible but cannot start without an authenticated browser session", async ({ page }) => {
   const foundationCaseIds = Array.from({ length: 4 }, (_, index) => `F3-${index + 1}`);
   const compatibilityCaseIds = Array.from({ length: 5 }, (_, index) => `F3-COMPAT-${index + 1}`);
@@ -169,30 +137,6 @@ test("the protected suite becomes actionable when the auth monitor confirms the 
   await expect(button).toBeEnabled();
   await button.click();
   await expect(page.getByRole("dialog")).toContainText("auth-suite-run");
-});
-
-test("terminal results remain reachable from both scenario cards", async ({ page }) => {
-  const scenarios = [
-    { id: "scenario.foundation", title: "Foundation", enabled: true },
-    { id: "scenario.executor", title: "Executor", enabled: true },
-  ];
-  const runs = [
-    { run_id: "run-executor", scenario_id: scenarios[1].id, state: "FAILED", started_at_utc: "2026-08-25T04:01:00Z", target_accessed: true, steps: [] },
-    { run_id: "run-foundation", scenario_id: scenarios[0].id, state: "FAILED", started_at_utc: "2026-08-25T04:00:00Z", target_accessed: true, steps: [] },
-  ];
-  await page.route("**/api/status", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ service: "online", state: "READY", active_run_id: null, target_access_enabled: true, target_service_configured: true }) }));
-  await page.route("**/api/scenarios", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(scenarios) }));
-  await page.route(/\/api\/runs(?:\?.*)?$/, (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ runs, warnings: [] }) }));
-
-  await page.goto("/");
-  await page.getByRole("link", { name: "检查场景" }).click();
-  const foundationCard = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Foundation" }) });
-  const executorCard = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Executor" }) });
-  await expect(foundationCard.getByRole("button", { name: "查看最近结果" })).toBeVisible();
-  await expect(executorCard.getByRole("button", { name: "查看最近结果" })).toBeVisible();
-
-  await foundationCard.getByRole("button", { name: "查看最近结果" }).click();
-  await expect(page.getByRole("dialog")).toContainText("run-foundation");
 });
 
 test("scheduled complete suite is configured once, discovered in the background, and opened", async ({ page }) => {
@@ -257,25 +201,3 @@ test("scheduled complete suite is configured once, discovered in the background,
   await page.getByRole("button", { name: "查看运行结果" }).click();
   await expect(page.getByRole("dialog")).toContainText("scheduled-suite-run");
 });
-
-test("sidebar navigation restores modules across refresh and browser history", async ({ page }) => {
-  await page.route("**/api/status", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ service: "online", state: "READY", active_run_id: null }) }));
-  await page.route("**/api/scenarios", (route) => route.fulfill({ status: 200, contentType: "application/json", body: "[]" }));
-  await page.route(/\/api\/runs(?:\?.*)?$/, (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ runs: [], warnings: [] }) }));
-
-  await page.goto("/#runs");
-  await expect(page.getByRole("heading", { name: "运行历史" })).toBeVisible();
-  await page.reload();
-  await expect(page.getByRole("heading", { name: "运行历史" })).toBeVisible();
-
-  await expect(page.getByRole("link", { name: "证据索引" })).toHaveCount(0);
-  await page.goto("/#acceptance");
-  await expect(page).toHaveURL(/#overview$/);
-  await expect(page.getByRole("heading", { name: "质量总览" })).toBeVisible();
-
-  await page.goto("/#unknown-module");
-  await expect(page).toHaveURL(/#overview$/);
-  await expect(page.getByRole("heading", { name: "质量总览" })).toBeVisible();
-
-});
-

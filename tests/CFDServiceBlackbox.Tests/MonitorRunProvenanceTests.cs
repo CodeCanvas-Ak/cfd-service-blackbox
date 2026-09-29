@@ -17,6 +17,7 @@ namespace CFDServiceBlackbox.Tests;
 public sealed class MonitorRunProvenanceTests
 {
     private const string MonitorRequestId = "mon_0123456789abcdef0123456789abcdef";
+    private const string RetiredFoundationScenarioId = "service.blackbox.foundation.v2";
 
     [Fact]
     public async Task Run_manager_snapshots_and_persists_fixed_monitor_provenance()
@@ -94,7 +95,7 @@ public sealed class MonitorRunProvenanceTests
             NewRunRequest(BlackboxScenarioIds.Foundation,
                 (BlackboxMonitorProfileCatalog.ProfileHeaderName, BlackboxMonitorProfileCatalog.ExternalCoreProfileId),
                 (BlackboxMonitorProfileCatalog.RequestIdHeaderName, "mon_ABCDEF0123456789abcdef0123456789")),
-            NewRunRequest(BlackboxScenarioIds.HistoricalFoundationV2,
+            NewRunRequest(RetiredFoundationScenarioId,
                 (BlackboxMonitorProfileCatalog.ProfileHeaderName, BlackboxMonitorProfileCatalog.ExternalCoreProfileId),
                 (BlackboxMonitorProfileCatalog.RequestIdHeaderName, MonitorRequestId)),
             NewRunRequest(BlackboxScenarioIds.Foundation,
@@ -187,8 +188,7 @@ internal sealed class MonitorRunApiFactory : WebApplicationFactory<Program>
         {
             var options = new BlackboxOptions
             {
-                RuntimeRoot = Path.Combine(_testRoot, "runtime"),
-                SchedulerEnabled = false
+                RuntimeRoot = Path.Combine(_testRoot, "runtime")
             };
             options.Normalize();
 

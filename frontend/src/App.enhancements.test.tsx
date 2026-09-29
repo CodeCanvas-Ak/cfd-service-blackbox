@@ -163,7 +163,6 @@ describe("ProofBoard enhancement regressions", () => {
     render(<App />);
 
     expect(screen.getByRole("heading", { name: "质量总览" })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "验收批次" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "回归趋势与基线对比" })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("link", { name: "回归对比" }));
@@ -176,17 +175,6 @@ describe("ProofBoard enhancement regressions", () => {
     fireEvent(window, new HashChangeEvent("hashchange"));
     expect(window.location.hash).toBe("#overview");
     expect(screen.getByRole("heading", { name: "质量总览" })).toBeInTheDocument();
-  });
-
-  it("redirects retired evidence hashes to the quality overview", () => {
-    window.history.replaceState(null, "", "/#acceptance");
-
-    render(<App />);
-
-    expect(window.location.hash).toBe("#overview");
-    expect(screen.getByRole("heading", { name: "质量总览" })).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "证据索引" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "证据索引" })).not.toBeInTheDocument();
   });
 
   it("does not publish a successful refresh timestamp when one query reports an error", async () => {

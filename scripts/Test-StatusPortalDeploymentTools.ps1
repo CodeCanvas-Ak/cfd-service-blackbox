@@ -12,7 +12,7 @@ foreach ($path in @($deploymentScript, $publishScript)) {
     }
 }
 
-$publishSource = Get-Content -LiteralPath $publishScript -Raw
+$publishSource = Get-Content -LiteralPath $publishScript -Raw -Encoding UTF8
 foreach ($requiredPattern in @(
     "'publish', `$projectPath",
     "'-c', 'Release'",
@@ -23,6 +23,11 @@ foreach ($requiredPattern in @(
     "New-SupplyChainInventory.ps1",
     "third-party-licenses.json",
     "bom.cdx.json",
+    "Assert-PackagedMarkdownLinks",
+    "../deployment/iis/CFDServiceBlackbox.StatusPortal.web.config.example",
+    "docs/BLACKBOX.md",
+    "docs/TESTING.md",
+    "not bundled",
     'Refusing to overwrite an existing status portal release artifact',
     'npm run build --prefix'
 )) {

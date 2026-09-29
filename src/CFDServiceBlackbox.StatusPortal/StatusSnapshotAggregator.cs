@@ -19,7 +19,8 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
         ("gpt-5.6-luna", "GPT-5.6 Luna", "AI-P021-GPT-5-6-LUNA"),
         ("gpt-6-astra", "GPT-6 Astra", "AI-P021-GPT-6-ASTRA"),
         ("gpt-6-sol", "GPT-6 Sol", "AI-P021-GPT-6-SOL"),
-        ("gpt-6-luna", "GPT-6 Luna", "AI-P021-GPT-6-LUNA")
+        ("gpt-6-luna", "GPT-6 Luna", "AI-P021-GPT-6-LUNA"),
+        ("deepseek-chat", "DeepSeek Chat", "AI-P021-DEEPSEEK")
     ];
     private static readonly IReadOnlyDictionary<string, string> ScenarioStepPrefixes =
         new Dictionary<string, string>(StringComparer.Ordinal)
@@ -32,7 +33,7 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             ["service.blackbox.ai-command-orchestration.v1"] = "A2-",
             // Historical monitor rounds used the retired v2 id; keep their
             // detail readable while exposing only the merged v1 check.
-            ["service.blackbox.ai-command-orchestration.v1"] = "A2-",
+            ["service.blackbox.ai-command-orchestration.v2"] = "A2-",
             ["service.blackbox.ai-service-connectivity.v1"] = "AI-",
             ["service.blackbox.revit-command-skill-package.v1"] = "R2-"
         };
@@ -748,7 +749,10 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             "executor" => SafeStepNames.Keys.Where(caseId => caseId.StartsWith("E3-", StringComparison.Ordinal)),
             "command-isolation" => ["CC1-PRE-STATUS", "CC1-PRE-REGISTRY", "CC1-FIRST", "CC1-SECOND"],
             "ai-session" => ["A2-P016-ORCHESTRATION"],
-            "ai-service-connectivity" => SafeStepNames.Keys.Where(caseId => caseId.StartsWith("AI-", StringComparison.Ordinal)),
+            // Keep retired AI-P021-CONNECTIVITY evidence readable in
+            // historical runs, but do not require that legacy case before
+            // the current fixed model set is considered started.
+            "ai-service-connectivity" => AiModels.Select(model => model.CaseId),
             "skill-package" => SafeStepNames.Keys.Where(caseId => caseId.StartsWith("R2-", StringComparison.Ordinal)),
             _ => []
         };
@@ -793,14 +797,6 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
         run is not null && IsAcceptanceSuite(run)
             ? StateForAcceptanceSuite(definition, run)
             : StateFor(run, round);
-
-    private static string ReasonForScheduled(PublicStatusState state) => state switch
-    {
-        PublicStatusState.HEALTHY => "定时验收批次中已有对应检查结果，且证据已验证。",
-        PublicStatusState.CHECKING => "定时验收批次正在执行。",
-        PublicStatusState.ATTENTION => "定时验收批次中的对应检查需要关注。",
-        _ => "最近定时验收批次未包含本项可公开映射的结果。"
-    };
 
     private static string ReasonForAcceptanceSuite(PublicStatusState state) => state switch
     {
@@ -1280,6 +1276,7 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             ["AI-P021-GPT-6-ASTRA"] = "AI 服务连通性 · GPT-6 Astra",
             ["AI-P021-GPT-6-SOL"] = "AI 服务连通性 · GPT-6 Sol",
             ["AI-P021-GPT-6-LUNA"] = "AI 服务连通性 · GPT-6 Luna",
+            ["AI-P021-DEEPSEEK"] = "AI 服务连通性 · DeepSeek Chat",
             ["A1-P016-ORCHESTRATION"] = "AI 只读命令编排",
             ["A1-P017-CONVERSATIONS"] = "会话列表读取",
             ["A1-P018-MESSAGES"] = "会话消息确认",

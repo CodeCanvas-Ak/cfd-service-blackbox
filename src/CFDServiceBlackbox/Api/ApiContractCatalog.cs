@@ -25,10 +25,6 @@ public static class ApiContractCatalog
         Endpoint("DELETE", "/schedules/{scheduleId}/authorization", true),
         Endpoint("POST", "/schedules/{scheduleId}/resume", true),
         Endpoint("GET", "/schedules/{scheduleId}/occurrences", false),
-        Endpoint("GET", "/acceptance-batches", false),
-        Endpoint("POST", "/acceptance-batches", true),
-        Endpoint("GET", "/acceptance-batches/{batchId}", false),
-        Endpoint("PUT", "/acceptance-batches/{batchId}/tracks/{trackId}", true),
         Endpoint("GET", "/contracts", false),
         Endpoint("GET", "/openapi.json", false),
         Endpoint("GET", "/contracts/run-create.schema.json", false)

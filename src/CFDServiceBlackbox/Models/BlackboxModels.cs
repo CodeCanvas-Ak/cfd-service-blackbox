@@ -26,14 +26,6 @@ public static class BlackboxRunStateExtensions
 
 public static class BlackboxScenarioIds
 {
-    // Historical v1 evidence keeps its original scenario_id in result.json,
-    // but v1 is intentionally not registered for new execution.
-    public const string HistoricalFoundationV1 = "service.blackbox.foundation.v1";
-    public const string HistoricalFoundationV2 = "service.blackbox.foundation.v2";
-    public const string HistoricalExecutorReadOnlyV2 = "service.blackbox.executor-readonly.v2";
-    public const string HistoricalCommandReadOnlyV2 = "service.blackbox.command-readonly.v2";
-    public const string HistoricalAcceptanceSuiteV1 = "service.blackbox.acceptance-suite.v1";
-    public const string HistoricalSseNegativeV1 = "service.blackbox.sse-negative.v1";
     public const string Foundation = "service.blackbox.foundation.v3";
     public const string ReleaseContract = "service.blackbox.release-contract.v1";
     public const string ExecutorReadOnly = "service.blackbox.executor-readonly.v3";

@@ -19,8 +19,7 @@ public sealed class PersistenceMigrationService
 {
     private static readonly string[] MutableStatePaths =
     [
-        Path.Combine("schedules", "state.json"),
-        Path.Combine("acceptance-batches", "state.json")
+        Path.Combine("schedules", "state.json")
     ];
 
     private readonly string _runtimeRoot;
