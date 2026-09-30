@@ -2,9 +2,9 @@
 
 
 
-> 当前客户端：Revit 2019 / Executor `2.0.11` / production
+> 当前客户端：Revit 2019 / Executor `2.0.12` / production
 >
-> 状态更新时间：2026-09-21（Asia/Shanghai）
+> 状态更新时间：2026-09-29（Asia/Shanghai）
 >
 > 当前状态：本方案仍是正式接口、限制和切流标准；项目本机 Runner、证据服务和 43121 状态门户已实现并可验证。当前门户最近一批覆盖 8/8 项，但总体为 `ATTENTION`，AI 会话仍需关注。认证浏览器摘要最近一次观测为 `Pass`，但这只证明固定认证监测合同，不等于 Revit、业务 Oracle 或完整切流 PASS。真实服务器、Revit/Executor、WebSocket、只读 Command 和业务正确性仍须按本方案的独立轨道，以新的唯一证据记录确认。
 >
@@ -72,7 +72,7 @@ ws://xza000766616.lhwork.net/ws/executor/
 
 ```text
 Autodesk Revit：2019
-Executor：2.0.11
+Executor：2.0.12
 更新通道：production
 内置 Addin：9
 内置 Command：66
@@ -85,17 +85,17 @@ Executor：2.0.11
 Setup：
 
 ```text
-GET /downloads/revit/2.0.11/CopilotForDesign-Setup.exe
-size:   795648
-sha256: 4ba4c4ffc13b01c781e088e9430d43b0c940a6ae1b789eef42cc54b1e6c2f0bd
+GET /downloads/revit/2.0.12/CopilotForDesign-Setup.exe
+size:   805376
+sha256: 7ed91951e7461b068c2a3a705dec45e3927d94cacdc19e3a5e3c9bef7a9911b4
 ```
 
 Update：
 
 ```text
-GET /downloads/revit/updates/production/2.0.11/CopilotForDesign-Update.zip
-size:   784114
-sha256: 4dd030a816b65b2a0b8a7ab3fcd0cb1bab79921a5b4039385655e9dc364bbd36
+GET /downloads/revit/updates/production/2.0.12/CopilotForDesign-Update.zip
+size:   793168
+sha256: 33786ab5d28517261e119d73b27ea991080e499920d5b2a8c6f814c52f6f055d
 ```
 
 Revit 命令开发技能包：
@@ -356,7 +356,7 @@ Copilot Session 清除
 
 通过标准：
 
-- 安装程序显示 2.0.11；
+- 安装程序显示 2.0.12；
 - 安装完成提示明确；
 - 不需要手工复制 DLL、Credential 或 device identity；
 - 安装失败时 fail closed 并恢复旧版本；
@@ -384,7 +384,7 @@ Copilot Session 清除
 - 登录后再次打开 Floating 不要求无故重复登录；
 - HTTP 为 `http://xza000766616.lhwork.net`；
 - WebSocket 为 `ws://xza000766616.lhwork.net/ws/executor/`；
-- Executor 2.0.11 online；
+- Executor 2.0.12 online；
 - WebSocket connected 且 Authority granted；
 - 内置能力至少为 9/66；
 - Settings、Commands 和服务端状态一致；
@@ -541,8 +541,8 @@ curl.exe --noproxy "*" -sS -o NUL -w "ready=%{http_code}`n" "$BASE/health/ready"
 ### 7.2 Setup 和 Update
 
 ```powershell
-$SETUP = "$BASE/downloads/revit/2.0.11/CopilotForDesign-Setup.exe"
-$UPDATE = "$BASE/downloads/revit/updates/production/2.0.11/CopilotForDesign-Update.zip"
+$SETUP = "$BASE/downloads/revit/2.0.12/CopilotForDesign-Setup.exe"
+$UPDATE = "$BASE/downloads/revit/updates/production/2.0.12/CopilotForDesign-Update.zip"
 
 curl.exe --noproxy "*" -sS -o "$env:TEMP\CopilotForDesign-Setup.exe" "$SETUP"
 curl.exe --noproxy "*" -sS -o "$env:TEMP\CopilotForDesign-Update.zip" "$UPDATE"

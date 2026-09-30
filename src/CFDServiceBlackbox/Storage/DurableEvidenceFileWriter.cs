@@ -34,7 +34,7 @@ internal sealed class DurableEvidenceFileWriter : IDurableEvidenceFileWriter
         try
         {
             await WriteThroughAsync(temporary, content, cancellationToken).ConfigureAwait(false);
-            File.Move(temporary, destination, overwrite: true);
+            await MoveWithRetryAsync(temporary, destination, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -104,6 +104,30 @@ internal sealed class DurableEvidenceFileWriter : IDurableEvidenceFileWriter
         await stream.WriteAsync(content, cancellationToken).ConfigureAwait(false);
         await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
         stream.Flush(flushToDisk: true);
+    }
+
+    private static async Task MoveWithRetryAsync(
+        string source,
+        string destination,
+        CancellationToken cancellationToken)
+    {
+        const int maximumAttempts = 5;
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                File.Move(source, destination, overwrite: true);
+                return;
+            }
+            catch (IOException) when (attempt < maximumAttempts)
+            {
+            }
+            catch (UnauthorizedAccessException) when (attempt < maximumAttempts)
+            {
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(50 * attempt), cancellationToken).ConfigureAwait(false);
+        }
     }
 
     private static void TryDeleteTemporary(string path)

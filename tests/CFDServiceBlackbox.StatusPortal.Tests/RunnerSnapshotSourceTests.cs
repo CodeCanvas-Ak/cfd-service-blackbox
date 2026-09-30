@@ -104,7 +104,7 @@ public sealed class RunnerSnapshotSourceTests
         Assert.Equal("FAILED", run.Steps[0].State);
         Assert.DoesNotContain("SECRET_MESSAGE", minimalJson, StringComparison.Ordinal);
         Assert.DoesNotContain("/secret/path", minimalJson, StringComparison.Ordinal);
-        Assert.DoesNotContain("599", minimalJson, StringComparison.Ordinal);
+        Assert.Contains("\"http_status\":599", minimalJson, StringComparison.Ordinal);
         Assert.DoesNotContain("SECRET_CODE", minimalJson, StringComparison.Ordinal);
         Assert.DoesNotContain("SECRET_BODY", minimalJson, StringComparison.Ordinal);
     }

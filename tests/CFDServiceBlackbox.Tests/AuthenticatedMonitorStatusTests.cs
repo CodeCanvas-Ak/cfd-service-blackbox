@@ -107,6 +107,23 @@ public sealed class AuthenticatedMonitorStatusTests : IDisposable
     }
 
     [Fact]
+    public async Task Production_reader_rejects_an_expired_authenticated_summary()
+    {
+        WriteStatus(Document(utcTime: "2026-09-09T09:10:11.123Z"));
+        var clock = new FixedTimeProvider(DateTimeOffset.Parse("2026-09-09T09:11:00Z"));
+
+        var status = await new AuthenticatedMonitorStatusReader(
+            _root,
+            clock,
+            TimeSpan.FromSeconds(30)).ReadAsync();
+
+        Assert.Equal(AuthenticatedMonitorResultNames.ReauthenticationRequired, status.Result);
+        Assert.Equal(AuthenticatedMonitorSessionStates.ReauthenticationRequired, status.SessionState);
+        Assert.False(status.IsAuthenticatedSessionUsable);
+        Assert.Equal("认证监测摘要已过期；需要本人在原 Profile 中重新认证。", status.RedactedSummary);
+    }
+
+    [Fact]
     public async Task Reauthentication_projection_round_trips_without_ai_request()
     {
         WriteStatus(new
@@ -328,4 +345,9 @@ public sealed class AuthenticatedMonitorStatusTests : IDisposable
             provider_or_key_input_required = false,
             conversation_restored = true
         };
+
+    private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
 }

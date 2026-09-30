@@ -156,11 +156,11 @@ describe("status presentation", () => {
       { name: "AI 服务连通性 · GPT-5.6 Terra", state: "ATTENTION", explanation: "" },
       { name: "AI 服务连通性 · GPT-5.6 Luna", state: "UNKNOWN", explanation: "" },
       { name: "AI 服务连通性 · GPT-6 Astra", state: "UNKNOWN", explanation: "" },
-      { name: "AI 服务连通性 · DeepSeek Chat", state: "HEALTHY", explanation: "" },
+      { name: "AI 服务连通性 · DeepSeek V4.1 Flash", state: "HEALTHY", explanation: "" },
     ]);
     expect(chain.map(({ label, state }) => [label, state])).toEqual([
       ["GPT-5.5", "HEALTHY"], ["GPT-5.6 Sol", "HEALTHY"], ["GPT-5.6 Terra", "ATTENTION"],
-      ["GPT-5.6 Luna", "UNKNOWN"], ["GPT-6 Astra", "UNKNOWN"], ["DeepSeek Chat", "HEALTHY"],
+      ["GPT-5.6 Luna", "UNKNOWN"], ["GPT-6 Astra", "UNKNOWN"], ["DeepSeek V4.1 Flash", "HEALTHY"],
     ]);
   });
 

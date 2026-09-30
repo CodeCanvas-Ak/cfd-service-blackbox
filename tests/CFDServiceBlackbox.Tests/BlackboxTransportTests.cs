@@ -47,7 +47,7 @@ public sealed class BlackboxTransportTests
         keys.Set("sk-test-secret");
         var handler = new RecordingHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
         {
-            Content = new StringContent("{\"id\":\"resp\",\"model\":\"gpt-5.2\",\"output\":[]}", System.Text.Encoding.UTF8, "application/json")
+            Content = new StringContent("{\"id\":\"resp\",\"model\":\"gpt-5.2\",\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"OK\"}]}]}", System.Text.Encoding.UTF8, "application/json")
         });
         using var client = new HttpClient(handler);
         var transport = new HttpBlackboxTransport(options, client, aiApiKeyStore: keys);

@@ -19,7 +19,7 @@ public sealed record BlackboxValidationResult(
 public static class BlackboxResponseValidator
 {
     private const string ExpectedCanonicalSetupFileName = "CopilotForDesign-Setup.exe";
-    // Retained for archived F2 compatibility validation; the current 2.0.11
+    // Retained for archived F2 compatibility validation; the current 2.0.12
     // release uses the canonical setup filename on both registered paths.
     private const string ExpectedCompatibleSetupFileName = "CopilotForDesign-ProductionNext-Setup.exe";
     private const string ExpectedUpdateFileName = "CopilotForDesign-Update.zip";
@@ -213,11 +213,18 @@ public static class BlackboxResponseValidator
             var idOk = root.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(id.GetString());
             var modelOk = root.TryGetProperty("model", out var model) && model.ValueKind == JsonValueKind.String &&
                 string.Equals(model.GetString(), expectedModel, StringComparison.OrdinalIgnoreCase);
+            var responseStatusOk = root.TryGetProperty("status", out var status) && status.ValueKind == JsonValueKind.String &&
+                string.Equals(status.GetString(), "completed", StringComparison.OrdinalIgnoreCase);
             var outputOk = root.TryGetProperty("output", out var output) && output.ValueKind == JsonValueKind.Array && output.GetArrayLength() > 0;
+            var outputMessageOk = outputOk && output.EnumerateArray().Any(item =>
+                item.ValueKind == JsonValueKind.Object &&
+                string.Equals(GetString(item, "type"), "message", StringComparison.OrdinalIgnoreCase));
             assertions.Add(new BlackboxAssertionSummary { Name = "response_id_present", Passed = idOk });
             assertions.Add(new BlackboxAssertionSummary { Name = "model_expected", Passed = modelOk });
+            assertions.Add(new BlackboxAssertionSummary { Name = "response_status_completed", Passed = responseStatusOk });
             assertions.Add(new BlackboxAssertionSummary { Name = "output_present", Passed = outputOk });
-            return idOk && modelOk && outputOk
+            assertions.Add(new BlackboxAssertionSummary { Name = "output_message_present", Passed = outputMessageOk });
+            return idOk && modelOk && responseStatusOk && outputOk && outputMessageOk
                 ? Result(BlackboxRunState.PASSED, "AI_RESPONSES_HEALTHY", "AI 服务连通性正常。", assertions, [$"model={expectedModel}"])
                 : Result(BlackboxRunState.FAILED, "AI_RESPONSES_SCHEMA_INVALID", "AI 服务 Responses 响应缺少固定模型或输出字段。", assertions);
         }
@@ -683,13 +690,13 @@ public static class BlackboxResponseValidator
                 [A("http_400", response.StatusCode == 400), A("error_expected", GetString(root, "error") == expectedError)]);
         var packageUrl = GetString(root, "package_url") ?? GetString(root, "url");
         var packageCorrect = !updateAvailable || string.Equals(packageUrl,
-            "http://XZA000766616.lhwork.net/downloads/revit/updates/production/2.0.11/CopilotForDesign-Update.zip", StringComparison.OrdinalIgnoreCase);
+            $"http://XZA000766616.lhwork.net{RevitReleaseContract.CanonicalUpdatePath}", StringComparison.OrdinalIgnoreCase);
         var packageSize = GetInteger(root, "size") ?? GetInteger(root, "package_size_bytes") ?? GetInteger(root, "package_size");
         var packageSha256 = GetString(root, "sha256") ?? GetString(root, "package_sha256");
         var assertions = new List<BlackboxAssertionSummary>
         {
             A("http_200", response.StatusCode == 200), A("channel_production", GetString(root, "channel") == "production"),
-            A("latest_version_2_0_11", GetString(root, "latest_version") == "2.0.11"),
+            A("latest_version_2_0_12", GetString(root, "latest_version") == RevitReleaseContract.CurrentVersion),
             A("update_available_expected", GetBool(root, "update_available") == updateAvailable), A("package_url_canonical", packageCorrect),
             A("sensitive_fields_empty", SensitiveValuesEmpty(root))
         };
@@ -700,7 +707,7 @@ public static class BlackboxResponseValidator
                 string.Equals(packageSha256, expectedUpdateSha256, StringComparison.OrdinalIgnoreCase)));
         }
         return Contract(assertions.All(a => a.Passed), "R1-P009",
-            "production update 通道满足 2.0.11 URL、版本、大小、摘要和不降级契约；源码、部署和代理行为由独立轨道复核。", assertions);
+            "production update 通道满足 2.0.12 URL、版本、大小、摘要和不降级契约；源码、部署和代理行为由独立轨道复核。", assertions);
     }
 
     private static BlackboxValidationResult ValidateNonRevitUpdateIsolation(BlackboxResponse response)
@@ -810,8 +817,8 @@ public static class BlackboxResponseValidator
         var body = response.Body ?? string.Empty;
         var hasRevit2019 = body.Contains("Revit", StringComparison.OrdinalIgnoreCase) &&
                            body.Contains("2019", StringComparison.OrdinalIgnoreCase);
-        var hasExecutor210 = body.Contains("Executor", StringComparison.OrdinalIgnoreCase) &&
-                             body.Contains("2.0.11", StringComparison.OrdinalIgnoreCase);
+        var hasExecutorCurrentVersion = body.Contains("Executor", StringComparison.OrdinalIgnoreCase) &&
+                                        body.Contains(RevitReleaseContract.CurrentVersion, StringComparison.OrdinalIgnoreCase);
         var hasSetupFileName = body.Contains(ExpectedCanonicalSetupFileName, StringComparison.OrdinalIgnoreCase);
         var nonEmpty = response.ResponseBytes > 0 && !string.IsNullOrWhiteSpace(body);
         var assertions = new[]
@@ -820,11 +827,11 @@ public static class BlackboxResponseValidator
             A("content_type_html", html),
             A("body_non_empty", nonEmpty),
             A("revit_2019_present", hasRevit2019),
-            A("executor_2_0_11_present", hasExecutor210),
+            A("executor_current_version_present", hasExecutorCurrentVersion),
             A("setup_filename_present", hasSetupFileName)
         };
         return Contract(assertions.All(item => item.Passed), "R1-P006-COMPAT-PAGE",
-            "当前 production 下载页明确说明 Revit 2019、Executor 2.0.11 和固定安装包文件名。", assertions);
+            "当前 production 下载页明确说明 Revit 2019、Executor 2.0.12 和固定安装包文件名。", assertions);
     }
 
     private static BlackboxValidationResult ValidateDownloadPage(BlackboxResponse response)

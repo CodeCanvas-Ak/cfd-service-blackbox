@@ -152,7 +152,7 @@ git diff --check
 
 对应正式方案公开入口阶段时，PLAN2-7.1 使用 `foundation.v3`，下载/发布部分使用 `release-contract.v1`；2.0.6 干净安装、首次 Revit 启动与 enrollment 属于人工/安装器轨道，不由 HTTP Runner 代执行。正式服务器已完成切流，但公开 Runner 场景即使 `PASSED`，也不能跳过切流后的现场轨道或形成完整业务验收 PASS。
 
-后续阶段中可离线执行的更新安全部分由 `scripts/Test-UpdateRollbackFixture.ps1` 覆盖：脚本在 `%TEMP%` 合成 2.0.6→2.0.7 的更新生命周期，并验证五个提交阶段故障、八个 payload/路径/摘要/运行状态变异、transient 清理及旧文件和用户数据保留。输出固定标记 `field_acceptance=NOT_EXECUTED`，不能替代真实代理、安装器、Revit、WebSocket 或正式服务器验收。
+后续阶段中可离线执行的更新安全部分由 `scripts/Test-UpdateRollbackFixture.ps1` 覆盖：脚本在 `%TEMP%` 合成基础 2.0.5→2.0.6 回滚生命周期，并单独验证当前 2.0.11→2.0.12 版本发现、五个提交阶段故障、十个 payload/路径/摘要/运行状态变异、transient 清理及旧文件和用户数据保留。输出固定标记 `field_acceptance=NOT_EXECUTED`，不能替代真实代理、安装器、Revit、WebSocket 或正式服务器验收。
 
 前一阶段出现 Sev-0/Sev-1、未知终态或证据归属不明时，立即停止，不进入下一阶段。
 

@@ -24,11 +24,11 @@
 - `service.blackbox.revit-command-skill-package.v1`：只允许 `/revit-command-template.zip`，固定 20160 字节、文件名、`application/zip`、受控 SHA-256、ZIP 模板/README、安全头和方法矩阵；旧 `/static/revit-command-template.zip` 所有方法必须为 404。
 - `service.blackbox.agent-command-surface.v1`：固定覆盖 Agent action 非法 JSON、`command/list`、`command/schema`、兼容下载页 POST 405 和兼容 Setup 未知文件名 404。
 
-旧 Foundation v1/v2、Executor/Command v2、SSE v1 与主线 suite v1 只保留在历史证据中，不再登记为新运行。历史结果不能外推为 2.0.11/default-80 契约 PASS。
+旧 Foundation v1/v2、Executor/Command v2、SSE v1 与主线 suite v1 只保留在历史证据中，不再登记为新运行。历史结果不能外推为 2.0.12/default-80 契约 PASS。
 
 正式方案公开入口阶段的落地边界：PLAN2-7.1 已由 `foundation.v3` 固定 HTTP 场景覆盖，Setup/Update 与方法矩阵由 `release-contract.v1` 覆盖；两者都必须在配置批准目标和 release metadata 后才可形成现场证据。2.0.6 干净安装、首次 Revit 启动与 enrollment 不由本机 HTTP Runner 执行，`scripts/Test-CleanInstallFixture.ps1` 只验证脱敏离线清单，真实安装必须在 Revit 2019 + WebView2 隔离设备上人工复核。公开 Runner 的本地 `PASSED`、服务 `READY`、下载响应或离线 fixture 均不等于正式服务器切流后的完整业务验收 PASS。
 
-后续可离线验证的更新门禁位于 `scripts/Test-UpdateRollbackFixture.ps1`：它仅使用 `%TEMP%` 合成目录覆盖 2.0.6→2.0.7 的版本发现、摘要/大小、pending/partial/staging 生命周期和更新失败回滚，并确保缺失/额外 payload、路径安全、旧文件与用户数据保留。脚本输出 `field_acceptance=NOT_EXECUTED`；真实代理绕过、WebSocket、正常 AI SSE、退出恢复、安装器和正式部署仍不在本机 Runner 范围内。
+后续可离线验证的更新门禁位于 `scripts/Test-UpdateRollbackFixture.ps1`：它仅使用 `%TEMP%` 合成目录覆盖基础更新回滚（2.0.5→2.0.6）以及当前 2.0.11→2.0.12 版本发现、摘要/大小、pending/partial/staging 生命周期和更新失败回滚，并确保缺失/额外 payload、路径安全、旧文件与用户数据保留。脚本输出 `field_acceptance=NOT_EXECUTED`；真实代理绕过、WebSocket、正常 AI SSE、退出恢复、安装器和正式部署仍不在本机 Runner 范围内。
 
 Youngala API Key 只能通过本机 loopback 控制面配置，由当前 Windows 用户 DPAPI 加密保存在运行时目录并在同一用户重启后恢复。Key 不进入日志、运行证据、API 响应或普通前端；删除凭据时同时清理内存值和持久化文件。详细边界见 [`docs/BLACKBOX.md`](./docs/BLACKBOX.md)。
 
@@ -48,13 +48,15 @@ Youngala API Key 只能通过本机 loopback 控制面配置，由当前 Windows
 
 上述质量门只做离线验证，不启动服务、不创建 run、不访问正式入口，也不构成现场 PASS。
 
-`status-portal/` 是独立的 React 构建，`src/CFDServiceBlackbox.StatusPortal/` 是独立的 43121 状态投影进程。它从同一份后台运行历史投影最近一次 `automated-suite-v1` 定时验收结果，并按登记映射回填八项细分状态；`monitor-suite-v1` 优先，未覆盖的细分再补充后台最近可验证场景结果，认证浏览器脱敏摘要仍以独立面板显示。页面只提供固定的一键测试，不接受任意场景、地址、Header 或正文；AI 页面需要 Key 时，仅在本机状态门户打开 43120 的独立 `ai-credentials.html` 窗口，远端反向代理页面不显示该入口，Key 只在控制面 DPAPI 存储，不经过 43121。刷新只恢复状态和冷却，不会重复启动。`scripts/Publish-CFDStatusPortal.ps1` 生成不含控制面 apphost 的独立候选/正式包，`scripts/Test-CFDStatusPortalDeployment.ps1` 从本机或批准的内网机器验证公共 DTO、固定一键测试路径、其他写方法拒绝、敏感字段和端口隔离。部署、反向代理白名单和状态口径见 [`docs/operations/STATUS_PORTAL.md`](./docs/operations/STATUS_PORTAL.md)。
+`status-portal/` 是独立的 React 构建，`src/CFDServiceBlackbox.StatusPortal/` 是独立的 43121 状态投影进程。它从同一份后台运行历史投影最近一次 `automated-suite-v1` 定时验收结果，并按登记映射回填八项细分状态；`monitor-suite-v1` 优先，未覆盖的细分再补充后台最近可验证场景结果，认证浏览器脱敏摘要仍以独立面板显示。页面只提供固定的一键测试，不接受任意场景、地址、Header 或正文；API Key 不在状态门户展示或配置，只能在本机控制面单独打开 `ai-credentials.html` 时输入，随后由当前 Windows 用户 DPAPI 持久化，不经过 43121。刷新只恢复状态和冷却，不会重复启动。`scripts/Publish-CFDStatusPortal.ps1` 生成不含控制面 apphost 的独立候选/正式包，`scripts/Test-CFDStatusPortalDeployment.ps1` 从本机或批准的内网机器验证公共 DTO、固定一键测试路径、其他写方法拒绝、敏感字段和端口隔离。部署、反向代理白名单和状态口径见 [`docs/operations/STATUS_PORTAL.md`](./docs/operations/STATUS_PORTAL.md)。
 
 ## 默认安全态启动
 
 日常从根目录运行统一启动器，它会依次启动或安全复用 `43120` 后台和 `43121` 状态门户。启动前先检查两个端口；已有监听时必须核对 PID、可执行路径和命令行，未知进程不得终止，本项目已有健康进程不得重复启动。需要仅调试后台时，才单独运行 `Start-CFDServiceBlackboxBackend.ps1`。
 
 如需启动本机服务，请从仓库根目录运行统一启动器 [`Start-CFDServiceBlackbox.ps1`](./Start-CFDServiceBlackbox.ps1)；它会按安全顺序启动后台和状态门户，并在失败时保留终端错误信息。便捷的本地 `.cmd` 包装脚本不属于仓库交付内容。
+
+首次配置或更换 API Key 时，显式运行 `.\Start-CFDServiceBlackbox.ps1 -ConfigureAiKey`；启动器只在带此参数时打开本机独立输入页，保存后 Key 由当前 Windows 用户 DPAPI 持久化，普通启动不会弹出。
 
 如果要运行受保护的认证浏览器场景，请在启动后台时显式传入与认证监测相同的绝对 Profile 路径：
 

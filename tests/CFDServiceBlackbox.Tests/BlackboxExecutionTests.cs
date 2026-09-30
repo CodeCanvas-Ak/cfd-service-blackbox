@@ -218,7 +218,7 @@ public sealed class BlackboxExecutionTests
             {
                 using var payload = System.Text.Json.JsonDocument.Parse(request.JsonBody!);
                 var model = payload.RootElement.GetProperty("model").GetString();
-                return TestResponses.Json(200, $"{{\"id\":\"fixture\",\"model\":\"{model}\",\"output\":[{{\"type\":\"message\"}}]}}");
+                return TestResponses.Json(200, $"{{\"id\":\"fixture\",\"model\":\"{model}\",\"status\":\"completed\",\"output\":[{{\"type\":\"message\",\"content\":[{{\"type\":\"output_text\",\"text\":\"OK\"}}]}}]}}");
             });
             var store = new BlackboxEvidenceStore(testRoot);
             await store.InitializeAsync();
@@ -236,7 +236,7 @@ public sealed class BlackboxExecutionTests
     }
 
     [Fact]
-    public async Task Ai_connectivity_stops_after_unknown_model_result()
+    public async Task Ai_connectivity_probes_each_model_after_an_unknown_result()
     {
         var testRoot = NewTempRoot();
         try
@@ -251,7 +251,7 @@ public sealed class BlackboxExecutionTests
                 var model = payload.RootElement.GetProperty("model").GetString();
                 return model == "gpt-5.6-terra"
                     ? new BlackboxResponse(false, null, null, 0, string.Empty, FailureCode: "TARGET_TIMEOUT")
-                    : TestResponses.Json(200, $"{{\"id\":\"fixture\",\"model\":\"{model}\",\"output\":[{{\"type\":\"message\"}}]}}");
+                    : TestResponses.Json(200, $"{{\"id\":\"fixture\",\"model\":\"{model}\",\"status\":\"completed\",\"output\":[{{\"type\":\"message\",\"content\":[{{\"type\":\"output_text\",\"text\":\"OK\"}}]}}]}}");
             });
             var store = new BlackboxEvidenceStore(testRoot);
             await store.InitializeAsync();
@@ -261,10 +261,12 @@ public sealed class BlackboxExecutionTests
             var outcome = await executor.ExecuteAsync(run);
 
             Assert.Equal(BlackboxRunState.INCONCLUSIVE, outcome.State);
-            Assert.Equal(2, transport.Requests.Count);
+            Assert.Equal(7, transport.Requests.Count);
             Assert.Equal(BlackboxRunState.PASSED, run.Steps[0].State);
             Assert.Equal(BlackboxRunState.INCONCLUSIVE, run.Steps[1].State);
-            Assert.All(run.Steps.Skip(2), step => Assert.Equal("PREVIOUS_RESULT_UNKNOWN", step.ObservedCode));
+            Assert.All(run.Steps.Skip(2), step => Assert.Equal(BlackboxRunState.PASSED, step.State));
+            Assert.DoesNotContain(run.Steps.Skip(2), step => step.ObservedCode == "PREVIOUS_RESULT_UNKNOWN");
+            Assert.Equal("deepseek-flash", System.Text.Json.JsonDocument.Parse(transport.Requests[^1].JsonBody!).RootElement.GetProperty("model").GetString());
         }
         finally { TryDelete(testRoot); }
     }
@@ -441,7 +443,7 @@ public sealed class BlackboxExecutionTests
             options.AllowExecutorObservation = true;
             options.AllowCommandTests = true;
             var transport = new FakeBlackboxTransport(request => request.Path.StartsWith("/api/status", StringComparison.Ordinal)
-                ? TestResponses.Json(200, """{"ok":true,"software":"Revit","executors":[],"software_version":"2019","executor_version":"2.0.11","last_seen_at":"2026-08-24T00:00:00Z","commands_version":3}""")
+                ? TestResponses.Json(200, $"{{\"ok\":true,\"software\":\"Revit\",\"executors\":[],\"software_version\":\"2019\",\"executor_version\":\"{RevitReleaseContract.CurrentVersion}\",\"last_seen_at\":\"2026-08-24T00:00:00Z\",\"commands_version\":3}}")
                 : ExecutorResponseFor(request));
             var store = new BlackboxEvidenceStore(testRoot);
             await store.InitializeAsync();
@@ -582,7 +584,7 @@ public sealed class BlackboxExecutionTests
             Assert.Equal(new string?[] { null, "{}", "{bad-json" }, transport.Requests.Select(request => request.JsonBody).ToArray());
             Assert.DoesNotContain(transport.Requests, request => request.JsonBody?.Contains("message", StringComparison.OrdinalIgnoreCase) == true);
             Assert.False(transport.Requests[0].IncludeDeviceIdentity);
-            Assert.False(transport.Requests[0].IncludeFloatingClientHeader);
+            Assert.True(transport.Requests[0].IncludeFloatingClientHeader);
             Assert.All(transport.Requests.Skip(1), request => Assert.True(request.IncludeDeviceIdentity));
             Assert.All(transport.Requests.Skip(1), request => Assert.True(request.IncludeFloatingClientHeader));
         }
@@ -636,7 +638,7 @@ public sealed class BlackboxExecutionTests
             Assert.Equal(BlackboxScenarioIds.Foundation, terminal.Provenance.ScenarioContractId);
             Assert.Equal("approved-formal-server", terminal.Provenance.TargetAlias);
             Assert.Equal("2019", terminal.Provenance.ExpectedRevitVersion);
-            Assert.Empty(terminal.Provenance.ExpectedExecutorVersion);
+            Assert.Equal(RevitReleaseContract.CurrentVersion, terminal.Provenance.ExpectedExecutorVersion);
             Assert.Equal(BlackboxScenarioIds.ContractId, terminal.Provenance.ContractId);
             Assert.Contains("PLAN2-7.1", terminal.Provenance.RequirementIds);
             Assert.False(string.IsNullOrWhiteSpace(terminal.Provenance.RunnerVersion));
@@ -714,16 +716,16 @@ public sealed class BlackboxExecutionTests
     private static BlackboxResponse FoundationResponseFor(BlackboxRequest request) => request.Path switch
     {
         "/downloads/revit/production/" when request.Method == HttpMethod.Post => TestResponses.Json(405, """{"error":"method not allowed"}"""),
-        "/downloads/revit/production/" => TestResponses.Html(200, "<html>Revit 2019 Executor 2.0.11 CopilotForDesign-Setup.exe</html>"),
+        "/downloads/revit/production/" => TestResponses.Html(200, $"<html>Revit 2019 Executor {RevitReleaseContract.CurrentVersion} CopilotForDesign-Setup.exe</html>"),
         "/" when request.Authority == BlackboxAuthority.ApprovedShortHost => TestResponses.Html(200) with { SameApprovedEntry = true },
         "/" => TestResponses.Html(200),
         "/floating.html" => TestResponses.Html(200) with { HasNoStore = true, HasNoCache = true },
         "/health/live" => TestResponses.Json(200, """{"status":"live"}"""),
         "/health/ready" => TestResponses.Json(200, """{"status":"ready","components":{"postgres":true,"redis":true,"result_store":true}}"""),
-        "/downloads/revit/production/2.0.11/CopilotForDesign-Setup.exe" when request.Method == HttpMethod.Get => TestResponses.Installer(),
-        "/downloads/revit/production/2.0.12/CopilotForDesign-Setup.exe" => TestResponses.Json(404, """{"error":"not found"}"""),
-        "/downloads/revit/production/2.0.11/other.exe" => TestResponses.Json(404, """{"error":"not found"}"""),
-        "/downloads/revit/production/2.0.11/CopilotForDesign-Setup.exe" => TestResponses.Json(405, """{"error":"method not allowed"}"""),
+        RevitReleaseContract.CompatibleSetupPath when request.Method == HttpMethod.Get => TestResponses.Installer(),
+        "/downloads/revit/production/2.0.13/CopilotForDesign-Setup.exe" => TestResponses.Json(404, """{"error":"not found"}"""),
+        RevitReleaseContract.CompatibleOtherSetupPath => TestResponses.Json(404, """{"error":"not found"}"""),
+        RevitReleaseContract.CompatibleSetupPath => TestResponses.Json(405, """{"error":"method not allowed"}"""),
         "/api/agent/state" => TestResponses.Json(200, """{"status":"running","active_agents":0}"""),
         "/api/agent/action" when request.JsonBody == "{bad-json" => TestResponses.Json(400, """{"error":"invalid JSON"}"""),
         "/api/agent/action" when request.JsonBody?.Contains("unknown/test", StringComparison.Ordinal) == true => TestResponses.Json(404, """{"ok":false,"error":"unknown endpoint"}"""),
@@ -734,7 +736,7 @@ public sealed class BlackboxExecutionTests
 
     private static BlackboxResponse ExecutorResponseFor(BlackboxRequest request) => request.Path switch
     {
-        "/api/status/device-for-test" => TestResponses.Json(200, """{"ok":true,"software":"Revit","executors":[{"online":true}],"software_version":"2019","executor_version":"2.0.11","last_seen_at":"2026-08-24T00:00:00Z","commands_version":3}"""),
+        "/api/status/device-for-test" => TestResponses.Json(200, $"{{\"ok\":true,\"software\":\"Revit\",\"executors\":[{{\"online\":true}}],\"software_version\":\"2019\",\"executor_version\":\"{RevitReleaseContract.CurrentVersion}\",\"last_seen_at\":\"2026-08-24T00:00:00Z\",\"commands_version\":3}}"),
         "/api/capabilities/list" => RegistryResponse(),
         _ => TestResponses.Json(500, """{"error":"unexpected"}""")
     };
@@ -772,7 +774,7 @@ public sealed class BlackboxExecutionTests
     private static BlackboxResponse? ReleaseResponseFor(BlackboxRequest request)
     {
         if (request.Path == BlackboxCaseCatalog.CompatibleDownloadPagePath && request.Method == HttpMethod.Get)
-            return TestResponses.Html(200, "<html>Revit 2019 Executor 2.0.11 CopilotForDesign-Setup.exe</html>");
+            return TestResponses.Html(200, $"<html>Revit 2019 Executor {RevitReleaseContract.CurrentVersion} CopilotForDesign-Setup.exe</html>");
         if (request.Path == BlackboxCaseCatalog.CanonicalSetupPath && request.Method == HttpMethod.Get)
             return ArtifactResponse("CopilotForDesign-Setup.exe", 1234, new string('a', 64));
         if (request.Path == BlackboxCaseCatalog.CompatibleSetupPath && request.Method == HttpMethod.Get)
@@ -789,11 +791,11 @@ public sealed class BlackboxExecutionTests
                 return TestResponses.Json(400, """{"error":"unsupported_update_channel"}""");
             if (request.Path.Contains("software=autocad", StringComparison.Ordinal))
                 return TestResponses.Json(200, """{"software":"autocad","channel":"production","latest_version":"1.0.1","package_url":"http://XZA000766616.lhwork.net/downloads/autocad/updates/production/1.0.1/CopilotForDesign.AutoCAD-Update.zip","package_size":748571,"sha256":"4425021f3a7474223f4fa97b57b4be5585fbfa12d15927a56f9c8052f53d0527"}""");
-            var available = request.Path.Contains("current_version=2.0.10", StringComparison.Ordinal);
+            var available = request.Path.Contains("current_version=2.0.11", StringComparison.Ordinal);
             return TestResponses.Json(200, System.Text.Json.JsonSerializer.Serialize(new
             {
                 channel = "production",
-                latest_version = "2.0.11",
+                latest_version = RevitReleaseContract.CurrentVersion,
                 update_available = available,
                 package_url = $"http://XZA000766616.lhwork.net{BlackboxCaseCatalog.CanonicalUpdatePath}",
                 size = 2345,
@@ -825,7 +827,7 @@ public sealed class BlackboxExecutionTests
             command_id = index == 0 ? BlackboxScenarioIds.ReadOnlyCommandId : $"revit.command.{index}",
             name = $"Command {index}", software = "Revit", availability = "online",
             plugin_name = $"Copilot.Plugin{index % 9}", plugin_display_name = $"Plugin {index % 9}",
-            plugin_version = "2.0.11", plugin_is_built_in = true, registration_status = "registered",
+            plugin_version = RevitReleaseContract.CurrentVersion, plugin_is_built_in = true, registration_status = "registered",
             tier = "best", is_destructive = false,
             input_schema = new { type = "object", properties = new { }, required = Array.Empty<string>() },
             output_schema = new
