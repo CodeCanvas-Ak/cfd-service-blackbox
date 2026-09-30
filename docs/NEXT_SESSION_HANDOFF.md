@@ -1,6 +1,6 @@
 # 下一会话交接
 
-更新时间：2026-09-29（Asia/Shanghai）
+更新时间：2026-09-30（Asia/Shanghai）
 
 本文件只保存下一次接手所需的当前现场、授权边界、未闭环事项和权威文档入口。历史过程、完整测试输出和旧 run 详情留在 Git、`runtime/` 证据及 rollout summary 中，不在这里重复堆积。
 
@@ -17,8 +17,14 @@
 - 2026-09-23 16:00 已重建并重启状态门户，确认最新批次的八项卡片统一使用批次时间；前序失败导致的未执行项显示同批次时间并标记需关注，不再回落到旧独立结果时间。
 
 - 2026-09-29 已按精简主线完成本地整合：唯一本地分支为 `main`，代码整合基线为 `825340b`，当前 main 相对 `origin/main` ahead 16；其余 7 个本地 topic 分支及冗余 linked worktree 已删除。原 `cfd-service-blackbox-test-trim` 工作树已完整移到同级 `cfd-service-blackbox-test-trim-archive-20260929` 归档目录，运行时和构建产物保留；当前 Git 只登记根目录这一份 `main` 工作树。两处未提交现场已分别保存到 stash，并另存为桌面本地 bundle。未 push、未创建 PR，也未改动远端分支。
-- 工作区：五模型 AI 连通性检查与 ProofBoard 总览精简等既有改动均保留；浏览器认证轨道默认收起诊断，“证据索引”入口已移除，运行详情仍保留证据完整性。保留现有 `runtime/` 和历史证据。
-- 本轮已按项目启动脚本停止并重启 `43120`/`43121`；当前进程分别为 `33412`/`37416`，均来自根目录 Debug apphost。重启后 `/api/status` 返回 `READY`，`/api/scenarios` 可读，状态门户返回 `HTTP 200`。旧批次 `run_id=66525358-081a-4c39-a9ac-33bb8611cf11` 在重启时收敛为 `INTERRUPTED/RUN_INTERRUPTED_BY_PROCESS_EXIT`，其中的 `EXECUTOR_HEARTBEAT_STALE` 只属于旧 Runner 历史证据，不代表当前代码。
+- 工作区：七模型 AI 连通性检查与 ProofBoard 总览精简等既有改动均保留；浏览器认证轨道默认收起诊断，“证据索引”入口已移除，运行详情仍保留证据完整性。保留现有 `runtime/` 和历史证据。
+- 本轮已按项目启动脚本停止并重启 `43120`/`43121`；当前进程分别为 `52172`/`37740`，均来自根目录 Debug apphost。重启后 `/api/status` 返回 `READY`，`/api/scenarios` 可读，状态门户返回 `HTTP 200`；新实例已加载 Executor `2.0.12` 活动契约。旧批次 `run_id=66525358-081a-4c39-a9ac-33bb8611cf11` 在重启时收敛为 `INTERRUPTED/RUN_INTERRUPTED_BY_PROCESS_EXIT`，其中的 `EXECUTOR_HEARTBEAT_STALE` 只属于旧 Runner 历史证据，不代表当前代码。
+- 2026-09-29 重启后用本机 capability cookie 和固定 `monitor-suite-v1` 来源单独启动 `service.blackbox.release-contract.v1`，唯一 `run_id=a6ba6505-1865-40c4-abf8-2a4ed599361c` 以 `PASSED` 终态结束，34/34 步通过；这条新证据确认 2.0.12 的 Setup、Update、升级与拒绝矩阵已按当前正式制品完成。Cookie、Key、完整响应和完整摘要未写入交接文档。
+- API Key 已由本机控制面保存并在本次重启后仍报告 `configured=true`；43121 状态门户已移除配置按钮和提示，普通启动不弹出输入页，只有显式 `Start-CFDServiceBlackbox.ps1 -ConfigureAiKey` 才打开独立 Key 页面用于更换。
+- 2026-09-30 已修复 AI 连通性场景的模型间误阻断：七个模型现在各自发送一次固定 Responses 请求并分别记录终态；其他场景仍保持失败即停止。当前进程为 43120 PID `22684`、43121 PID `1796`，均来自本仓库 Debug apphost，`/api/status` 为 `READY`、门户为 `HTTP 200`。
+- 2026-09-30 用本机 capability cookie 启动独立 AI 场景，唯一 `run_id=3d1b3136-4df9-4d57-a95a-59fccc9a955e` 以 `FAILED` 终态结束，7/7 模型均实际收到请求并均返回 HTTP 503 `AI_RESPONSES_HTTP_INVALID`，包括 `AI-P021-DEEPSEEK`；门户详情现在逐项显示 HTTP 503，DeepSeek 显示为 `DeepSeek V4.1 Flash`。这证明本轮 DeepSeek 已按新请求轨道实际执行，但 Youngala 上游仍不可用，不能写成通过。
+- 2026-09-30 本次再次启动独立 AI 场景，唯一 `run_id=a8573321-face-41c5-9090-8283f1ad9730` 以 `FAILED`/`VERIFIED` 终态结束；7/7 模型均独立发出请求，7/7 均返回 HTTP 503 `AI_RESPONSES_HTTP_INVALID`，没有模型被 `PREVIOUS_STAGE_NOT_PASSED` 阻断。43120 仍为 `READY`，43121 返回 `HTTP 200`；当前门户 AI 检查和七个模型均为 `ATTENTION`，不能写成通过。
+- 2026-09-30 修复了 Windows 本地证据收尾的短暂文件占用竞争：`DurableEvidenceFileWriter` 对本地原子移动增加有限退避重试，不涉及外部请求重试。唯一完整复测 `run_id=3b321127-2795-4f4f-a7ca-b92b20a281f0` 已以 `FAILED`、`evidence_integrity=VERIFIED`、`final_commit_id` 存在的终态结束，72 步中 65 步通过、7 个 AI 模型各自实际请求且全部 HTTP 503；之前 `bb98c34f-9a54-41d0-96ea-556c9709e40e`、`c697decc-6abd-4f34-9eb2-40a3cc3e1e4f` 仅因旧进程收尾证据失败而在重启时安全收敛为 `INTERRUPTED/VERIFIED`，没有补跑或改写目标结果。
 - 2026-09-29 通过门户唯一一键入口启动新批次 `run_id=6720c81d-b0c5-4816-bfdb-26c8a141bb57`。新 Runner 的 `E3-P010-STATUS`、`C3-P012-EXECUTE`、`CC1-PRE-STATUS`、`CC1-PRE-REGISTRY`、`CC1-FIRST`、`CC1-SECOND` 和 `A2-P016-ORCHESTRATION` 均形成 `PASSED` 步骤；运行收尾时证据写入暂报 `UnauthorizedAccessException`，随后重启恢复逻辑生成匹配 `final.commit` 并将该 run 安全收敛为 `INTERRUPTED`，未改写原始步骤或自动重试。当前门户按已验证组件步骤显示 Executor、操作结果彼此独立和 AI 会话链路为 `HEALTHY`；安装与更新、AI 服务连通性仍有各自独立的制品/DeepSeek 失败。
 - 本轮随后在 Revit/Executor 心跳新鲜、无活动运行的条件下单独执行 `service.blackbox.command-readonly.v3`，唯一 `run_id=09ec0022-b9de-49fb-bd2a-98706d0bee57` 于 2026-09-24 16:42:58 至 16:43:22 形成 `FAILED/COMMAND_CONTRACT_FAILED`。`E3-P010-STATUS`、`E3-P011-REGISTRY` 和 `last_seen_at_fresh` 均通过；`C3-P012-EXECUTE` 仍收到 HTTP 200、`ok=true`、`wait=true`、request_id，但 `result.status=completed` 与非空 `content[]` 均未形成。该结果再次证明请求已到达正式目标，失败发生在目标 Executor/Revit 结果回传边界，不是门户聚合、旧 `command_ids` 请求体或本地 validator 门禁。
 - 2026-09-24 已修复门户一键测试过早结束显示的问题：真实批次 `a5c43000-f401-4837-a7bc-c52f9272cc90` 从 11:24:48 运行到 11:29:24（276 秒），前端此前 180 秒就把仍为 `RUNNING` 的运行误报为完成；现在只接受明确终态并最多轮询 10 分钟，最新静态资源已由当前 checkout 的 `43121` 进程 `21476` 重新加载。
@@ -31,7 +37,7 @@
 
 ## 3. 正式基线与权威入口
 
-- 当前 canonical 正式目标、版本和切流后复核标准以 [`docs/reference/revit-executor-test-plan2.0.md`](./reference/revit-executor-test-plan2.0.md) 为准：正式服务器已完成当前版本切流，客户端基线为 Revit 2019、Executor 2.0.11，canonical HTTP 入口为 `http://XZA000766616.lhwork.net/`。本次再次直接读取正式下载页确认页面说明文字为 Executor 2.0.11，并据此完成本地契约迁移。
+- 当前 canonical 正式目标、版本和切流后复核标准以 [`docs/reference/revit-executor-test-plan2.0.md`](./reference/revit-executor-test-plan2.0.md) 为准：正式服务器已完成当前版本切流，客户端基线为 Revit 2019、Executor 2.0.12，canonical HTTP 入口为 `http://XZA000766616.lhwork.net/`。当前活动契约、release metadata 和现场复跑均以 2.0.12 为准；下方旧 2.0.11 安装、Main.dll、升级和回归记录保留为历史事实，不作当前版本结论。
 - Runner 自动化契约见 [`docs/BLACKBOX.md`](./BLACKBOX.md)；测试分层和切流门禁见 [`docs/TESTING.md`](./TESTING.md)；代码入口见 [`docs/REPO_MAP.md`](./REPO_MAP.md)。
 - 状态门户运行、IIS/ARR 白名单和公共 DTO 口径见 [`docs/operations/STATUS_PORTAL.md`](./operations/STATUS_PORTAL.md)。
 - 43120 是本机控制面，43121 是只读状态门户；公网/内网代理不得直接发布 43120、runtime 或通用控制能力。
@@ -47,15 +53,15 @@
 
 ## 5. 最新事实与未闭环
 
-- 本轮修复状态门户聚合器和刷新链路：活动 full-check-suite 会纳入状态投影，按固定组件步骤即时显示 `HEALTHY`/`CHECKING`/`ATTENTION`；活动检查不使用 30 秒快照缓存，前端在存在 `CHECKING` 时每秒刷新。完整组件仍需覆盖全部固定步骤，未到达项继续检查中，未放宽正式 Command/AI 终态契约。状态门户聚合器测试 `89/89`、核心测试 `255/255`、前端 `92/92`、状态门户前端 `76/76`，Release 构建 `0` 警告/`0` 错误；2026-09-29 12:02:44 定时批次和真实浏览器页面均复核 Executor、命令隔离和 AI 会话链路为 `HEALTHY`，旧 freshness 结果不再传播到这三项。
+- 本轮修复状态门户聚合器和刷新链路：活动 full-check-suite 会纳入状态投影，按固定组件步骤即时显示 `HEALTHY`/`CHECKING`/`ATTENTION`；活动检查不使用 30 秒快照缓存，前端在存在 `CHECKING` 时每秒刷新。完整组件仍需覆盖全部固定步骤，未到达项继续检查中，未放宽正式 Command/AI 终态契约。状态门户聚合器测试 `89/89`、核心测试 `255/255`、前端 `92/92`、状态门户前端 `74/74`，Release 构建 `0` 警告/`0` 错误；2026-09-29 12:02:44 定时批次和真实浏览器页面均复核 Executor、命令隔离和 AI 会话链路为 `HEALTHY`，旧 freshness 结果不再传播到这三项。
 
-- 公开状态门户当前可读取 8 项检查。AI 连通性现固定检查 `gpt-5.6-sol`、`gpt-5.6-terra`、`gpt-5.6-luna`、`gpt-6-astra`、`gpt-6-sol`、`gpt-6-luna` 和 `deepseek-chat`；GPT 型号按 `reasoning.effort=low` 探测，DeepSeek 使用不带 reasoning 字段的短探测；完整批次由 66 变为 72 项。历史 run 中的 GPT-5.5 证据只作为旧记录保留，不再进入当前检测目录或模型卡片。DeepSeek 是否被当前 Youngala 部署端映射为 `deepseek-chat` 仍需用用户在独立 Key 页面配置后的真实请求验证，不得仅凭静态代码宣布已连通。
+- 公开状态门户当前可读取 8 项检查。AI 连通性当前固定检查 `gpt-5.6-sol`、`gpt-5.6-terra`、`gpt-5.6-luna`、`gpt-6-astra`、`gpt-6-sol`、`gpt-6-luna` 和官方 Responses API 模型 `deepseek-flash`；GPT 型号按 `reasoning.effort=low` 探测，DeepSeek 明确发送 `reasoning.effort=none` 并使用短 `max_output_tokens`，因为官方默认会启用思考且思考 token 计入上限。公开历史 key `deepseek-chat` 仅为旧 Chat Completions 证据兼容，不再出现在新请求正文或当前探测目录。2026-09-30 最新独立 run 已确认七个模型各自形成 HTTP 503 终态，故当前卡片显示“需关注”是外部 Youngala/API 状态的真实失败，不得改写成通过。
 - 2026-09-22 最新独立 AI run `a38fca73-b6d5-4242-93aa-55db2746863e` 为 `FAILED + VERIFIED`：5.5、5.6 Sol/Terra/Luna 均 `PASSED`；Astra 收到 HTTP 200 与 SSE 完成事件，但完成帧的脱敏模型标识为 `gpt-5.6-luna`，与固定请求的 `gpt-6-astra` 不一致（`AI_RESPONSES_SCHEMA_INVALID`）。前一 run `8f894ae0-5273-43e3-9b6f-3d00f6f8fb51` 也在 Astra 模型校验处失败；更早的 `d540c5d5-c1d7-4368-a88c-a791fda76476` 在 Sol 30 秒窗口超时。不能把其他模型的完成响应写成 Astra 连通；当前代码新模型至少等待 90 秒、`low`，只保存限定格式的模型标识而非完整响应。
 - 完整检查、认证浏览器、AI 编排、WebSocket、Revit/Executor、只读 Command、业务 Oracle 和切流后持续验收仍按各自门禁分轨；一条轨道通过不能替代其他轨道。
 - 任何新的正式检查都必须使用唯一 `run_id`，串行、零自动重试、未知即停止；不得用历史 run 覆盖当前现场。
-- 本轮已直接读取正式下载页说明文字确认 `Executor 2.0.11`，同步更新本机未跟踪 release metadata（Setup `804864` 字节、Update `792917` 字节），发布契约专项 `run_id=76d04c5c-a65e-4121-ab68-045016150289` 为 `PASSED + VERIFIED`（34/34）；随后复跑完整一键测试并保留上述唯一 run 证据。前端与 .NET 全量质量门通过。
-- 本轮将本地当前契约从 Executor 2.0.8 迁移到 2.0.11：更新 canonical Setup/Update、升级与未来版本拒绝、状态页版本断言、前端夹具和离线安装脚本。正式下载页通过无代理直连返回 HTTP 200，并明确显示 Executor 2.0.11。原后台人工验收记录子系统虽曾作为生产 API 暴露，但当前前端、状态门户、启动器、发布包和运维均无调用方；项目所有者已明确人工记录能力不再需要，因此于 2026-09-28 作为破坏性 API 变更正式退役，而非作为纯静态死代码删除。旧 `runtime/acceptance-batches` 与 `runtime/manual-evidence` 只作为惰性历史数据随完整备份保留，当前程序不再读取或迁移；如需回滚读取，使用已备份的旧版本。
-- 2026-09-24 已将在线 Executor 检查改为版本无关：保留 Revit 基线、在线状态、最后连接时间、Command 版本和 Registry 能力检查，移除 `expected_executor_version` 配置及在线版本相等断言；验收材料仍可记录现场版本，但不再要求匹配某个固定版本。历史证据中的版本字段继续只读兼容。
+- 本轮之前直接读取正式下载页确认 `Executor 2.0.11`，同步更新本机未跟踪 release metadata（Setup `804864` 字节、Update `792917` 字节），发布契约专项 `run_id=76d04c5c-a65e-4121-ab68-045016150289` 为 `PASSED + VERIFIED`（34/34）；这些 2.0.11 结果保留为历史证据，不代表当前活动契约。
+- 本轮将本地当前契约从 Executor 2.0.11 迁移到 2.0.12：更新 canonical Setup/Update、升级与未来版本拒绝、状态页版本断言、前端夹具和离线安装脚本；新的 release metadata 与 2.0.12 现场批次见第 2 节。原后台人工验收记录子系统虽曾作为生产 API 暴露，但当前前端、状态门户、启动器、发布包和运维均无调用方；项目所有者已明确人工记录能力不再需要，因此于 2026-09-28 作为破坏性 API 变更正式退役，而非作为纯静态死代码删除。旧 `runtime/acceptance-batches` 与 `runtime/manual-evidence` 只作为惰性历史数据随完整备份保留，当前程序不再读取或迁移；如需回滚读取，使用已备份的旧版本。
+- 2026-09-24 已将在线 Executor 检查改为版本无关：保留 Revit 基线、在线状态、最后连接时间、Command 版本和 Registry 能力检查；`expected_executor_version` 仅作为当前 release baseline 的 provenance 字段，不参与在线版本相等断言或通过门禁。验收材料仍可记录现场版本，但不再要求匹配某个固定版本。历史证据中的版本字段继续只读兼容。
 - 2026-09-28 已按生产入口可达图重做冗余审查：人工验收记录子系统按上述明确退役决定删除；其余纯冗余项包括只被测试读取的旧配置/类型成员、永不会由 JSX 生成的 CSS 组合和编译进生产程序集的测试绕门入口。审查规则已写入 `AGENTS.md` 和 `docs/TESTING.md`；自动 `acceptance-suite.v2` / `full-check-suite.v1` 及现场验收安全边界保持不变。
 - 2026-09-28 本地质量门全部通过：前端 `92/92`、状态门户前端 `73/73`、核心 .NET `251/251`、状态门户 .NET `88/88`，Playwright `6/6`；两个前端类型检查、Lint 和生产构建通过，Release `.NET` 构建 `0` 错误。仅保留 NuGet 漏洞源不可达的 `NU1900` 外部警告；仓库卫生、供应链、运行时恢复/篡改拒绝、安装/回滚 fixture、发布版本、状态门户部署工具、监测与 WebSocket 离线自测均通过。
 - 模型目录调整前，本轮通过门户一键入口完成了新的唯一批次；逐模型展示使用该批次的脱敏步骤，浏览器只读复核了五个模型的最新时间、状态和每日历史，未保存完整响应正文。

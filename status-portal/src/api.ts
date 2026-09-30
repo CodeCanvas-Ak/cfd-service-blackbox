@@ -71,7 +71,9 @@ export const AI_MODELS = [
   { key: "gpt-6-astra", name: "GPT-6 Astra" },
   { key: "gpt-6-sol", name: "GPT-6 Sol" },
   { key: "gpt-6-luna", name: "GPT-6 Luna" },
-  { key: "deepseek-chat", name: "DeepSeek Chat" },
+  // Keep the public key stable for historical runs; the active probe uses
+  // the API id deepseek-flash.
+  { key: "deepseek-chat", name: "DeepSeek V4.1 Flash" },
 ] as const;
 
 export type AiModelKey = (typeof AI_MODELS)[number]["key"];

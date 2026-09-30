@@ -7,7 +7,7 @@ describe("ScenarioCard contract", () => {
   afterEach(cleanup);
 
   it("disables an unenabled scenario", () => {
-    const scenario: BlackboxScenario = { id: "service.blackbox.foundation.v3", contract_id: "revit-executor-formal-2.0.11", requirement_ids: ["P0-01"], title: "Foundation", case_ids: ["F3-01"], risk: "FOUNDATION_READ_ONLY", enabled: false };
+    const scenario: BlackboxScenario = { id: "service.blackbox.foundation.v3", contract_id: "revit-executor-formal-2.0.12", requirement_ids: ["P0-01"], title: "Foundation", case_ids: ["F3-01"], risk: "FOUNDATION_READ_ONLY", enabled: false };
     render(<ScenarioCard scenario={scenario} onRun={vi.fn()} />);
     expect(screen.getByRole("heading", { name: "基础连接检查" })).toBeInTheDocument();
     expect(screen.getByText("检查服务入口、运行状态和基础通信是否正常。")).toBeInTheDocument();

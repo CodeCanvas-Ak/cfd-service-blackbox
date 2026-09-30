@@ -1062,8 +1062,6 @@ a:focus-visible {
 .secondary-button { border: 1px solid #d4ddd6; color: #405047; background: #fff; }
 .primary-button:disabled,
 .secondary-button:disabled { cursor: wait; opacity: 0.68; }
-.ai-credentials-local-only { max-width: 22ch; color: #657168; font-size: 12px; line-height: 1.45; text-align: right; }
-
 .error-page { place-items: center; }
 
 .error-panel {

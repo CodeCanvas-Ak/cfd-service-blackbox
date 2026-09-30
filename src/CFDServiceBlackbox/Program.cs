@@ -101,7 +101,10 @@ builder.Services.AddSingleton<HttpBlackboxTransport>(sp =>
 builder.Services.AddSingleton<IBlackboxTransport>(sp =>
     new AuthenticatedBrowserTransport(options, sp.GetRequiredService<HttpBlackboxTransport>()));
 builder.Services.AddSingleton<IAuthenticatedMonitorStatusReader>(_ =>
-    new AuthenticatedMonitorStatusReader(launchDirectory));
+    new AuthenticatedMonitorStatusReader(
+        launchDirectory,
+        TimeProvider.System,
+        TimeSpan.FromSeconds(30)));
 builder.Services.AddSingleton<IAuthenticatedMonitorHistoryReader>(_ =>
     new AuthenticatedMonitorHistoryReader(launchDirectory));
 builder.Services.AddSingleton<AuthenticatedMonitorRunner>(_ =>

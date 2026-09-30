@@ -19,7 +19,7 @@ public sealed class BlackboxResponseValidatorTests
     [Fact]
     public void Ai_connectivity_validator_is_redacted_and_requires_responses_shape()
     {
-        const string body = "{\"id\":\"resp_123\",\"model\":\"gpt-6-sol\",\"output\":[{\"type\":\"message\"}]}";
+        const string body = "{\"id\":\"resp_123\",\"model\":\"gpt-6-sol\",\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"OK\"}]}]}";
         var result = BlackboxResponseValidator.Validate("AI-P021-GPT-6-SOL",
             new BlackboxResponse(true, 200, "application/json", body.Length, body));
         Assert.Equal(BlackboxRunState.PASSED, result.State);
@@ -34,7 +34,7 @@ public sealed class BlackboxResponseValidatorTests
     [InlineData("AI-P021-GPT-6-ASTRA", "gpt-6-astra", "low", 64)]
     [InlineData("AI-P021-GPT-6-SOL", "gpt-6-sol", "low", 64)]
     [InlineData("AI-P021-GPT-6-LUNA", "gpt-6-luna", "low", 64)]
-    [InlineData("AI-P021-DEEPSEEK", "deepseek-chat", null, 8)]
+    [InlineData("AI-P021-DEEPSEEK", "deepseek-flash", "none", 32)]
     public void Ai_connectivity_models_use_fixed_effort_requests_and_exact_model_validation(
         string caseId, string model, string? effort, int maxTokens)
     {
@@ -50,7 +50,7 @@ public sealed class BlackboxResponseValidatorTests
         if (effort is null) Assert.False(payload.RootElement.TryGetProperty("reasoning", out _));
         else Assert.Equal(effort, payload.RootElement.GetProperty("reasoning").GetProperty("effort").GetString());
 
-        var json = $"{{\"id\":\"resp_secret\",\"model\":\"{model}\",\"output\":[{{\"type\":\"message\"}}]}}";
+        var json = $"{{\"id\":\"resp_secret\",\"model\":\"{model}\",\"status\":\"completed\",\"output\":[{{\"type\":\"message\",\"content\":[{{\"type\":\"output_text\",\"text\":\"OK\"}}]}}]}}";
         var passed = BlackboxResponseValidator.Validate(caseId, new BlackboxResponse(true, 200, "application/json", json.Length, json));
         Assert.Equal(BlackboxRunState.PASSED, passed.State);
         Assert.Contains($"model={model}", passed.Evidence ?? []);
@@ -78,6 +78,29 @@ public sealed class BlackboxResponseValidatorTests
             new BlackboxResponse(true, 200, "text/event-stream", nestedDecoy.Length, nestedDecoy));
         Assert.Equal(BlackboxRunState.FAILED, nestedDecoyResult.State);
         Assert.Contains("completion_model=gpt-other", nestedDecoyResult.Evidence ?? []);
+    }
+
+    [Fact]
+    public void Deepseek_connectivity_uses_the_official_responses_model_not_chat_completions_name()
+    {
+        var item = Assert.Single(BlackboxCaseCatalog.AiConnectivityCases,
+            candidate => candidate.CaseId == "AI-P021-DEEPSEEK");
+        var request = item.BuildRequest(new BlackboxOptions());
+
+        Assert.Equal("deepseek-flash", BlackboxCaseCatalog.AiConnectivityModels[item.CaseId].Model);
+        Assert.DoesNotContain("deepseek-chat", request.JsonBody!, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Non_streaming_ai_response_requires_completed_message_output()
+    {
+        const string body = "{\"id\":\"resp_123\",\"model\":\"deepseek-flash\",\"status\":\"incomplete\",\"output\":[{\"type\":\"reasoning\"}]}";
+        var result = BlackboxResponseValidator.Validate("AI-P021-DEEPSEEK",
+            new BlackboxResponse(true, 200, "application/json", body.Length, body));
+
+        Assert.Equal(BlackboxRunState.FAILED, result.State);
+        Assert.Contains(result.Assertions, item => item.Name == "response_status_completed" && !item.Passed);
+        Assert.Contains(result.Assertions, item => item.Name == "output_message_present" && !item.Passed);
     }
 
     [Fact]

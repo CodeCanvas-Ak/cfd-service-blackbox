@@ -38,6 +38,7 @@ internal static class BlackboxRunProvenanceFactory
                 : options.IsApprovedTarget ? Fingerprint(options.TargetServiceBaseUrl) : null,
             DeviceFingerprint = Fingerprint(options.TestDeviceId),
             ExpectedRevitVersion = options.ExpectedRevitVersion,
+            ExpectedExecutorVersion = options.ExpectedExecutorVersion,
             ScheduleId = runOrigin == BlackboxRunOrigins.Scheduled ? context.ScheduleId : null,
             MonitorProfileId = runOrigin == BlackboxRunOrigins.Monitor ? context.MonitorProfileId : null,
             MonitorRequestId = runOrigin == BlackboxRunOrigins.Monitor ? context.MonitorRequestId : null,

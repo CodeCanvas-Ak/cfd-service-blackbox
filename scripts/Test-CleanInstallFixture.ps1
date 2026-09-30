@@ -47,7 +47,7 @@ function Test-CleanInstallFixture([string] $Root) {
     $fixture = Get-Content -LiteralPath $fixturePath -Raw | ConvertFrom-Json
     Assert-Condition ([int]$fixture.schema_version -eq 1) "Unsupported clean-install fixture schema: $($fixture.schema_version)"
 
-    Assert-Condition ([string]$fixture.package.version -eq '2.0.11') 'Clean install fixture must target Executor 2.0.11.'
+    Assert-Condition ([string]$fixture.package.version -eq '2.0.12') 'Clean install fixture must target Executor 2.0.12.'
     Assert-Condition ([string]$fixture.package.revit_version -eq '2019') 'Clean install fixture must target Revit 2019.'
     Assert-Condition ([bool]$fixture.prerequisites.revit_2019) 'Revit 2019 prerequisite is not satisfied.'
     Assert-Condition ([bool]$fixture.prerequisites.webview2) 'WebView2 prerequisite is not satisfied.'
@@ -64,7 +64,7 @@ function Test-CleanInstallFixture([string] $Root) {
 
     $config = $fixture.config
     Assert-Condition ([string]$config.target_service_base_url -eq 'http://XZA000766616.lhwork.net') 'config.json target must use the canonical FQDN on HTTP 80.'
-    Assert-Condition ([string]$config.version -eq '2.0.11' -and [string]$config.channel -eq 'production') 'config.json version/channel are not the approved values.'
+    Assert-Condition ([string]$config.version -eq '2.0.12' -and [string]$config.channel -eq 'production') 'config.json version/channel are not the approved values.'
     $executor = [string]$fixture.executor_config.websocket_url
     Assert-Condition ($executor -eq 'ws://XZA000766616.lhwork.net/ws/executor/' -and $executor -notmatch ':18000') 'executor-production.json points to a historical or non-canonical endpoint.'
 
@@ -112,7 +112,7 @@ if ([string]::IsNullOrWhiteSpace($testRoot)) {
 
     $payloadFiles = @{
         'Main.dll' = 'synthetic executor payload'
-        'config.json' = '{"target_service_base_url":"http://XZA000766616.lhwork.net","version":"2.0.11","channel":"production"}'
+        'config.json' = '{"target_service_base_url":"http://XZA000766616.lhwork.net","version":"2.0.12","channel":"production"}'
         'executor-production.json' = '{"websocket_url":"ws://XZA000766616.lhwork.net/ws/executor/"}'
         'CopilotForDesign.addin' = '<Assembly>C:\Users\fixture\AppData\Local\CopilotForDesign\Revit\Main.dll</Assembly>'
     }
@@ -120,10 +120,10 @@ if ([string]::IsNullOrWhiteSpace($testRoot)) {
     $payloadManifest = New-PayloadManifest (Join-Path $testRoot 'payload')
     $fixture = [ordered]@{
         schema_version = 1
-        package = [ordered]@{ version = '2.0.11'; revit_version = '2019'; includes_user_data = $false; payload_files = $payloadManifest }
+        package = [ordered]@{ version = '2.0.12'; revit_version = '2019'; includes_user_data = $false; payload_files = $payloadManifest }
         prerequisites = [ordered]@{ revit_2019 = $true; webview2 = $true; revit_process_count = 0; uac_accepted = $true; single_manifest = $true; machine_wide_stable_manifest = $false }
         paths = [ordered]@{ install_root = '%LOCALAPPDATA%\CopilotForDesign\Revit'; updater_root = '%LOCALAPPDATA%\CopilotForDesign\Updater'; manifest = '%APPDATA%\Autodesk\Revit\Addins\2019\CopilotForDesign.addin'; installer_logs = '%LOCALAPPDATA%\CopilotForDesign\InstallerLogs' }
-        config = [ordered]@{ target_service_base_url = 'http://XZA000766616.lhwork.net'; version = '2.0.11'; channel = 'production' }
+        config = [ordered]@{ target_service_base_url = 'http://XZA000766616.lhwork.net'; version = '2.0.12'; channel = 'production' }
         executor_config = [ordered]@{ websocket_url = 'ws://XZA000766616.lhwork.net/ws/executor/' }
         manifest = [ordered]@{ assembly = 'C:\Users\fixture\AppData\Local\CopilotForDesign\Revit\Main.dll' }
         installation = [ordered]@{ installer_logs_created = $true }

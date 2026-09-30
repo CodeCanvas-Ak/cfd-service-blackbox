@@ -27,6 +27,26 @@ public sealed class AgentCommandSurfaceTests
         Assert.Equal(HttpMethod.Get, requests[4].Method);
         Assert.Equal(BlackboxCaseCatalog.CompatibleOtherSetupPath, requests[4].Path);
         Assert.All(requests.Take(3), request => Assert.True(request.IncludeDeviceIdentity));
+        Assert.All(requests.Take(3), request => Assert.True(request.IncludeFloatingClientHeader));
+        Assert.All(requests.Take(3), request => Assert.True(request.UseAuthenticatedBrowserSession));
+    }
+
+    [Fact]
+    public void Protected_target_cases_use_the_authenticated_browser_transport()
+    {
+        var options = EnabledOptions();
+        var requests = BlackboxCaseCatalog.CommandReadOnlyCases
+            .Concat(BlackboxCaseCatalog.CommandConcurrencyCases)
+            .Concat(BlackboxCaseCatalog.SseNegativeCases)
+            .Concat([BlackboxCaseCatalog.AiCommandOrchestrationCases[^1]])
+            .Select(item => item.BuildRequest(options))
+            .ToArray();
+
+        Assert.All(requests, request =>
+        {
+            Assert.True(request.IncludeFloatingClientHeader);
+            Assert.True(request.UseAuthenticatedBrowserSession);
+        });
     }
 
     [Fact]

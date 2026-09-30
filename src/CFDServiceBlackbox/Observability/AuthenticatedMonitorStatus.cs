@@ -227,6 +227,7 @@ public sealed partial class AuthenticatedMonitorStatusReader : IAuthenticatedMon
         (AuthenticatedMonitorResultNames.ReauthenticationRequired, "SSO Session", "当前 Profile 未建立有效认证 Session；未执行受保护 AI 请求。"),
         (AuthenticatedMonitorResultNames.ReauthenticationRequired, "SSO Session", "受保护 AI 请求返回 401；需要本人在原 Profile 中重新认证。"),
         (AuthenticatedMonitorResultNames.ReauthenticationRequired, "SSO Session", "受保护页面或请求返回 401；需要本人在原 Profile 中重新认证。"),
+        (AuthenticatedMonitorResultNames.ReauthenticationRequired, "认证监测证据", "认证监测摘要已过期；需要本人在原 Profile 中重新认证。"),
         (AuthenticatedMonitorResultNames.Fail, "未登录门禁", "未登录页面未满足固定门禁或暴露了受保护内容；未执行登录和 AI 请求。"),
         (AuthenticatedMonitorResultNames.Fail, "身份状态", "认证状态已返回，但账户或设备信息不完整。"),
         (AuthenticatedMonitorResultNames.Fail, "身份状态", "无法从受保护会话确认认证状态；未执行受保护 AI 请求。"),
@@ -242,13 +243,20 @@ public sealed partial class AuthenticatedMonitorStatusReader : IAuthenticatedMon
     };
 
     private readonly string _statusPath;
+    private readonly TimeProvider? _clock;
+    private readonly TimeSpan? _freshnessWindow;
 
-    public AuthenticatedMonitorStatusReader(string launchDirectory)
+    public AuthenticatedMonitorStatusReader(
+        string launchDirectory,
+        TimeProvider? clock = null,
+        TimeSpan? freshnessWindow = null)
     {
         if (string.IsNullOrWhiteSpace(launchDirectory))
             throw new ArgumentException("Launch directory is required.", nameof(launchDirectory));
 
         _statusPath = Path.Combine(Path.GetFullPath(launchDirectory), "runtime", "auth-monitor", "status.json");
+        _clock = clock;
+        _freshnessWindow = freshnessWindow;
     }
 
     public async Task<AuthenticatedMonitorStatus> ReadAsync(CancellationToken cancellationToken = default)
@@ -315,7 +323,7 @@ public sealed partial class AuthenticatedMonitorStatusReader : IAuthenticatedMon
                     providerOrKeyInputRequired, conversationRestored))
                 return Unknown(InvalidSummary);
 
-            return new AuthenticatedMonitorStatus
+            var status = new AuthenticatedMonitorStatus
             {
                 Result = result,
                 ObservedAtUtc = utcTime,
@@ -347,6 +355,25 @@ public sealed partial class AuthenticatedMonitorStatusReader : IAuthenticatedMon
                     ConversationRestored = conversationRestored
                 }
             };
+
+            if (_freshnessWindow is { } freshnessWindow &&
+                _clock is not null &&
+                status.ObservedAtUtc is { } observedAtUtc &&
+                _clock.GetUtcNow() - observedAtUtc > freshnessWindow)
+            {
+                return new AuthenticatedMonitorStatus
+                {
+                    Result = AuthenticatedMonitorResultNames.ReauthenticationRequired,
+                    ObservedAtUtc = observedAtUtc,
+                    FailureStage = "认证监测证据",
+                    RedactedSummary = "认证监测摘要已过期；需要本人在原 Profile 中重新认证。",
+                    TargetAccessed = true,
+                    ProfileConfigured = true,
+                    SessionState = AuthenticatedMonitorSessionStates.ReauthenticationRequired
+                };
+            }
+
+            return status;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or
                                    ArgumentException or FormatException or OverflowException or InvalidOperationException)
@@ -417,7 +444,8 @@ public sealed partial class AuthenticatedMonitorStatusReader : IAuthenticatedMon
             AuthenticatedMonitorResultNames.DeferredByDesign => !targetAccessed && !profileConfigured &&
                 sessionState == AuthenticatedMonitorSessionStates.NotChecked && !aiRequestSent,
             AuthenticatedMonitorResultNames.ReauthenticationRequired => targetAccessed && profileConfigured &&
-                sessionState == AuthenticatedMonitorSessionStates.ReauthenticationRequired && !authenticated,
+                sessionState == AuthenticatedMonitorSessionStates.ReauthenticationRequired && !authenticated &&
+                (stage == "SSO Session" || stage == "认证监测证据"),
             AuthenticatedMonitorResultNames.Fail when stage == "未登录门禁" => targetAccessed && profileConfigured &&
                 sessionState == AuthenticatedMonitorSessionStates.NotChecked && unauthenticatedGateChecked &&
                 !unauthenticatedGatePassed && !authenticated && !aiRequestSent,

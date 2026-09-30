@@ -8,7 +8,7 @@ test.beforeEach(async ({ page }) => {
 
 test("dashboard renders only mocked same-origin data", async ({ page }) => {
   await page.route("**/api/status", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ service: "online", state: "READY", active_run_id: null, target_access_enabled: false, target_service_configured: false, target_access_blocked_reason: "BLACKBOX_NOT_ENABLED" }) }));
-  await page.route("**/api/scenarios", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([{ id: "service.blackbox.foundation.v3", contract_id: "revit-executor-formal-2.0.11", requirement_ids: ["P0-01"], title: "Foundation", description: "固定场景", case_ids: ["F3-01"], enabled: false, blocked_reason: "BLACKBOX_NOT_ENABLED" }]) }));
+  await page.route("**/api/scenarios", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([{ id: "service.blackbox.foundation.v3", contract_id: "revit-executor-formal-2.0.12", requirement_ids: ["P0-01"], title: "Foundation", description: "固定场景", case_ids: ["F3-01"], enabled: false, blocked_reason: "BLACKBOX_NOT_ENABLED" }]) }));
   await page.route(/\/api\/runs(?:\?.*)?$/, (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ runs: [], warnings: [] }) }));
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "质量总览" })).toBeVisible();
@@ -36,7 +36,7 @@ test("running a scenario opens the detail modal in the viewport", async ({ page 
     steps: [{ step_id: "F3-01", state: "RUNNING", message: "正在检查" }],
   };
   await page.route("**/api/status", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ service: "online", state: "READY", active_run_id: null, target_access_enabled: true, target_service_configured: true }) }));
-  await page.route("**/api/scenarios", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([{ id: run.scenario_id, contract_id: "revit-executor-formal-2.0.11", requirement_ids: ["P0-01"], title: "Foundation", description: "固定场景", case_ids: ["F3-01"], enabled: true }]) }));
+  await page.route("**/api/scenarios", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([{ id: run.scenario_id, contract_id: "revit-executor-formal-2.0.12", requirement_ids: ["P0-01"], title: "Foundation", description: "固定场景", case_ids: ["F3-01"], enabled: true }]) }));
   await page.route(/\/api\/runs(?:\?.*)?$/, (route) => route.request().method() === "POST"
     ? route.fulfill({ status: 202, contentType: "application/json", body: JSON.stringify(run) })
     : route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ runs: [], warnings: [] }) }));
@@ -96,7 +96,7 @@ test("the frozen suite stays visible but cannot start without an authenticated b
     { id: "service.blackbox.command-readonly.v3", title: "Command", case_ids: [...executorCaseIds, "C3-P012-EXECUTE"] },
   ];
   const caseIds = [...foundationCaseIds, ...compatibilityCaseIds, ...releaseCaseIds, ...childScenarios[3].case_ids];
-  const suite = { id: "service.blackbox.acceptance-suite.v2", contract_id: "revit-executor-formal-2.0.11", requirement_ids: ["P0-01", "P0-12"], title: "正式服务器主线验收批次", is_suite: true, included_scenario_ids: childScenarios.map((item) => item.id), case_ids: caseIds, enabled: false, execution_surface: "AUTHENTICATED_BROWSER", requires_authenticated_browser_session: true, blocked_reason: "AUTHENTICATED_BROWSER_SESSION_REQUIRED" };
+  const suite = { id: "service.blackbox.acceptance-suite.v2", contract_id: "revit-executor-formal-2.0.12", requirement_ids: ["P0-01", "P0-12"], title: "正式服务器主线验收批次", is_suite: true, included_scenario_ids: childScenarios.map((item) => item.id), case_ids: caseIds, enabled: false, execution_surface: "AUTHENTICATED_BROWSER", requires_authenticated_browser_session: true, blocked_reason: "AUTHENTICATED_BROWSER_SESSION_REQUIRED" };
   let runPosts = 0;
   await page.route("**/api/status", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ service: "online", state: "READY", active_run_id: null, target_access_enabled: true, target_service_configured: true, readonly_access_enabled: true }) }));
   await page.route("**/api/scenarios", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([suite, ...childScenarios]) }));
@@ -143,7 +143,7 @@ test("scheduled complete suite is configured once, discovered in the background,
   const suiteId = "service.blackbox.full-check-suite.v1";
   const scheduledRun = { run_id: "scheduled-suite-run", scenario_id: suiteId, state: "RUNNING", started_at_utc: "2026-09-02T02:00:02Z", target_accessed: true, steps: [] };
   let schedule = {
-    contract_id: "revit-executor-formal-2.0.11",
+    contract_id: "revit-executor-formal-2.0.12",
     legacy: false,
     read_only: false,
     schedule_id: "automated-suite-v1",

@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     [int]$StartupTimeoutSeconds = 30,
-    [string]$AuthenticatedBrowserProfileDir = $env:CFD_MONITOR_PROFILE_DIR
+    [string]$AuthenticatedBrowserProfileDir = $env:CFD_MONITOR_PROFILE_DIR,
+    [switch]$ConfigureAiKey
 )
 
 $ErrorActionPreference = 'Stop'
@@ -27,6 +28,10 @@ if ($backendStatus.state -ne 'READY') {
 }
 if ($portalOverview.StatusCode -ne 200) {
     throw "CFDServiceBlackbox local stack verification failed: portal readiness returned HTTP $($portalOverview.StatusCode)."
+}
+
+if ($ConfigureAiKey) {
+    Start-Process "$($backendStatus.listener)/ai-credentials.html"
 }
 
 Write-Output "CFDServiceBlackbox local stack online: backend=http://127.0.0.1:43120; portal=http://127.0.0.1:43121; portal_readiness=HTTP_$($portalOverview.StatusCode)"

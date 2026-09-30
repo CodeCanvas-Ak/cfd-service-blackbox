@@ -64,14 +64,6 @@ const UNKNOWN_CHECK = (key: CheckKey): CheckSummary => ({
   history_days: [],
 });
 
-export function canOpenLocalAiCredentials(locationLike: Pick<Location, "hostname" | "protocol"> = window.location): boolean {
-  const localHost = locationLike.hostname === "127.0.0.1" ||
-    locationLike.hostname === "localhost" ||
-    locationLike.hostname === "[::1]" ||
-    locationLike.hostname === "::1";
-  return localHost && locationLike.protocol === "http:";
-}
-
 function MetricCard({ icon: Icon, label, value, hint }: {
   icon: typeof Activity;
   label: string;
@@ -196,16 +188,6 @@ function AiStatusPage({ check, stale, onRefresh, refreshing, onQuickTest, quickT
   }));
   const selectedModelRow = models.find((model) => model.key === selectedModel?.key);
   const hasResult = Boolean(check.checked_at_utc);
-  const localCredentialsAvailable = canOpenLocalAiCredentials();
-  const openAiCredentials = useCallback(() => {
-    if (!canOpenLocalAiCredentials()) return;
-    const popup = window.open(
-      "http://127.0.0.1:43120/ai-credentials.html",
-      "cfd-ai-credentials",
-      "popup,noopener,noreferrer,width=560,height=680,resizable=yes,scrollbars=yes",
-    );
-    popup?.focus();
-  }, []);
   return (
     <div className="portal-shell">
       <SiteHeader
@@ -226,11 +208,6 @@ function AiStatusPage({ check, stale, onRefresh, refreshing, onQuickTest, quickT
         <section className="latest-checks-section ai-latest-models-section" aria-labelledby="ai-latest-models-title">
           <div className="section-heading">
              <div><p className="eyebrow">各项最近有效结果</p><h2 id="ai-latest-models-title">各个模型最近一次测试情况</h2><p className="section-note">显示每个模型最近一次已形成终态的测试；未执行的新批次不会覆盖已有结果。</p></div>
-             {localCredentialsAvailable ? (
-               <button type="button" className="secondary-button ai-credentials-button" onClick={openAiCredentials}>配置 API Key</button>
-             ) : (
-               <span className="ai-credentials-local-only">API Key 配置请在本机打开状态门户</span>
-             )}
           </div>
           <div className="latest-check-list ai-model-latest-list">
             {models.map((model) => (

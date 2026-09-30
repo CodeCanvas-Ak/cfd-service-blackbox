@@ -276,6 +276,7 @@ public sealed record RunnerStepSource
     [JsonPropertyName("state")] public string? State { get; init; }
     [JsonIgnore] public string? ObservedCode { get => observedCode; init => observedCode = value; }
     [JsonInclude, JsonPropertyName("observed_code")] private string? ObservedCodeWire { set => observedCode = value; }
+    [JsonPropertyName("http_status")] public int? HttpStatus { get; init; }
     [JsonPropertyName("started_at_utc")] public DateTimeOffset? StartedAtUtc { get; init; }
     [JsonPropertyName("ended_at_utc")] public DateTimeOffset? EndedAtUtc { get; init; }
     [JsonPropertyName("duration_ms")] public long? DurationMs { get; init; }

@@ -349,7 +349,7 @@ public sealed class StatusSnapshotAggregatorTests
         Assert.Equal(
             ["AI 服务连通性 · GPT-5.6 Sol", "AI 服务连通性 · GPT-5.6 Terra", "AI 服务连通性 · GPT-5.6 Luna",
              "AI 服务连通性 · GPT-6 Astra", "AI 服务连通性 · GPT-6 Sol", "AI 服务连通性 · GPT-6 Luna",
-             "AI 服务连通性 · DeepSeek Chat"],
+             "AI 服务连通性 · DeepSeek V4.1 Flash"],
             check.Steps.Where(step => step.Name != "证据校验").Select(step => step.Name).ToArray());
         Assert.Equal(PublicStatusState.ATTENTION, check.Steps.Single(step => step.Name.EndsWith("Terra", StringComparison.Ordinal)).State);
         Assert.Equal(PublicStatusState.UNKNOWN,
@@ -361,9 +361,9 @@ public sealed class StatusSnapshotAggregatorTests
         Assert.Equal(PublicStatusState.UNKNOWN,
             check.Steps.Single(step => step.Name == "AI 服务连通性 · GPT-6 Luna").State);
         Assert.Equal(PublicStatusState.UNKNOWN,
-            check.Steps.Single(step => step.Name == "AI 服务连通性 · DeepSeek Chat").State);
+            check.Steps.Single(step => step.Name == "AI 服务连通性 · DeepSeek V4.1 Flash").State);
         Assert.Equal(["gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "deepseek-chat"],
-            check.Models!.Select(model => model.Key).ToArray());
+             check.Models!.Select(model => model.Key).ToArray());
         Assert.Equal([PublicStatusState.HEALTHY, PublicStatusState.ATTENTION, PublicStatusState.UNKNOWN,
                 PublicStatusState.UNKNOWN, PublicStatusState.UNKNOWN, PublicStatusState.UNKNOWN, PublicStatusState.UNKNOWN],
             check.Models!.Select(model => model.State).ToArray());
@@ -375,6 +375,42 @@ public sealed class StatusSnapshotAggregatorTests
         Assert.Contains("gpt-6-astra", publicJson, StringComparison.Ordinal);
         Assert.DoesNotContain("AI-P021-GPT-6-ASTRA", publicJson, StringComparison.Ordinal);
         Assert.DoesNotContain("case_id", publicJson, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Ai_upstream_503_is_explained_without_turning_the_failure_into_unknown()
+    {
+        var run = new RunnerRunSource
+        {
+            ScenarioId = "service.blackbox.ai-service-connectivity.v1",
+            State = "FAILED",
+            StartedAtUtc = Now,
+            EndedAtUtc = Now.AddMinutes(1),
+            EvidenceIntegrity = "VERIFIED",
+            Steps =
+            [
+                new RunnerStepSource
+                {
+                    CaseId = "AI-P021-DEEPSEEK",
+                    State = "FAILED",
+                    HttpStatus = 503,
+                    ObservedCode = "AI_RESPONSES_HTTP_INVALID",
+                    Assertions =
+                    [
+                        new RunnerAssertionSource { Name = "http_status_200", Passed = false },
+                        new RunnerAssertionSource { Name = "content_type_json", Passed = true }
+                    ]
+                }
+            ],
+            Provenance = new RunnerProvenanceSource { RunOrigin = "MANUAL" }
+        };
+
+        var check = Aggregate(Source([run])).Checks.Single(item => item.Key == "ai-service-connectivity");
+        var deepSeek = check.Steps.Single(item => item.Name == "AI 服务连通性 · DeepSeek V4.1 Flash");
+
+        Assert.Equal(PublicStatusState.ATTENTION, deepSeek.State);
+        Assert.Equal("AI 上游暂不可用（HTTP 503），本轮未形成模型结果。", deepSeek.Explanation);
+        Assert.Contains(deepSeek.Assertions, item => item.Label == "HTTP 成功响应" && item.State == PublicStatusState.ATTENTION);
     }
 
     [Fact]

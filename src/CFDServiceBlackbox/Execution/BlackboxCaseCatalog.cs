@@ -19,11 +19,11 @@ public sealed record BlackboxCase(
 
 public static class BlackboxCaseCatalog
 {
-    public const string CanonicalSetupPath = "/downloads/revit/2.0.11/CopilotForDesign-Setup.exe";
+    public const string CanonicalSetupPath = RevitReleaseContract.CanonicalSetupPath;
     public const string CompatibleDownloadPagePath = "/downloads/revit/production/";
-    public const string CompatibleSetupPath = "/downloads/revit/production/2.0.11/CopilotForDesign-Setup.exe";
-    public const string CompatibleOtherSetupPath = "/downloads/revit/production/2.0.11/other.exe";
-    public const string CanonicalUpdatePath = "/downloads/revit/updates/production/2.0.11/CopilotForDesign-Update.zip";
+    public const string CompatibleSetupPath = RevitReleaseContract.CompatibleSetupPath;
+    public const string CompatibleOtherSetupPath = RevitReleaseContract.CompatibleOtherSetupPath;
+    public const string CanonicalUpdatePath = RevitReleaseContract.CanonicalUpdatePath;
 
     private static BlackboxRequest Get(string path, BlackboxOptions options, BlackboxAuthority authority = BlackboxAuthority.ApprovedFqdn) =>
         new(HttpMethod.Get, path, null, false, options.RequestTimeoutSeconds, Authority: authority);
@@ -39,7 +39,10 @@ public static class BlackboxCaseCatalog
             ["AI-P021-GPT-6-ASTRA"] = ("gpt-6-astra", "low"),
             ["AI-P021-GPT-6-SOL"] = ("gpt-6-sol", "low"),
             ["AI-P021-GPT-6-LUNA"] = ("gpt-6-luna", "low"),
-            ["AI-P021-DEEPSEEK"] = ("deepseek-chat", null)
+            // Keep the case id stable for historical evidence, but send the
+            // official Responses API model id. `deepseek-chat` belongs to
+            // Chat Completions and is not a valid Responses model.
+            ["AI-P021-DEEPSEEK"] = ("deepseek-flash", "none")
         };
 
     public static IReadOnlyList<BlackboxCase> AiConnectivityCases { get; } =
@@ -50,9 +53,10 @@ public static class BlackboxCaseCatalog
                 {
                     model = entry.Value.Model,
                     input = "回复 OK",
-                    // Reasoning tokens count toward this ceiling; leave room
-                    // for a short terminal answer at minimum effort.
-                    max_output_tokens = entry.Value.Effort is null ? 8 : 64,
+                    // DeepSeek enables thinking by default. Explicitly turn
+                    // it off for the fixed short probe so the token budget is
+                    // reserved for the terminal answer.
+                    max_output_tokens = entry.Value.Effort == "none" ? 32 : 64,
                     stream = false,
                     reasoning = entry.Value.Effort is null ? null : new { effort = entry.Value.Effort }
                 }, new JsonSerializerOptions { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull }),
@@ -79,12 +83,17 @@ public static class BlackboxCaseCatalog
             o => new BlackboxRequest(HttpMethod.Get, "/", null, false, o.RequestTimeoutSeconds,
                 Authority: BlackboxAuthority.ApprovedShortHost, ObserveDnsAlias: true)),
         new("F3-P003-AGENT-STATE", HttpMethod.Post, "/api/agent/state", "Agent Runtime 状态",
-            o => new BlackboxRequest(HttpMethod.Post, "/api/agent/state", "{}", true, o.AgentStateTimeoutSeconds)),
+            o => new BlackboxRequest(HttpMethod.Post, "/api/agent/state", "{}", true, o.AgentStateTimeoutSeconds,
+                IncludeFloatingClientHeader: true, UseAuthenticatedBrowserSession: true)),
         new("F3-P004-PING", HttpMethod.Post, "/api/agent/action", "system/ping",
-            o => new BlackboxRequest(HttpMethod.Post, "/api/agent/action", """{"endpoint":"system/ping","params":{}}""", true, o.RequestTimeoutSeconds)),
+            o => new BlackboxRequest(HttpMethod.Post, "/api/agent/action", """{"endpoint":"system/ping","params":{}}""", true,
+                o.RequestTimeoutSeconds, IncludeFloatingClientHeader: true, UseAuthenticatedBrowserSession: true)),
         new("F3-P004-UNKNOWN-ACTION", HttpMethod.Post, "/api/agent/action", "未知 Agent endpoint 安全失败",
-            o => new BlackboxRequest(HttpMethod.Post, "/api/agent/action", """{"endpoint":"unknown/test","params":{}}""", true, o.RequestTimeoutSeconds)),
-        new("F3-P005-JSON-404", HttpMethod.Get, "/api/blackbox/unknown", "未知 API 返回 JSON 404", o => Get("/api/blackbox/unknown", o))
+            o => new BlackboxRequest(HttpMethod.Post, "/api/agent/action", """{"endpoint":"unknown/test","params":{}}""", true,
+                o.RequestTimeoutSeconds, IncludeFloatingClientHeader: true, UseAuthenticatedBrowserSession: true)),
+        new("F3-P005-JSON-404", HttpMethod.Get, "/api/blackbox/unknown", "未知 API 返回 JSON 404",
+            o => new BlackboxRequest(HttpMethod.Get, "/api/blackbox/unknown", null, true, o.RequestTimeoutSeconds,
+                IncludeFloatingClientHeader: true, UseAuthenticatedBrowserSession: true))
     ];
 
     public static IReadOnlyList<BlackboxCase> ReleaseContractCases { get; } = BuildReleaseCases();
@@ -93,11 +102,11 @@ public static class BlackboxCaseCatalog
     [
         new("E3-P010-STATUS", HttpMethod.Get, "/api/status/<TEST_DEVICE_ID>", "Executor、Revit 与 Registry 状态",
             o => new BlackboxRequest(HttpMethod.Get, $"/api/status/{Uri.EscapeDataString(o.TestDeviceId ?? string.Empty)}", null, true,
-                o.RequestTimeoutSeconds, IncludeFloatingClientHeader: true),
+                o.RequestTimeoutSeconds, IncludeFloatingClientHeader: true, UseAuthenticatedBrowserSession: true),
             o => o.AllowExecutorObservation, "EXECUTOR_OBSERVATION_NOT_ENABLED", "未启用 Executor 只读观察权限。"),
         new("E3-P011-REGISTRY", HttpMethod.Post, "/api/capabilities/list", "当前 Revit Command Registry 在线列表",
             o => new BlackboxRequest(HttpMethod.Post, "/api/capabilities/list", """{"software":"Revit"}""", true,
-                o.RequestTimeoutSeconds, IncludeFloatingClientHeader: true),
+                o.RequestTimeoutSeconds, IncludeFloatingClientHeader: true, UseAuthenticatedBrowserSession: true),
             o => o.AllowExecutorObservation, "EXECUTOR_OBSERVATION_NOT_ENABLED", "未启用 Executor 只读观察权限。")
     ];
 
@@ -108,7 +117,7 @@ public static class BlackboxCaseCatalog
             o => new BlackboxRequest(HttpMethod.Post, "/api/commands/execute",
                 $"{{\"command_id\":\"{BlackboxScenarioIds.ReadOnlyCommandId}\",\"args\":{{}}}}", true,
                 Math.Max(o.RequestTimeoutSeconds, 90),
-                IncludeFloatingClientHeader: true),
+                IncludeFloatingClientHeader: true, UseAuthenticatedBrowserSession: true),
             o => o.AllowCommandTests, "COMMAND_TESTS_NOT_ENABLED", "未启用固定只读 Command 测试权限。", true)
     ];
 
@@ -116,36 +125,37 @@ public static class BlackboxCaseCatalog
     [
         new("CC1-PRE-STATUS", HttpMethod.Get, "/api/status/<TEST_DEVICE_ID>", "并发探测前 Executor 状态",
             o => new BlackboxRequest(HttpMethod.Get, $"/api/status/{Uri.EscapeDataString(o.TestDeviceId ?? string.Empty)}", null, true,
-                o.RequestTimeoutSeconds, IncludeFloatingClientHeader: true),
+                o.RequestTimeoutSeconds, IncludeFloatingClientHeader: true, UseAuthenticatedBrowserSession: true),
             o => o.AllowExecutorObservation, "EXECUTOR_OBSERVATION_NOT_ENABLED", "未启用 Executor 只读观察权限。"),
         new("CC1-PRE-REGISTRY", HttpMethod.Post, "/api/capabilities/list", "并发探测前冻结两个只读 Command",
             o => new BlackboxRequest(HttpMethod.Post, "/api/capabilities/list", """{"software":"Revit"}""", true,
-                o.RequestTimeoutSeconds, IncludeFloatingClientHeader: true),
+                o.RequestTimeoutSeconds, IncludeFloatingClientHeader: true, UseAuthenticatedBrowserSession: true),
             o => o.AllowExecutorObservation, "EXECUTOR_OBSERVATION_NOT_ENABLED", "未启用 Executor 只读观察权限。"),
         new("CC1-FIRST", HttpMethod.Post, "/api/commands/execute", "并发探测第一个固定只读 Command",
             o => new BlackboxRequest(HttpMethod.Post, "/api/commands/execute",
                 $"{{\"command_id\":\"{BlackboxScenarioIds.ReadOnlyCommandId}\",\"args\":{{}}}}", true,
-                Math.Max(o.RequestTimeoutSeconds, 90), IncludeFloatingClientHeader: true),
+                Math.Max(o.RequestTimeoutSeconds, 90), IncludeFloatingClientHeader: true, UseAuthenticatedBrowserSession: true),
             o => o.AllowCommandTests, "COMMAND_TESTS_NOT_ENABLED", "未启用固定只读 Command 测试权限。", true),
         new("CC1-SECOND", HttpMethod.Post, "/api/commands/execute", "并发探测第二个已批准只读 Command",
             o => new BlackboxRequest(HttpMethod.Post, "/api/commands/execute",
                 $"{{\"command_id\":\"{o.AiOrchestrationSecondCommandId ?? "__SECOND_COMMAND_ID__"}\",\"args\":{{}}}}", true,
-                Math.Max(o.RequestTimeoutSeconds, 90), IncludeFloatingClientHeader: true),
+                Math.Max(o.RequestTimeoutSeconds, 90), IncludeFloatingClientHeader: true, UseAuthenticatedBrowserSession: true),
             o => o.AllowCommandTests, "SECOND_READONLY_COMMAND_NOT_APPROVED", "未登记第二个只读 Command；未发送并发请求。", true)
     ];
 
     public static IReadOnlyList<BlackboxCase> SseNegativeCases { get; } =
     [
         new("S2-P014-OPTIONS", HttpMethod.Options, "/api/chat/stream", "SSE OPTIONS 预检",
-            o => new BlackboxRequest(HttpMethod.Options, "/api/chat/stream", null, false, o.RequestTimeoutSeconds, CaptureBody: false),
+            o => new BlackboxRequest(HttpMethod.Options, "/api/chat/stream", null, false, o.RequestTimeoutSeconds,
+                CaptureBody: false, IncludeFloatingClientHeader: true, UseAuthenticatedBrowserSession: true),
             o => o.AllowSseNegativeTests, "SSE_NEGATIVE_TESTS_NOT_ENABLED", "未启用 SSE 负例测试权限。"),
         new("S2-P015-EMPTY", HttpMethod.Post, "/api/chat/stream", "SSE 空请求安全终止",
             o => new BlackboxRequest(HttpMethod.Post, "/api/chat/stream", "{}", true, o.RequestTimeoutSeconds,
-                IncludeFloatingClientHeader: true),
+                IncludeFloatingClientHeader: true, UseAuthenticatedBrowserSession: true),
             o => o.AllowSseNegativeTests, "SSE_NEGATIVE_TESTS_NOT_ENABLED", "未启用 SSE 负例测试权限。"),
         new("S2-P015-INVALID-JSON", HttpMethod.Post, "/api/chat/stream", "SSE 非法 JSON 安全终止",
             o => new BlackboxRequest(HttpMethod.Post, "/api/chat/stream", "{bad-json", true, o.RequestTimeoutSeconds,
-                IncludeFloatingClientHeader: true),
+                IncludeFloatingClientHeader: true, UseAuthenticatedBrowserSession: true),
             o => o.AllowSseNegativeTests, "SSE_NEGATIVE_TESTS_NOT_ENABLED", "未启用 SSE 负例测试权限。")
     ];
 
@@ -159,7 +169,8 @@ public static class BlackboxCaseCatalog
         new("A2-P016-ORCHESTRATION", HttpMethod.Post, "/api/chat/stream", "AI 对话串行编排两个只读 Command",
             o => new BlackboxRequest(HttpMethod.Post, "/api/chat/stream",
                 $"{{\"message\":\"仅按以下顺序执行两个只读 Revit Command：第一步 {BlackboxScenarioIds.ReadOnlyCommandId}，第二步 {o.AiOrchestrationSecondCommandId ?? "__SECOND_COMMAND_ID__"}。两个命令均使用空对象参数。不得调用第三个 Revit Command，不得修改模型。完成后简要总结文档和活动视图信息。\"}}",
-                true, Math.Max(o.RequestTimeoutSeconds, 180), IncludeFloatingClientHeader: true),
+                true, Math.Max(o.RequestTimeoutSeconds, 180), IncludeFloatingClientHeader: true,
+                UseAuthenticatedBrowserSession: true),
             o => o.AllowAiCommandOrchestration,
             "SECOND_READONLY_COMMAND_NOT_APPROVED", "未登记第二个满足条件的只读 Command；本轮未发送 AI 请求。", true)
     ];
@@ -169,16 +180,18 @@ public static class BlackboxCaseCatalog
     public static IReadOnlyList<BlackboxCase> AgentCommandSurfaceCases { get; } =
     [
         new("ACS1-INVALID-JSON", HttpMethod.Post, "/api/agent/action", "Agent action 非法 JSON 安全失败",
-            o => new BlackboxRequest(HttpMethod.Post, "/api/agent/action", "{bad-json", true, o.RequestTimeoutSeconds),
+            o => new BlackboxRequest(HttpMethod.Post, "/api/agent/action", "{bad-json", true, o.RequestTimeoutSeconds,
+                IncludeFloatingClientHeader: true, UseAuthenticatedBrowserSession: true),
             o => o.AllowExecutorObservation && o.AllowCommandTests, "COMMAND_TESTS_NOT_ENABLED", "未启用 Executor/Command 只读测试权限；本轮未访问目标服务。"),
         new("ACS1-COMMAND-LIST", HttpMethod.Post, "/api/agent/action", "查询固定 Revit Command 列表",
             o => new BlackboxRequest(HttpMethod.Post, "/api/agent/action",
-                """{"endpoint":"command/list","params":{"software":"Revit"}}""", true, o.RequestTimeoutSeconds),
+                """{"endpoint":"command/list","params":{"software":"Revit"}}""", true, o.RequestTimeoutSeconds,
+                IncludeFloatingClientHeader: true, UseAuthenticatedBrowserSession: true),
             o => o.AllowExecutorObservation && o.AllowCommandTests, "COMMAND_TESTS_NOT_ENABLED", "未启用 Executor/Command 只读测试权限；本轮未访问目标服务。"),
         new("ACS1-COMMAND-SCHEMA", HttpMethod.Post, "/api/agent/action", "查询固定只读 Command schema",
             o => new BlackboxRequest(HttpMethod.Post, "/api/agent/action",
                 $"{{\"endpoint\":\"command/schema\",\"params\":{{\"command_id\":\"{BlackboxScenarioIds.ReadOnlyCommandId}\"}}}}", true,
-                o.RequestTimeoutSeconds),
+                o.RequestTimeoutSeconds, IncludeFloatingClientHeader: true, UseAuthenticatedBrowserSession: true),
             o => o.AllowExecutorObservation && o.AllowCommandTests, "COMMAND_TESTS_NOT_ENABLED", "未启用 Executor/Command 只读测试权限；本轮未访问目标服务。"),
         new("ACS1-COMPAT-PAGE-POST", HttpMethod.Post, CompatibleDownloadPagePath, "兼容下载页拒绝 POST",
             o => new BlackboxRequest(HttpMethod.Post, CompatibleDownloadPagePath, null, false, o.RequestTimeoutSeconds, CaptureBody: false),
@@ -210,7 +223,7 @@ public static class BlackboxCaseCatalog
         Scenario(BlackboxScenarioIds.Foundation, "正式服务器 Foundation v3 黑盒基线", "双入口、Floating shell、health 与公开 404 基线",
             "只使用 canonical FQDN、固定路径和方法；Floating 同时校验禁止缓存边界。", FoundationCases,
             ["PLAN2-7.1"], "FOUNDATION_V3_PUBLIC_HTTP"),
-        Scenario(BlackboxScenarioIds.ReleaseContract, "Executor 2.0.11 Release contract v1", "canonical Setup、Update ZIP 与 production 更新通道",
+        Scenario(BlackboxScenarioIds.ReleaseContract, "Executor 2.0.12 Release contract v1", "canonical Setup、Update ZIP 与 production 更新通道",
             "制品仅流式验证标记、大小和摘要；正文及完整摘要不进入运行证据。", ReleaseContractCases,
             ["P0-06","P0-07","P0-08","P0-09"], "RELEASE_V1_STREAMING_READ_ONLY"),
         Scenario(BlackboxScenarioIds.ExecutorReadOnly, "Executor/Registry v3 连通性检查", "Revit 2019、Executor 在线与 Registry 9/66",
@@ -247,32 +260,32 @@ public static class BlackboxCaseCatalog
         {
             new("R1-P006-COMPAT-PAGE", HttpMethod.Get, CompatibleDownloadPagePath, "隐藏兼容下载页",
                 o => Get(CompatibleDownloadPagePath, o)),
-            new("R1-P006-SETUP-CANONICAL", HttpMethod.Get, CanonicalSetupPath, "canonical 2.0.11 Setup",
+            new("R1-P006-SETUP-CANONICAL", HttpMethod.Get, CanonicalSetupPath, "canonical 2.0.12 Setup",
                 o => Artifact(CanonicalSetupPath, o, BlackboxArtifactKind.SetupExecutable)),
-            new("R1-P006-SETUP-COMPAT", HttpMethod.Get, CompatibleSetupPath, "production 2.0.11 Setup 与 canonical 字节一致",
+            new("R1-P006-SETUP-COMPAT", HttpMethod.Get, CompatibleSetupPath, "production 2.0.12 Setup 与 canonical 字节一致",
                 o => Artifact(CompatibleSetupPath, o, BlackboxArtifactKind.SetupExecutable)),
-            new("R1-P007-UPDATE-ZIP", HttpMethod.Get, CanonicalUpdatePath, "canonical 2.0.11 Update ZIP",
+            new("R1-P007-UPDATE-ZIP", HttpMethod.Get, CanonicalUpdatePath, "canonical 2.0.12 Update ZIP",
                 o => Artifact(CanonicalUpdatePath, o, BlackboxArtifactKind.UpdateZip)),
             new("R1-P008-OLD-VERSION-404", HttpMethod.Get, "/downloads/revit/2.0.5/CopilotForDesign-Setup.exe", "旧版本 Setup 固定拒绝",
                 o => Get("/downloads/revit/2.0.5/CopilotForDesign-Setup.exe", o)),
             new("R1-P008-OLD-UPDATE-404", HttpMethod.Get, "/downloads/revit/updates/production/2.0.5/CopilotForDesign-Update.zip", "旧版本 Update 固定拒绝",
                 o => Get("/downloads/revit/updates/production/2.0.5/CopilotForDesign-Update.zip", o)),
-            new("R1-P008-FUTURE-SETUP-404", HttpMethod.Get, "/downloads/revit/2.0.12/CopilotForDesign-Setup.exe", "未来版本 Setup 固定拒绝",
-                o => Get("/downloads/revit/2.0.12/CopilotForDesign-Setup.exe", o)),
-            new("R1-P008-FUTURE-VERSION-404", HttpMethod.Get, "/downloads/revit/updates/production/2.0.12/CopilotForDesign-Update.zip", "未来版本 Update 固定拒绝",
-                o => Get("/downloads/revit/updates/production/2.0.12/CopilotForDesign-Update.zip", o)),
-            new("R1-P008-STATIC-BYPASS-404", HttpMethod.Get, "/static/updates/revit/production/2.0.11/CopilotForDesign-Update.zip", "静态旁路固定拒绝",
-                o => Get("/static/updates/revit/production/2.0.11/CopilotForDesign-Update.zip", o)),
-            new("R1-P008-OTHER-FILE-404", HttpMethod.Get, "/downloads/revit/2.0.11/other.exe", "其他文件名固定拒绝",
-                o => Get("/downloads/revit/2.0.11/other.exe", o)),
-            new("R1-P008-OTHER-UPDATE-FILE-404", HttpMethod.Get, "/downloads/revit/updates/production/2.0.11/other.zip", "其他 Update 文件名固定拒绝",
-                o => Get("/downloads/revit/updates/production/2.0.11/other.zip", o)),
-            new("R1-P009-UPGRADE", HttpMethod.Get, "/api/update/check?software=revit&current_version=2.0.10&channel=production", "2.0.10 可升级到 2.0.11",
-                o => Get("/api/update/check?software=revit&current_version=2.0.10&channel=production", o)),
-            new("R1-P009-CURRENT", HttpMethod.Get, "/api/update/check?software=revit&current_version=2.0.11&channel=production", "2.0.11 不重复更新",
+            new("R1-P008-FUTURE-SETUP-404", HttpMethod.Get, "/downloads/revit/2.0.13/CopilotForDesign-Setup.exe", "未来版本 Setup 固定拒绝",
+                o => Get("/downloads/revit/2.0.13/CopilotForDesign-Setup.exe", o)),
+            new("R1-P008-FUTURE-VERSION-404", HttpMethod.Get, "/downloads/revit/updates/production/2.0.13/CopilotForDesign-Update.zip", "未来版本 Update 固定拒绝",
+                o => Get("/downloads/revit/updates/production/2.0.13/CopilotForDesign-Update.zip", o)),
+            new("R1-P008-STATIC-BYPASS-404", HttpMethod.Get, "/static/updates/revit/production/2.0.12/CopilotForDesign-Update.zip", "静态旁路固定拒绝",
+                o => Get("/static/updates/revit/production/2.0.12/CopilotForDesign-Update.zip", o)),
+            new("R1-P008-OTHER-FILE-404", HttpMethod.Get, "/downloads/revit/2.0.12/other.exe", "其他文件名固定拒绝",
+                o => Get("/downloads/revit/2.0.12/other.exe", o)),
+            new("R1-P008-OTHER-UPDATE-FILE-404", HttpMethod.Get, "/downloads/revit/updates/production/2.0.12/other.zip", "其他 Update 文件名固定拒绝",
+                o => Get("/downloads/revit/updates/production/2.0.12/other.zip", o)),
+            new("R1-P009-UPGRADE", HttpMethod.Get, "/api/update/check?software=revit&current_version=2.0.11&channel=production", "2.0.11 可升级到 2.0.12",
                 o => Get("/api/update/check?software=revit&current_version=2.0.11&channel=production", o)),
-            new("R1-P009-NO-DOWNGRADE", HttpMethod.Get, "/api/update/check?software=revit&current_version=2.0.12&channel=production", "2.0.12 不降级",
+            new("R1-P009-CURRENT", HttpMethod.Get, "/api/update/check?software=revit&current_version=2.0.12&channel=production", "2.0.12 不重复更新",
                 o => Get("/api/update/check?software=revit&current_version=2.0.12&channel=production", o)),
+            new("R1-P009-NO-DOWNGRADE", HttpMethod.Get, "/api/update/check?software=revit&current_version=2.0.13&channel=production", "2.0.13 不降级",
+                o => Get("/api/update/check?software=revit&current_version=2.0.13&channel=production", o)),
             new("R1-P009-UNKNOWN-CHANNEL", HttpMethod.Get, "/api/update/check?software=revit&current_version=2.0.5&channel=unknown", "未知通道安全失败",
                 o => Get("/api/update/check?software=revit&current_version=2.0.5&channel=unknown", o)),
             new("R1-P009-UNSUPPORTED-SOFTWARE", HttpMethod.Get, "/api/update/check?software=autocad&current_version=2.0.5&channel=production", "AutoCAD production 更新信息安全隔离",

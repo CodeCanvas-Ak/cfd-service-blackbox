@@ -187,9 +187,15 @@ Assert-Contains $options 'public bool BlackboxEnabled \{ get; set; \}(?!\s*=)' '
 Assert-Contains $options 'public string TargetServiceBaseUrl \{ get; set; \} = string\.Empty;' 'source default target address must be empty'
 Assert-Contains $options 'DefaultServerUrl = "http://127\.0\.0\.1:43120"' 'default listener must remain 127.0.0.1:43120'
 Assert-Contains $options 'ApprovedTargetUrl = "http://XZA000766616\.lhwork\.net"' 'approved target must use the formal FQDN on default HTTP 80'
-if ($options -match 'ExpectedExecutorVersion|CurrentExecutorVersion') {
-    Fail 'active options must not fix an Executor version'
+# The release baseline is retained in provenance so a run can be tied to the
+# contract that was active when it started.  It is informational only: online
+# Executor liveness/command checks must remain version-agnostic.  Reject the
+# old gate-shaped property if it is ever reintroduced, but allow the explicit
+# provenance field used by the current release contract.
+if ($options -match 'CurrentExecutorVersion') {
+    Fail 'active options must not add a separate current-version gate'
 }
+Assert-Contains $options 'Informational provenance only' 'Executor version must be explicitly provenance-only'
 if ($options -match '10\.30\.1\.106|AllowAiTests|AllowBrowserTests|TestConversationId') {
     Fail 'obsolete target or AI/conversation/browser execution controls remain in active options'
 }
@@ -205,8 +211,8 @@ Assert-Contains $catalog 'AcceptanceSuiteCases \{ get; \} =\s*\[\.\. FoundationC
 Assert-Contains $catalog '\[BlackboxScenarioIds\.Foundation, BlackboxScenarioIds\.ReleaseContract, BlackboxScenarioIds\.ExecutorReadOnly, BlackboxScenarioIds\.CommandReadOnly\]' 'acceptance suite must identify the four mainline scenario groups'
 Assert-Contains $catalog '\{"software":"Revit"\}' 'Registry request must keep the fixed Revit request body'
 Assert-Contains $catalog 'ReadOnlyCommandId' 'Command execution must keep the fixed registered read-only Command id'
-Assert-Contains $catalog '/static/updates/revit/production/2\.0\.11/' 'Release contract must include the static update bypass rejection'
-Assert-Contains $catalog '/api/update/check\?software=revit&amp;current_version=2\.0\.10&amp;channel=production|/api/update/check\?software=revit&current_version=2\.0\.10&channel=production' 'Release contract must include the production update check'
+Assert-Contains $catalog '/static/updates/revit/production/2\.0\.12/' 'Release contract must include the current static update bypass rejection'
+Assert-Contains $catalog '/api/update/check\?software=revit&amp;current_version=2\.0\.11&amp;channel=production|/api/update/check\?software=revit&current_version=2\.0\.11&channel=production' 'Release contract must include the previous-to-current production update check'
 Assert-Contains $catalog 'AiCommandOrchestrationCases' 'fixed AI-to-Command orchestration scenario is missing'
 Assert-Contains $catalog 'ArtifactKind: BlackboxArtifactKind\.SkillPackageZip' 'skill package scenario must keep streaming ZIP validation'
 Assert-Contains $catalog 'AgentCommandSurfaceCases' 'plan2 Agent/Command external surface scenario is missing'

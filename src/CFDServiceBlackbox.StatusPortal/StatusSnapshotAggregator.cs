@@ -20,7 +20,9 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
         ("gpt-6-astra", "GPT-6 Astra", "AI-P021-GPT-6-ASTRA"),
         ("gpt-6-sol", "GPT-6 Sol", "AI-P021-GPT-6-SOL"),
         ("gpt-6-luna", "GPT-6 Luna", "AI-P021-GPT-6-LUNA"),
-        ("deepseek-chat", "DeepSeek Chat", "AI-P021-DEEPSEEK")
+        // The public key remains `deepseek-chat` for historical compatibility;
+        // the active request model is now deepseek-flash.
+        ("deepseek-chat", "DeepSeek V4.1 Flash", "AI-P021-DEEPSEEK")
     ];
     private static readonly IReadOnlyDictionary<string, string> ScenarioStepPrefixes =
         new Dictionary<string, string>(StringComparer.Ordinal)
@@ -628,7 +630,7 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             var publicStep = new StatusCheckStep(
                 businessName,
                 stepState,
-                SafeStepReason(step.State))
+                SafeStepReason(step))
             {
                 Assertions = BuildSafeAssertions(step, run)
             };
@@ -823,18 +825,27 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
         _ => PublicStatusState.UNKNOWN
     };
 
-    private static string SafeStepReason(string? state) => state?.Trim().ToUpperInvariant() switch
+    private static string SafeStepReason(RunnerStepSource step)
     {
-        "PASSED" => "未发现问题。",
-        "PENDING" => "等待检查。",
-        "RUNNING" => "正在检查。",
-        "BLOCKED" => "当前条件不足，本项尚未完成。",
-        "INCONCLUSIVE" => "结果待维护人员确认。",
-        "CANCELLED" => "检查已停止。",
-        "INTERRUPTED" => "检查意外中断，需要维护人员复核。",
-        "FAILED" or "ERROR" => "本项需要维护人员在后台查看详情。",
-        _ => "结果状态暂未确认。"
-    };
+        var code = step.ObservedCode?.Trim().ToUpperInvariant();
+        if (step.HttpStatus == 503)
+            return "AI 上游暂不可用（HTTP 503），本轮未形成模型结果。";
+        if (string.Equals(code, "AI_RESPONSES_HTTP_INVALID", StringComparison.Ordinal))
+            return "AI 上游未返回可用的 Responses 结果，本轮未形成模型结果。";
+
+        return step.State?.Trim().ToUpperInvariant() switch
+        {
+            "PASSED" => "未发现问题。",
+            "PENDING" => "等待检查。",
+            "RUNNING" => "正在检查。",
+            "BLOCKED" => "当前条件不足，本项尚未完成。",
+            "INCONCLUSIVE" => "结果待维护人员确认。",
+            "CANCELLED" => "检查已停止。",
+            "INTERRUPTED" => "检查意外中断，需要维护人员复核。",
+            "FAILED" or "ERROR" => "本项需要维护人员在后台查看详情。",
+            _ => "结果状态暂未确认。"
+        };
+    }
 
     private static IReadOnlyList<StatusCheckStep> BuildFallbackSteps(
         PublicCheckDefinition definition,
@@ -1276,7 +1287,7 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             ["AI-P021-GPT-6-ASTRA"] = "AI 服务连通性 · GPT-6 Astra",
             ["AI-P021-GPT-6-SOL"] = "AI 服务连通性 · GPT-6 Sol",
             ["AI-P021-GPT-6-LUNA"] = "AI 服务连通性 · GPT-6 Luna",
-            ["AI-P021-DEEPSEEK"] = "AI 服务连通性 · DeepSeek Chat",
+            ["AI-P021-DEEPSEEK"] = "AI 服务连通性 · DeepSeek V4.1 Flash",
             ["A1-P016-ORCHESTRATION"] = "AI 只读命令编排",
             ["A1-P017-CONVERSATIONS"] = "会话列表读取",
             ["A1-P018-MESSAGES"] = "会话消息确认",
@@ -1333,6 +1344,7 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             ["sensitive_fields_empty"] = "敏感字段未泄露",
             ["executor_online"] = "Executor 在线",
             ["executor_version_expected"] = "Executor 版本（历史证据）",
+            ["executor_current_version_present"] = "当前 Executor 版本已说明",
             ["revit_version_expected"] = "Revit 版本符合预期",
             ["fixed_readonly_command_online"] = "只读命令在线",
             ["fixed_readonly_command_registered"] = "只读命令已登记",
@@ -1346,6 +1358,8 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             ["model_gpt_5_2"] = "模型路由为 gpt-5.2",
             ["model_expected"] = "模型路由符合预期",
             ["output_present"] = "响应输出已返回",
+            ["output_message_present"] = "助手消息输出已返回",
+            ["response_status_completed"] = "Responses 已完成",
             ["retry_absent"] = "未发生自动重试",
             ["zip_readable"] = "压缩包可读取",
             ["zip_entries_safe"] = "压缩包内容安全",
@@ -1381,7 +1395,10 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             ["identity_match"] = "身份信息匹配",
             ["input_schema_object"] = "输入参数结构正确",
             ["invalid_json_error"] = "非法 JSON 已受控",
-            ["latest_version_2_0_11"] = "最新版本为 2.0.11",
+            // Keep both labels readable: 2.0.11 belongs to archived runs,
+            // while 2.0.12 is the active release contract.
+            ["latest_version_2_0_11"] = "最新版本为 2.0.11（历史证据）",
+            ["latest_version_2_0_12"] = "最新版本为 2.0.12",
             ["no_store"] = "禁止缓存",
             ["noindex"] = "禁止索引",
             ["object_object_absent"] = "响应对象结构正确",

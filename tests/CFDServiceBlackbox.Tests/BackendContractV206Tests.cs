@@ -174,7 +174,7 @@ public sealed class BackendContractV206Tests
         var currentServerShape = TestResponses.Json(200, JsonSerializer.Serialize(new
         {
             channel = "production",
-            latest_version = "2.0.11",
+            latest_version = RevitReleaseContract.CurrentVersion,
             update_available = true,
             package_url = $"http://XZA000766616.lhwork.net{BlackboxCaseCatalog.CanonicalUpdatePath}",
             package_size = 2345,
@@ -218,7 +218,7 @@ public sealed class BackendContractV206Tests
     {
         var rejected = TestResponses.Json(400, """{"error":"unsupported_production_software"}""");
         var isolated = TestResponses.Json(200, """{"software":"autocad","channel":"production","latest_version":"1.0.1","package_url":"http://xza000766616.lhwork.net/downloads/autocad/updates/production/1.0.1/CopilotForDesign.AutoCAD-Update.zip","package_size":748571,"sha256":"4425021f3a7474223f4fa97b57b4be5585fbfa12d15927a56f9c8052f53d0527"}""");
-        var crossedProduct = TestResponses.Json(200, """{"software":"autocad","channel":"production","latest_version":"1.0.1","package_url":"http://xza000766616.lhwork.net/downloads/revit/updates/production/2.0.11/CopilotForDesign-Update.zip","package_size":748571,"sha256":"4425021f3a7474223f4fa97b57b4be5585fbfa12d15927a56f9c8052f53d0527"}""");
+        var crossedProduct = TestResponses.Json(200, $"{{\"software\":\"autocad\",\"channel\":\"production\",\"latest_version\":\"1.0.1\",\"package_url\":\"http://xza000766616.lhwork.net{RevitReleaseContract.CanonicalUpdatePath}\",\"package_size\":748571,\"sha256\":\"4425021f3a7474223f4fa97b57b4be5585fbfa12d15927a56f9c8052f53d0527\"}}");
         var leaked = TestResponses.Json(200, """{"software":"autocad","channel":"production","latest_version":"1.0.1","package_url":"http://xza000766616.lhwork.net/downloads/autocad/updates/production/1.0.1/CopilotForDesign.AutoCAD-Update.zip","package_size":748571,"sha256":"4425021f3a7474223f4fa97b57b4be5585fbfa12d15927a56f9c8052f53d0527","access_token":"redacted"}""");
 
         Assert.Equal(BlackboxRunState.PASSED, BlackboxResponseValidator.Validate("R1-P009-UNSUPPORTED-SOFTWARE", rejected).State);
@@ -243,7 +243,7 @@ public sealed class BackendContractV206Tests
     public void Hidden_compatibility_download_page_requires_current_revit_and_executor_copy()
     {
         var valid = TestResponses.Html(200,
-            "<html>Revit 2019 Executor 2.0.11 CopilotForDesign-Setup.exe</html>");
+            $"<html>Revit 2019 Executor {RevitReleaseContract.CurrentVersion} CopilotForDesign-Setup.exe</html>");
         var stale = TestResponses.Html(200,
             "<html>Revit 2019 Executor 2.0.6 CopilotForDesign-Setup.exe</html>");
 
@@ -322,16 +322,16 @@ public sealed class BackendContractV206Tests
 
         Assert.Contains("/downloads/revit/2.0.5/CopilotForDesign-Setup.exe", paths);
         Assert.Contains("/downloads/revit/updates/production/2.0.5/CopilotForDesign-Update.zip", paths);
-        Assert.Contains("/downloads/revit/2.0.12/CopilotForDesign-Setup.exe", paths);
-        Assert.Contains("/downloads/revit/updates/production/2.0.12/CopilotForDesign-Update.zip", paths);
-        Assert.Contains("/downloads/revit/updates/production/2.0.11/other.zip", paths);
+        Assert.Contains("/downloads/revit/2.0.13/CopilotForDesign-Setup.exe", paths);
+        Assert.Contains("/downloads/revit/updates/production/2.0.13/CopilotForDesign-Update.zip", paths);
+        Assert.Contains("/downloads/revit/updates/production/2.0.12/other.zip", paths);
     }
 
     [Fact]
     public void New_contract_results_never_emit_legacy_observed_codes()
     {
         var response = TestResponses.Json(200,
-            """{"ok":true,"software":"Revit","executors":[{"online":true}],"software_version":"2019","executor_version":"2.0.11","last_seen_at":"2026-08-27T00:00:00Z","commands_version":1}""");
+            $"{{\"ok\":true,\"software\":\"Revit\",\"executors\":[{{\"online\":true}}],\"software_version\":\"2019\",\"executor_version\":\"{RevitReleaseContract.CurrentVersion}\",\"last_seen_at\":\"2026-08-27T00:00:00Z\",\"commands_version\":1}}");
 
         var validation = BlackboxResponseValidator.Validate("E3-P010-STATUS", response);
         var invalid = BlackboxResponseValidator.Validate("E3-P010-STATUS", TestResponses.Json(200, "{}"));
@@ -339,7 +339,7 @@ public sealed class BackendContractV206Tests
         Assert.Equal(BlackboxRunState.PASSED, validation.State);
         Assert.Equal("E3-P010-STATUS", validation.Code);
         Assert.Contains("仅作现场观察", validation.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain("Executor 2.0.11", validation.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("Executor 2.0.12", validation.Message, StringComparison.Ordinal);
         Assert.Equal(BlackboxRunState.FAILED, invalid.State);
         Assert.Equal("CONTRACT_ASSERTION_FAILED", invalid.Code);
     }
@@ -348,7 +348,7 @@ public sealed class BackendContractV206Tests
     public void Executor_status_accepts_versions_nested_in_current_online_revit_executor()
     {
         var response = TestResponses.Json(200,
-            """{"ok":true,"software":["Revit"],"executors":[{"software":"Revit","software_version":"2019","executor_version":"2.0.11","online":true,"last_seen_at":"2026-08-28T07:30:00Z"}],"commands_version":1787901047}""");
+            $"{{\"ok\":true,\"software\":[\"Revit\"],\"executors\":[{{\"software\":\"Revit\",\"software_version\":\"2019\",\"executor_version\":\"{RevitReleaseContract.CurrentVersion}\",\"online\":true,\"last_seen_at\":\"2026-08-28T07:30:00Z\"}}],\"commands_version\":1787901047}}");
 
         var validation = BlackboxResponseValidator.Validate("E3-P010-STATUS", response);
 
@@ -401,7 +401,7 @@ public sealed class BackendContractV206Tests
             command_id = duplicateCommandIds || index == 0 ? BlackboxScenarioIds.ReadOnlyCommandId : $"revit.command.{index}",
             name = $"Command {index}", software = "Revit", availability = "online",
             plugin_name = $"Copilot.Plugin{index % 9}", plugin_display_name = $"Plugin {index % 9}",
-            plugin_version = "2.0.11", plugin_is_built_in = !currentServerShape, registration_status = "registered",
+            plugin_version = RevitReleaseContract.CurrentVersion, plugin_is_built_in = !currentServerShape, registration_status = "registered",
             tier = currentServerShape ? null : "best", is_destructive = false, input_schema = new { },
             output_schema = includeSchemaFields
                 ? new Dictionary<string, object>
@@ -430,7 +430,7 @@ public sealed class BackendContractV206Tests
         TestResponses.Json(200, JsonSerializer.Serialize(new
         {
             channel = "production",
-            latest_version = "2.0.11",
+            latest_version = RevitReleaseContract.CurrentVersion,
             update_available = true,
             package_url = $"http://XZA000766616.lhwork.net{BlackboxCaseCatalog.CanonicalUpdatePath}",
             size,

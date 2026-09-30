@@ -139,7 +139,13 @@ public sealed class BlackboxScenarioExecutor
             var item = cases[caseIndex];
             cancellationToken.ThrowIfCancellationRequested();
 
-            if (!isFullCheckSuite && outcomes.Any(outcome => outcome.State is BlackboxRunState.FAILED or BlackboxRunState.INCONCLUSIVE or BlackboxRunState.ERROR))
+            // The AI connectivity check is a set of independent model probes.
+            // A failure from one provider must not turn the remaining models
+            // into synthetic PREVIOUS_STAGE_NOT_PASSED results; each model
+            // needs its own request and terminal evidence. Other scenarios
+            // retain the normal fail-closed stage-stop behavior.
+            if (!isFullCheckSuite && !isAiConnectivity &&
+                outcomes.Any(outcome => outcome.State is BlackboxRunState.FAILED or BlackboxRunState.INCONCLUSIVE or BlackboxRunState.ERROR))
             {
                 var unknown = outcomes.Any(outcome => outcome.State is BlackboxRunState.INCONCLUSIVE or BlackboxRunState.ERROR);
                 var blocked = new BlackboxValidationResult(
