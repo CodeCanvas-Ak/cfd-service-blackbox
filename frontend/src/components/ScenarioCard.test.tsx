@@ -30,14 +30,14 @@ describe("ScenarioCard contract", () => {
     expect(onRun).toHaveBeenCalledWith(scenario.id);
   });
 
-  it("explains the authenticated browser execution surface without offering a run", () => {
+  it("offers an explicit revalidation attempt for an authentication-blocked browser scenario", () => {
     const scenario: BlackboxScenario = { id: "service.blackbox.executor-readonly.v3", enabled: false, blocked_reason: "AUTHENTICATED_BROWSER_SESSION_REQUIRED", execution_surface: "AUTHENTICATED_BROWSER", requires_authenticated_browser_session: true };
     render(<ScenarioCard scenario={scenario} onRun={vi.fn()} />);
-    expect(screen.getByText(/持久浏览器 SSO\/Django Session/)).toBeVisible();
+    expect(screen.queryByText(/持久浏览器 SSO\/Django Session/)).not.toBeInTheDocument();
     const details = screen.getByText("技术信息").closest("details");
     details?.setAttribute("open", "");
     expect(screen.getByText("持久浏览器认证轨道")).toBeVisible();
-    expect(screen.getByRole("button", { name: "当前不可运行" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "重新验证后运行" })).toBeEnabled();
   });
 
   it("makes a protected scenario actionable after the SSO gate is ready", () => {

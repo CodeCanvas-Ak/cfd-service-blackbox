@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CFDServiceBlackbox.Observability;
+using CFDServiceBlackbox.Execution;
 
 namespace CFDServiceBlackbox.Tests;
 
@@ -120,7 +121,7 @@ public sealed class AuthenticatedMonitorStatusTests : IDisposable
         Assert.Equal(AuthenticatedMonitorResultNames.ReauthenticationRequired, status.Result);
         Assert.Equal(AuthenticatedMonitorSessionStates.ReauthenticationRequired, status.SessionState);
         Assert.False(status.IsAuthenticatedSessionUsable);
-        Assert.Equal("认证监测摘要已过期；需要本人在原 Profile 中重新认证。", status.RedactedSummary);
+        Assert.Equal("认证监测摘要已过期；需要重新验证当前 Session。", status.RedactedSummary);
     }
 
     [Fact]
@@ -161,6 +162,33 @@ public sealed class AuthenticatedMonitorStatusTests : IDisposable
         Assert.True(status.ProfileConfigured);
         Assert.False(status.Ai.RequestSent);
         Assert.True(status.Surface.UnauthenticatedGatePassed);
+    }
+
+    [Theory]
+    [InlineData(0, "HEALTHY")]
+    [InlineData(90, "HEALTHY")]
+    [InlineData(91, "UNKNOWN")]
+    [InlineData(-1, "UNKNOWN")]
+    public async Task Session_verification_is_read_only_and_does_not_rewrite_expired_monitor_evidence(int ageSeconds, string expectedState)
+    {
+        var now = DateTimeOffset.Parse("2026-10-08T06:00:00Z");
+        WriteStatus(Document(utcTime: now.AddHours(-1).ToString("O")));
+        var transport = new FakeBlackboxTransport(_ => TestResponses.Json(200,
+            "{\"authenticated\":true,\"account\":{},\"device_id\":\"test-device\"}"));
+        var validator = new AuthenticatedBrowserSessionValidator(transport, new FixedTimeProvider(now.AddSeconds(-ageSeconds)));
+        Assert.True(await validator.ValidateAsync());
+        var reader = new AuthenticatedMonitorStatusReader(_root, new FixedTimeProvider(now), TimeSpan.FromSeconds(30), validator);
+
+        var status = await reader.ReadAsync();
+
+        Assert.Equal(expectedState, status.SessionVerification!.State);
+        Assert.Equal(AuthenticatedMonitorResultNames.ReauthenticationRequired, status.Result);
+        Assert.False(status.IsAuthenticatedSessionUsable);
+        Assert.False(status.Ai.RequestSent);
+        Assert.Single(transport.Requests);
+        var json = JsonSerializer.Serialize(status);
+        Assert.DoesNotContain("test-device", json);
+        Assert.DoesNotContain("/api/me", json);
     }
 
     [Fact]

@@ -82,7 +82,9 @@ public sealed class BlackboxApiIntegrationTests
 
         using var history = await GetJsonAsync(client, "/api/v1/runs");
         Assert.Empty(history.RootElement.GetProperty("runs").EnumerateArray());
-        Assert.Empty(factory.Transport.Requests);
+        Assert.Single(factory.Transport.Requests);
+        Assert.Equal("/api/me", factory.Transport.Requests[0].Path);
+        Assert.True(factory.Transport.Requests[0].UseAuthenticatedBrowserSession);
     }
 
     [Fact]
@@ -97,7 +99,9 @@ public sealed class BlackboxApiIntegrationTests
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         Assert.Equal("AUTHENTICATED_BROWSER_SESSION_REQUIRED", body.RootElement.GetProperty("code").GetString());
-        Assert.Empty(factory.Transport.Requests);
+        Assert.Single(factory.Transport.Requests);
+        Assert.Equal("/api/me", factory.Transport.Requests[0].Path);
+        Assert.True(factory.Transport.Requests[0].UseAuthenticatedBrowserSession);
     }
 
     [Fact]
@@ -259,6 +263,8 @@ public sealed class BlackboxApiIntegrationTests
         Assert.Equal(HttpStatusCode.OK, initial.StatusCode);
         using var initialBody = JsonDocument.Parse(await initial.Content.ReadAsStringAsync());
         Assert.False(initialBody.RootElement.GetProperty("configured").GetBoolean());
+        Assert.False(initialBody.RootElement.GetProperty("openai_configured").GetBoolean());
+        Assert.False(initialBody.RootElement.GetProperty("deepseek_configured").GetBoolean());
 
         const string fixtureKey = "fixture-key-never-echoed";
         using var save = await client.PutAsJsonAsync("/api/ai-credentials", new { api_key = fixtureKey });
@@ -269,12 +275,31 @@ public sealed class BlackboxApiIntegrationTests
         using var configured = await client.GetAsync("/api/ai-credentials/status");
         using var configuredBody = JsonDocument.Parse(await configured.Content.ReadAsStringAsync());
         Assert.True(configuredBody.RootElement.GetProperty("configured").GetBoolean());
+        Assert.True(configuredBody.RootElement.GetProperty("openai_configured").GetBoolean());
+        Assert.False(configuredBody.RootElement.GetProperty("deepseek_configured").GetBoolean());
+
+        const string deepSeekFixtureKey = "deepseek-fixture-never-echoed";
+        using var deepSeekSave = await client.PutAsJsonAsync("/api/ai-credentials", new
+        {
+            api_key = deepSeekFixtureKey,
+            provider = "deepseek"
+        });
+        Assert.Equal(HttpStatusCode.OK, deepSeekSave.StatusCode);
+        var deepSeekSaveBody = await deepSeekSave.Content.ReadAsStringAsync();
+        Assert.DoesNotContain(deepSeekFixtureKey, deepSeekSaveBody, StringComparison.Ordinal);
+
+        using var bothConfigured = await client.GetAsync("/api/ai-credentials/status");
+        using var bothConfiguredBody = JsonDocument.Parse(await bothConfigured.Content.ReadAsStringAsync());
+        Assert.True(bothConfiguredBody.RootElement.GetProperty("openai_configured").GetBoolean());
+        Assert.True(bothConfiguredBody.RootElement.GetProperty("deepseek_configured").GetBoolean());
 
         using var clear = await client.DeleteAsync("/api/ai-credentials");
         Assert.Equal(HttpStatusCode.NoContent, clear.StatusCode);
         using var cleared = await client.GetAsync("/api/ai-credentials/status");
         using var clearedBody = JsonDocument.Parse(await cleared.Content.ReadAsStringAsync());
         Assert.False(clearedBody.RootElement.GetProperty("configured").GetBoolean());
+        Assert.False(clearedBody.RootElement.GetProperty("openai_configured").GetBoolean());
+        Assert.False(clearedBody.RootElement.GetProperty("deepseek_configured").GetBoolean());
     }
 
     [Fact]

@@ -78,4 +78,37 @@ describe("authentication presentation", () => {
     expect(loginState(status)).toBe("HEALTHY");
     expect(authenticationSummary(status)).toBe("登录认证已完成。");
   });
+
+  it("distinguishes stale monitor evidence from a real reauthentication failure", () => {
+    const status: StatusValue = {
+      ...BASE_STATUS,
+      result: "Re-authentication required",
+      session_state: "REAUTHENTICATION_REQUIRED",
+      failure_stage: "认证监测证据",
+      summary: "认证监测摘要已过期；需要重新验证当前 Session。",
+    };
+
+    expect(loginPresentation(status).label).toBe("状态未知");
+    expect(loginState(status)).toBe("UNKNOWN");
+    expect(authenticationSummary(status)).toBe("认证摘要已过期，请重新验证当前 Session。");
+  });
+
+  it.each([
+    ["HEALTHY", "登录认证正常", "登录认证已完成。"],
+    ["ATTENTION", "需要重新认证", "需要重新认证。"],
+    ["UNKNOWN", "状态未知", "尚未获得可确认的 SSO 登录认证结果。"],
+  ] as const)("uses the independently verified session result %s instead of an expired full monitor", (state, label, summary) => {
+    const status: StatusValue = {
+      ...BASE_STATUS,
+      result: "Re-authentication required",
+      session_state: "REAUTHENTICATION_REQUIRED",
+      failure_stage: "认证监测证据",
+      session_verification: { observed_at_utc: "2026-10-08T06:00:00Z", state },
+    };
+
+    expect(loginPresentation(status).label).toBe(label);
+    expect(loginState(status)).toBe(state);
+    expect(authenticationSummary(status)).toBe(summary);
+    expect(status.ai.request_sent).toBe(false);
+  });
 });

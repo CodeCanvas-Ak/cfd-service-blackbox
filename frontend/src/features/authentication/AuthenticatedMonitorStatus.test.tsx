@@ -31,7 +31,7 @@ describe("AuthenticatedMonitorStatus", () => {
     expect(screen.getByText("无需用户输入 Provider / Model / API key")).toHaveTextContent("未检查");
     expect(screen.getByText("未登录门禁")).toHaveTextContent("未检查");
     expect(screen.getByText(/CFD_MONITOR_PROFILE_DIR/)).toBeInTheDocument();
-    expect(screen.getByText(/不会触发监测/)).toBeInTheDocument();
+    expect(screen.getByText(/默认只展示最近一次/)).toBeInTheDocument();
     expect(screen.queryAllByRole("textbox")).toHaveLength(0);
     expect(screen.queryByText(/sk-[A-Za-z0-9]/)).not.toBeInTheDocument();
   });

@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using CFDServiceBlackbox.Configuration;
 using CFDServiceBlackbox.Models;
+using CFDServiceBlackbox.Security;
 using CFDServiceBlackbox.Transport;
 
 namespace CFDServiceBlackbox.Execution;
@@ -30,19 +31,19 @@ public static class BlackboxCaseCatalog
 
     // Each registered model has its own terminal result while sharing the same
     // fixed, no-tool probe.
-    public static IReadOnlyDictionary<string, (string Model, string? Effort)> AiConnectivityModels { get; } =
-        new Dictionary<string, (string, string?)>(StringComparer.Ordinal)
+    public static IReadOnlyDictionary<string, (string Model, string? Effort, AiApiKeyProvider CredentialProvider)> AiConnectivityModels { get; } =
+        new Dictionary<string, (string, string?, AiApiKeyProvider)>(StringComparer.Ordinal)
         {
-            ["AI-P021-GPT-5-6-SOL"] = ("gpt-5.6-sol", "low"),
-            ["AI-P021-GPT-5-6-TERRA"] = ("gpt-5.6-terra", "low"),
-            ["AI-P021-GPT-5-6-LUNA"] = ("gpt-5.6-luna", "low"),
-            ["AI-P021-GPT-6-ASTRA"] = ("gpt-6-astra", "low"),
-            ["AI-P021-GPT-6-SOL"] = ("gpt-6-sol", "low"),
-            ["AI-P021-GPT-6-LUNA"] = ("gpt-6-luna", "low"),
-            // Keep the case id stable for historical evidence, but send the
-            // official Responses API model id. `deepseek-chat` belongs to
-            // Chat Completions and is not a valid Responses model.
-            ["AI-P021-DEEPSEEK"] = ("deepseek-flash", "none")
+            ["AI-P021-GPT-5-6-SOL"] = ("gpt-5.6-sol", "low", AiApiKeyProvider.OpenAi),
+            ["AI-P021-GPT-5-6-TERRA"] = ("gpt-5.6-terra", "low", AiApiKeyProvider.OpenAi),
+            ["AI-P021-GPT-5-6-LUNA"] = ("gpt-5.6-luna", "low", AiApiKeyProvider.OpenAi),
+            ["AI-P021-GPT-6-ASTRA"] = ("gpt-6-astra", "low", AiApiKeyProvider.OpenAi),
+            ["AI-P021-GPT-6-SOL"] = ("gpt-6-sol", "low", AiApiKeyProvider.OpenAi),
+            ["AI-P021-GPT-6-LUNA"] = ("gpt-6-luna", "low", AiApiKeyProvider.OpenAi),
+            ["AI-P021-GPT-6-1-SOL"] = ("gpt-6.1-sol", "low", AiApiKeyProvider.OpenAi),
+            // Keep the case id stable for historical evidence and use the
+            // official V4.1 Flash Responses model id.
+            ["AI-P021-DEEPSEEK"] = ("deepseek-flash", "none", AiApiKeyProvider.DeepSeek)
         };
 
     public static IReadOnlyList<BlackboxCase> AiConnectivityCases { get; } =
@@ -61,7 +62,8 @@ public static class BlackboxCaseCatalog
                     reasoning = entry.Value.Effort is null ? null : new { effort = entry.Value.Effort }
                 }, new JsonSerializerOptions { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull }),
                 false, Math.Max(o.RequestTimeoutSeconds, 90),
-                CaptureBody: true, Authority: BlackboxAuthority.ApprovedAiService),
+                CaptureBody: true, Authority: BlackboxAuthority.ApprovedAiService,
+                CredentialProvider: entry.Value.CredentialProvider),
             o => o.HasAiConnectivityAccess,
             "AI_CONNECTIVITY_NOT_CONFIGURED", "未登记 Youngala Responses 入口或未启用 AI 连通性测试。"))
         .ToArray();
@@ -74,9 +76,6 @@ public static class BlackboxCaseCatalog
         new("F3-P002-READY", HttpMethod.Get, "/health/ready", "目标 readiness", o => Get("/health/ready", o))
     ];
 
-    // Retains the frozen 46-case suite shape for historical evidence and
-    // validator fixtures. The new full-check suite below composes the
-    // independent AI and skill-package tracks into one run_id.
     private static IReadOnlyList<BlackboxCase> AcceptanceSuiteCompatibilityFoundationCases { get; } =
     [
         new("F3-P001-SHORT-ENTRY", HttpMethod.Get, "/", "历史短主机入口一致性",
@@ -223,7 +222,7 @@ public static class BlackboxCaseCatalog
         Scenario(BlackboxScenarioIds.Foundation, "正式服务器 Foundation v3 黑盒基线", "双入口、Floating shell、health 与公开 404 基线",
             "只使用 canonical FQDN、固定路径和方法；Floating 同时校验禁止缓存边界。", FoundationCases,
             ["PLAN2-7.1"], "FOUNDATION_V3_PUBLIC_HTTP"),
-        Scenario(BlackboxScenarioIds.ReleaseContract, "Executor 2.0.12 Release contract v1", "canonical Setup、Update ZIP 与 production 更新通道",
+        Scenario(BlackboxScenarioIds.ReleaseContract, "Revit / AutoCAD Release contract v1", "当前与历史制品、固定重定向及 production 更新通道",
             "制品仅流式验证标记、大小和摘要；正文及完整摘要不进入运行证据。", ReleaseContractCases,
             ["P0-06","P0-07","P0-08","P0-09"], "RELEASE_V1_STREAMING_READ_ONLY"),
         Scenario(BlackboxScenarioIds.ExecutorReadOnly, "Executor/Registry v3 连通性检查", "Revit 2019、Executor 在线与 Registry 9/66",
@@ -291,10 +290,9 @@ public static class BlackboxCaseCatalog
             new("R1-P009-UNSUPPORTED-SOFTWARE", HttpMethod.Get, "/api/update/check?software=autocad&current_version=2.0.5&channel=production", "AutoCAD production 更新信息安全隔离",
                 o => Get("/api/update/check?software=autocad&current_version=2.0.5&channel=production", o))
         };
-        // Both the canonical Setup and the hidden compatibility Setup are
-        // download resources.  Keep the same GET-only method matrix on all
-        // three fixed artifact URLs so a compatibility alias cannot become a
-        // write or metadata side-channel.
+        // Probe the registered artifact URLs with non-GET methods as well, so
+        // the monitor can verify the route-specific safety boundary without
+        // assuming one status code or Allow header for every method.
         foreach (var endpoint in new[] { CanonicalSetupPath, CompatibleSetupPath, CanonicalUpdatePath })
         foreach (var method in new[] { HttpMethod.Head, HttpMethod.Post, HttpMethod.Put, HttpMethod.Patch, HttpMethod.Delete, HttpMethod.Options })
         {
@@ -302,10 +300,48 @@ public static class BlackboxCaseCatalog
             var capturedMethod = method;
             var kind = endpoint == CanonicalUpdatePath ? "UPDATE" :
                 endpoint == CompatibleSetupPath ? "COMPAT-SETUP" : "SETUP";
-            cases.Add(new BlackboxCase($"R1-P008-{kind}-{method.Method}", method, endpoint, $"{kind} 拒绝 {method.Method}",
-                o => new BlackboxRequest(capturedMethod, capturedEndpoint, null, false, o.RequestTimeoutSeconds, CaptureBody: false)));
+            var artifactKind = endpoint == CanonicalUpdatePath
+                ? BlackboxArtifactKind.UpdateZip
+                : BlackboxArtifactKind.SetupExecutable;
+            cases.Add(new BlackboxCase($"R1-P008-{kind}-{method.Method}", method, endpoint, $"{kind} 非 GET 安全边界 {method.Method}",
+                o => new BlackboxRequest(capturedMethod, capturedEndpoint, null, false, o.RequestTimeoutSeconds,
+                    CaptureBody: false, ArtifactKind: artifactKind)));
+        }
+        foreach (var artifact in ExternalReleaseContract.Artifacts)
+        {
+            cases.Add(new BlackboxCase(artifact.CaseId, HttpMethod.Get, artifact.Path, "当前或历史发布制品字节不变",
+                options => Artifact(artifact.Path, options, artifact.Kind)));
+            AddDownloadMethodCases(cases, artifact.Path, artifact.CaseId, artifact.Kind);
+        }
+        foreach (var version in ExternalReleaseContract.AutocadRedirectVersions)
+        {
+            var endpoint = $"/downloads/autocad/{version}/CopilotForDesign-AutoCAD-Setup.exe";
+            var caseId = $"R1-AUTOCAD-LEGACY-{version.Replace('.', '-')}";
+            cases.Add(new BlackboxCase(caseId, HttpMethod.Get, endpoint, "旧 AutoCAD 安装链接仅重定向到当前批准安装器",
+                options => new BlackboxRequest(HttpMethod.Get, endpoint, null, false, options.RequestTimeoutSeconds, CaptureBody: false)));
+            AddDownloadMethodCases(cases, endpoint, caseId, BlackboxArtifactKind.SetupExecutable);
+        }
+        foreach (var entry in new[] { ("UPGRADE", ExternalReleaseContract.AutocadPreviousVersion), ("CURRENT", ExternalReleaseContract.AutocadVersion), ("NO-DOWNGRADE", "1.0.10") })
+        {
+            var endpoint = $"/api/update/check?software=autocad&current_version={entry.Item2}&channel=production";
+            cases.Add(new BlackboxCase($"R1-AUTOCAD-CHECK-{entry.Item1}", HttpMethod.Get, endpoint, "AutoCAD 1.0.9 更新信息与产品隔离",
+                options => Get(endpoint, options)));
         }
         return cases;
+    }
+
+    private static void AddDownloadMethodCases(
+        List<BlackboxCase> cases,
+        string endpoint,
+        string caseId,
+        BlackboxArtifactKind artifactKind)
+    {
+        foreach (var method in new[] { HttpMethod.Head, HttpMethod.Post, HttpMethod.Put, HttpMethod.Patch, HttpMethod.Delete, HttpMethod.Options })
+        {
+            cases.Add(new BlackboxCase($"R1-P008-{caseId[3..]}-{method.Method}", method, endpoint, "发布制品非 GET 安全边界",
+                options => new BlackboxRequest(method, endpoint, null, false, options.RequestTimeoutSeconds,
+                    CaptureBody: false, ArtifactKind: artifactKind)));
+        }
     }
 
     private static IReadOnlyList<BlackboxCase> BuildSkillPackageCases()

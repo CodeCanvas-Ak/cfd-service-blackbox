@@ -58,6 +58,9 @@ public sealed class AiApiKeyRequest
 {
     [JsonPropertyName("api_key")]
     public string? ApiKey { get; init; }
+
+    [JsonPropertyName("provider")]
+    public string? Provider { get; init; }
 }
 
 public sealed class BlackboxScenarioDefinition
@@ -269,6 +272,9 @@ public sealed class BlackboxRunResult
 
     [JsonPropertyName("scenario_id")]
     public string ScenarioId { get; set; } = string.Empty;
+
+    [JsonPropertyName("case_ids"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? CaseIds { get; set; }
 
     [JsonPropertyName("state")]
     public BlackboxRunState State { get; set; } = BlackboxRunState.PENDING;

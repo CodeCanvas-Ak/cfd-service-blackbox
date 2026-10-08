@@ -20,6 +20,7 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
         ("gpt-6-astra", "GPT-6 Astra", "AI-P021-GPT-6-ASTRA"),
         ("gpt-6-sol", "GPT-6 Sol", "AI-P021-GPT-6-SOL"),
         ("gpt-6-luna", "GPT-6 Luna", "AI-P021-GPT-6-LUNA"),
+        ("gpt-6.1-sol", "GPT-6.1 Sol", "AI-P021-GPT-6-1-SOL"),
         // The public key remains `deepseek-chat` for historical compatibility;
         // the active request model is now deepseek-flash.
         ("deepseek-chat", "DeepSeek V4.1 Flash", "AI-P021-DEEPSEEK")
@@ -100,7 +101,7 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             validUntil,
             now);
         var authenticatedHistory = (source.AuthenticatedBrowserHistory ?? []).ToList();
-        var currentAuthenticatedBrowser = BuildAuthenticatedBrowser(source.AuthenticatedBrowser, LatestFullCheckRun(sourceRuns));
+        var currentAuthenticatedBrowser = BuildAuthenticatedBrowser(source.AuthenticatedBrowser, now, LatestFullCheckRun(sourceRuns));
         if (currentAuthenticatedBrowser.ObservedAtUtc is { } observedAtUtc &&
             authenticatedHistory.All(entry => entry.ObservedAtUtc != observedAtUtc))
         {
@@ -283,6 +284,7 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
 
     private static PublicAuthenticatedBrowserStatus BuildAuthenticatedBrowser(
         RunnerAuthenticatedBrowserSource? source,
+        DateTimeOffset now,
         RunnerRunSource? latestFullCheckRun = null)
     {
         source ??= new RunnerAuthenticatedBrowserSource
@@ -381,7 +383,22 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
                 source.Ai.ProviderOrKeyInputRequired,
                 source.Ai.ConversationRestored),
             stage,
-            summary);
+            summary)
+        {
+            SessionVerification = source.SessionVerification is { } verification &&
+                (source.ObservedAtUtc is null || verification.ObservedAtUtc >= source.ObservedAtUtc)
+                ? new PublicSessionVerification(
+                    verification.ObservedAtUtc,
+                    now - verification.ObservedAtUtc >= TimeSpan.Zero && now - verification.ObservedAtUtc <= TimeSpan.FromSeconds(90)
+                        ? verification.State switch
+                        {
+                            "HEALTHY" => PublicStatusState.HEALTHY,
+                            "ATTENTION" => PublicStatusState.ATTENTION,
+                            _ => PublicStatusState.UNKNOWN
+                        }
+                        : PublicStatusState.UNKNOWN)
+                : null
+        };
     }
 
     private static RunnerRunSource? LatestFullCheckRun(IReadOnlyList<RunnerRunSource> runs) =>
@@ -616,7 +633,7 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             var caseId = step.CaseId?.Trim().ToUpperInvariant();
             if (string.IsNullOrEmpty(caseId) || !seenCaseIds.Add(caseId) ||
                 !IsStepForDefinition(definition, run, caseId) ||
-                !SafeStepNames.TryGetValue(caseId, out var businessName))
+                !TryGetSafeStepName(caseId, out var businessName))
                 continue;
             var stepState = StateForStep(step.State);
             var modelIndex = Array.FindIndex(AiModels, model => model.CaseId == caseId);
@@ -716,7 +733,7 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             .ToArray();
         if (exercisedSteps.Length == 0) return isActive ? PublicStatusState.CHECKING : PublicStatusState.UNKNOWN;
 
-        if (isActive && IsFullCheckSuite(run) && !FullCheckComponentHasStarted(definition, steps))
+        if (isActive && IsFullCheckSuite(run) && !FullCheckComponentHasStarted(definition, run, steps))
             return PublicStatusState.CHECKING;
 
         var states = exercisedSteps
@@ -737,9 +754,15 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             : PublicStatusState.ATTENTION;
     }
 
-    private static bool FullCheckComponentHasStarted(PublicCheckDefinition definition, IReadOnlyList<RunnerStepSource> steps)
+    private static bool FullCheckComponentHasStarted(
+        PublicCheckDefinition definition,
+        RunnerRunSource run,
+        IReadOnlyList<RunnerStepSource> steps)
     {
-        var expectedCaseIds = definition.Key switch
+        var expectedCaseIds = run.CaseIds is not null
+            ? run.CaseIds.Where(caseId => !string.IsNullOrWhiteSpace(caseId) &&
+                AcceptanceSuiteCaseBelongsTo(definition, caseId, run.ScenarioId))
+            : definition.Key switch
         {
             "service-entry" => SafeStepNames.Keys.Where(caseId =>
                 caseId.StartsWith("F3-P001-", StringComparison.Ordinal) ||
@@ -1236,6 +1259,47 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
         catch (TimeZoneNotFoundException) { return TimeZoneInfo.FindSystemTimeZoneById("China Standard Time"); }
     }
 
+    private static bool TryGetSafeStepName(string caseId, out string businessName)
+    {
+        if (SafeStepNames.TryGetValue(caseId, out businessName!)) return true;
+        var releaseCaseId = caseId;
+        var methodGuard = caseId.StartsWith("R1-P008-", StringComparison.Ordinal);
+        if (methodGuard)
+        {
+            var separator = caseId.LastIndexOf('-');
+            if (caseId[(separator + 1)..] is not ("HEAD" or "POST" or "PUT" or "PATCH" or "DELETE" or "OPTIONS"))
+                return false;
+            releaseCaseId = $"R1-{caseId[8..separator]}";
+        }
+
+        businessName = releaseCaseId switch
+        {
+            "R1-AUTOCAD-SETUP" => "AutoCAD 正式安装包下载",
+            "R1-AUTOCAD-UPDATE" => "AutoCAD 更新包下载",
+            "R1-HISTORY-AUTOCAD-1-0-6-SETUP" => "AutoCAD 历史安装包保持不变",
+            "R1-AUTOCAD-LEGACY-1-0-3" or "R1-AUTOCAD-LEGACY-1-0-5" => "AutoCAD 旧下载链接指向当前安装包",
+            "R1-AUTOCAD-CHECK-UPGRADE" when !methodGuard => "AutoCAD 旧版更新可用",
+            "R1-AUTOCAD-CHECK-CURRENT" when !methodGuard => "AutoCAD 当前版本无需更新",
+            "R1-AUTOCAD-CHECK-NO-DOWNGRADE" when !methodGuard => "AutoCAD 不进行版本降级",
+            _ => string.Empty
+        };
+        if (businessName.Length == 0 && releaseCaseId.StartsWith("R1-HISTORY-REVIT-2-0-", StringComparison.Ordinal))
+        {
+            var versionAndKind = releaseCaseId[21..];
+            var separator = versionAndKind.IndexOf('-');
+            if (separator > 0 && int.TryParse(versionAndKind[..separator], out var version) && version is >= 6 and <= 11)
+                businessName = versionAndKind[(separator + 1)..] switch
+                {
+                    "SETUP" => "Revit 历史安装包保持不变",
+                    "UPDATE" => "Revit 历史更新包保持不变",
+                    _ => string.Empty
+                };
+        }
+        if (methodGuard && businessName.Length > 0)
+            businessName = $"{businessName}：仅允许下载";
+        return businessName.Length > 0;
+    }
+
     private static IReadOnlyDictionary<string, string> CreateSafeStepNames()
     {
         var names = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -1287,6 +1351,7 @@ public sealed class StatusSnapshotAggregator(TimeProvider clock)
             ["AI-P021-GPT-6-ASTRA"] = "AI 服务连通性 · GPT-6 Astra",
             ["AI-P021-GPT-6-SOL"] = "AI 服务连通性 · GPT-6 Sol",
             ["AI-P021-GPT-6-LUNA"] = "AI 服务连通性 · GPT-6 Luna",
+            ["AI-P021-GPT-6-1-SOL"] = "AI 服务连通性 · GPT-6.1 Sol",
             ["AI-P021-DEEPSEEK"] = "AI 服务连通性 · DeepSeek V4.1 Flash",
             ["A1-P016-ORCHESTRATION"] = "AI 只读命令编排",
             ["A1-P017-CONVERSATIONS"] = "会话列表读取",

@@ -95,6 +95,9 @@ public static class BlackboxResponseValidator
         if (response.BodyTruncated)
             return Result(BlackboxRunState.INCONCLUSIVE, "RESPONSE_TOO_LARGE", "响应超过本地安全上限，未保存完整正文。", []);
 
+        if (ExternalReleaseContract.TryGetArtifact(caseId, out var artifact))
+            return ValidateArtifact(response, artifact.Kind, artifact.FileName, artifact.SizeBytes, artifact.Sha256, caseId);
+
         return caseId switch
         {
             "F3-P001-SHORT-ENTRY" => ValidateShortEntry(response),
@@ -120,6 +123,12 @@ public static class BlackboxResponseValidator
             "R1-P009-CURRENT" or "R1-P009-NO-DOWNGRADE" => WithCaseCode(caseId, ValidateUpdateCheck(response, false, 200, null, expectedUpdateSizeBytes, expectedUpdateSha256)),
             "R1-P009-UNKNOWN-CHANNEL" => WithCaseCode(caseId, ValidateUpdateCheck(response, false, 400, "unsupported_update_channel", expectedUpdateSizeBytes, expectedUpdateSha256)),
             "R1-P009-UNSUPPORTED-SOFTWARE" => WithCaseCode(caseId, ValidateNonRevitUpdateIsolation(response)),
+            "R1-AUTOCAD-LEGACY-1-0-3" or "R1-AUTOCAD-LEGACY-1-0-5" =>
+                Contract(response.StatusCode == 302 && response.ApprovedAutocadSetupRedirect, caseId,
+                    "旧 AutoCAD 链接仅重定向至同一批准入口的当前安装器，未自动跟随重定向。",
+                    [A("http_302", response.StatusCode == 302), A("redirect_current_autocad_setup", response.ApprovedAutocadSetupRedirect)]),
+            "R1-AUTOCAD-CHECK-UPGRADE" => ValidateAutocadUpdateCheck(response, true, caseId),
+            "R1-AUTOCAD-CHECK-CURRENT" or "R1-AUTOCAD-CHECK-NO-DOWNGRADE" => ValidateAutocadUpdateCheck(response, false, caseId),
             // This branch is exercised by an isolated release fixture when
             // the server detects that the ZIP or release metadata no longer
             // matches.  It is intentionally not sent to a live production
@@ -143,12 +152,12 @@ public static class BlackboxResponseValidator
             "A2-P017-CONVERSATIONS-AFTER" => ValidateConversationList(response, expectedConversationId),
             "A2-P018-MESSAGES" => ValidateConversationMessages(response, expectedConversationId),
             "R2-P020-SKILL-PACKAGE" => ValidateSkillPackage(response, expectedSkillPackageSizeBytes, expectedSkillPackageSha256, expectedSkillPackageFileName, expectedSkillPackageContentType),
-            var id when id.StartsWith("R2-P020-METHOD-", StringComparison.Ordinal) => ValidateMethodRejected(response, id),
+            var id when id.StartsWith("R2-P020-METHOD-", StringComparison.Ordinal) => ValidateGetOnlyMethodRejected(response, id),
             var id when id.StartsWith("R2-P020-LEGACY-", StringComparison.Ordinal) => ValidateStatusOnly(response, 404, id, "旧技能包别名被固定拒绝。"),
             "ACS1-INVALID-JSON" => WithCaseCode(caseId, ValidateInvalidJson(response)),
             "ACS1-COMMAND-LIST" => WithCaseCode(caseId, ValidateCommandList(response)),
             "ACS1-COMMAND-SCHEMA" => WithCaseCode(caseId, ValidateCommandSchema(response, requireAvailableTrue: true)),
-            "ACS1-COMPAT-PAGE-POST" => ValidateMethodRejected(response, caseId),
+            "ACS1-COMPAT-PAGE-POST" => ValidateGetOnlyMethodRejected(response, caseId),
             "ACS1-COMPAT-OTHER-FILE-404" => ValidateStatusOnly(response, 404, caseId, "兼容 Setup 路径的未知文件名被固定拒绝。"),
             var id when BlackboxCaseCatalog.AiConnectivityModels.TryGetValue(id, out var aiModel) =>
                 ValidateAiConnectivity(response, aiModel.Model),
@@ -665,13 +674,36 @@ public static class BlackboxResponseValidator
         };
         if (identityMatch) assertions.Add(A("identity_match", hashMatch));
         return Contract(assertions.All(a => a.Passed), code,
-            "发布制品的流式标记、大小、摘要和安全响应头均与批准 metadata 一致；未保存正文或完整摘要。", assertions);
+            "发布制品的流式标记、大小、摘要和安全响应头均与批准 metadata 一致；未保存正文或完整摘要。", assertions) with
+        {
+            Evidence = [$"expected_size_bytes={expectedSize}", $"observed_size_bytes={response.ResponseBytes}", $"sha256_match={hashMatch.ToString().ToLowerInvariant()}"]
+        };
     }
 
     private static BlackboxValidationResult ValidateMethodRejected(BlackboxResponse response, string code)
     {
+        var method = code[(code.LastIndexOf('-') + 1)..];
+        var status = response.StatusCode;
+        var readOnlyMethod = method is "HEAD" or "OPTIONS";
+        var statusAllowed = status is >= 400 and <= 499 ||
+            status is >= 300 and <= 399 && readOnlyMethod && response.ApprovedAutocadSetupRedirect ||
+            status is >= 200 and <= 299 && method == "HEAD" ||
+            status is >= 200 and <= 299 && method == "OPTIONS";
+        var writeMethodNotServed = readOnlyMethod ||
+            (!response.ArtifactMarkerValid && !response.ContentDispositionAttachment);
+        var passed = statusAllowed && writeMethodNotServed && !response.BodyTruncated;
+        return Contract(passed, code, "发布制品非 GET 请求按当前方法边界返回；读方法允许正式服务的探测响应，写方法不得返回制品。",
+            [
+                A("safe_status_for_method", statusAllowed),
+                A("write_method_not_served", writeMethodNotServed),
+                A("response_not_truncated", !response.BodyTruncated)
+            ]);
+    }
+
+    private static BlackboxValidationResult ValidateGetOnlyMethodRejected(BlackboxResponse response, string code)
+    {
         var allowGetOnly = response.AllowMethods is { Count: 1 } methods && methods.Contains("GET", StringComparer.Ordinal);
-        return Contract(response.StatusCode == 405 && allowGetOnly, code, "发布制品端点仅允许 GET。",
+        return Contract(response.StatusCode == 405 && allowGetOnly, code, "端点仅允许 GET。",
             [A("http_405", response.StatusCode == 405), A("allow_get_only", allowGetOnly)]);
     }
 
@@ -708,6 +740,31 @@ public static class BlackboxResponseValidator
         }
         return Contract(assertions.All(a => a.Passed), "R1-P009",
             "production update 通道满足 2.0.12 URL、版本、大小、摘要和不降级契约；源码、部署和代理行为由独立轨道复核。", assertions);
+    }
+
+    private static BlackboxValidationResult ValidateAutocadUpdateCheck(BlackboxResponse response, bool updateAvailable, string caseId)
+    {
+        if (!TryParseObject(response.Body, out var root)) return InvalidJson("AutoCAD production update 响应不是 JSON object。");
+        var packageUrl = GetString(root, "package_url") ?? GetString(root, "download_url") ?? GetString(root, "url");
+        var packageSize = GetInteger(root, "size") ?? GetInteger(root, "package_size_bytes") ?? GetInteger(root, "package_size");
+        var packageSha256 = GetString(root, "sha256") ?? GetString(root, "package_sha256");
+        var assertions = new List<BlackboxAssertionSummary>
+        {
+            A("http_200", response.StatusCode == 200),
+            A("software_autocad", string.Equals(GetString(root, "software"), "autocad", StringComparison.OrdinalIgnoreCase)),
+            A("channel_production", GetString(root, "channel") == "production"),
+            A("latest_autocad_version_expected", GetString(root, "latest_version") == ExternalReleaseContract.AutocadVersion),
+            A("update_available_expected", GetBool(root, "update_available") == updateAvailable),
+            A("sensitive_fields_empty", SensitiveValuesEmpty(root)),
+            A("package_url_autocad_canonical", (!updateAvailable && string.IsNullOrWhiteSpace(packageUrl)) ||
+                string.Equals(packageUrl, $"http://XZA000766616.lhwork.net{ExternalReleaseContract.AutocadUpdatePath}", StringComparison.OrdinalIgnoreCase)),
+            A("release_size_match", (!updateAvailable && packageSize is null or 0) ||
+                packageSize == ExternalReleaseContract.AutocadUpdateSizeBytes),
+            A("release_sha256_match", (!updateAvailable && string.IsNullOrWhiteSpace(packageSha256)) ||
+                string.Equals(packageSha256, ExternalReleaseContract.AutocadUpdateSha256, StringComparison.OrdinalIgnoreCase))
+        };
+        return Contract(assertions.All(assertion => assertion.Passed), caseId,
+            "AutoCAD production 更新通道满足安装器 1.0.9 的产品隔离、制品基线和不重复更新/不降级合同；不执行客户端更新。", assertions);
     }
 
     private static BlackboxValidationResult ValidateNonRevitUpdateIsolation(BlackboxResponse response)

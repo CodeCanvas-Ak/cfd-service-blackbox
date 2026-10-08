@@ -113,6 +113,14 @@ describe("blackboxApi.getAuthMonitorStatus", () => {
     await expect(blackboxApi.getAuthMonitorStatus()).rejects.toThrow("认证监测摘要不完整");
   });
 
+  it("accepts only the two redacted session verification fields", async () => {
+    const verification = { observed_at_utc: "2026-10-08T06:00:00Z", state: "HEALTHY" };
+    requestJsonMock.mockResolvedValueOnce({ ...valid, session_verification: verification });
+    await expect(blackboxApi.getAuthMonitorStatus()).resolves.toMatchObject({ session_verification: verification });
+    requestJsonMock.mockResolvedValueOnce({ ...valid, session_verification: { ...verification, token: "not-allowed" } });
+    await expect(blackboxApi.getAuthMonitorStatus()).rejects.toThrow("认证监测摘要不完整");
+  });
+
   it("rejects an unexpected monitor identity or a non-UTC observation time", async () => {
     requestJsonMock.mockResolvedValueOnce({ ...valid, monitor_name: "other-monitor" });
     await expect(blackboxApi.getAuthMonitorStatus()).rejects.toThrow("认证监测摘要不完整");

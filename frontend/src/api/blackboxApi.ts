@@ -123,8 +123,15 @@ export function isAuthMonitorStatus(value: unknown): value is AuthMonitorStatus 
     "ai",
     "failure_stage",
     "redacted_summary",
+    ...(Object.hasOwn(value, "session_verification") ? ["session_verification"] : []),
   ];
   if (!hasExactKeys(value, expectedKeys)) return false;
+  if (value.session_verification !== undefined && value.session_verification !== null) {
+    const verification = value.session_verification;
+    if (!isRecord(verification) || !hasExactKeys(verification, ["observed_at_utc", "state"]) ||
+        typeof verification.observed_at_utc !== "string" || !isUtcTimestamp(verification.observed_at_utc) ||
+        typeof verification.state !== "string" || !["HEALTHY", "ATTENTION", "UNKNOWN"].includes(verification.state)) return false;
+  }
   if (value.schema_version !== 1
     || value.monitor_name !== AuthMonitorName
     || typeof value.result !== "string"

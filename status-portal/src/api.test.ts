@@ -127,7 +127,7 @@ describe("public API client", () => {
     });
   });
 
-  it("accepts only the seven fixed AI model states in current and historical results", async () => {
+  it("accepts only the eight fixed AI model states in current and historical results", async () => {
     const models = [
       { key: "gpt-5.6-sol", name: "GPT-5.6 Sol", state: "HEALTHY" },
       { key: "gpt-5.6-terra", name: "GPT-5.6 Terra", state: "HEALTHY" },
@@ -135,6 +135,7 @@ describe("public API client", () => {
       { key: "gpt-6-astra", name: "GPT-6 Astra", state: "ATTENTION" },
       { key: "gpt-6-sol", name: "GPT-6 Sol", state: "HEALTHY" },
       { key: "gpt-6-luna", name: "GPT-6 Luna", state: "HEALTHY" },
+      { key: "gpt-6.1-sol", name: "GPT-6.1 Sol", state: "HEALTHY" },
       { key: "deepseek-chat", name: "DeepSeek V4.1 Flash", state: "HEALTHY" },
     ];
     const payload = {
@@ -188,6 +189,24 @@ describe("public API client", () => {
     } as Response);
 
     await expect(getStatusOverview()).rejects.toThrow("认证监测状态返回格式无效");
+  });
+
+  it.each([
+    [{ observed_at_utc: "2026-10-08T06:00:00Z", state: "HEALTHY" }, true],
+    [{ observed_at_utc: "not-a-time", state: "HEALTHY" }, false],
+    [{ observed_at_utc: "2026-10-08T06:00:00Z", state: ["HEALTHY"] }, false],
+    [{ observed_at_utc: "2026-10-08T06:00:00Z", state: "HEALTHY", token: "not-allowed" }, false],
+  ])("validates the independent redacted session verification %#", async (verification, valid) => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: true,
+      json: async () => ({ ...validOverview(), authenticated_browser: { ...validAuthenticatedBrowser(), session_verification: verification } }),
+    } as Response);
+
+    if (valid) {
+      await expect(getStatusOverview()).resolves.toMatchObject({ authenticated_browser: { session_verification: verification } });
+    } else {
+      await expect(getStatusOverview()).rejects.toThrow("认证监测状态返回格式无效");
+    }
   });
 
   it("accepts a missing authenticated browser snapshot as an explicit null", async () => {

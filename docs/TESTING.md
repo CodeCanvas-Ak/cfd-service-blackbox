@@ -18,6 +18,7 @@
 | 轨道 | 执行方式 | 能证明 | 不能证明 |
 | --- | --- | --- | --- |
 | 离线代码回归 | 单元测试、假 Transport、前端模拟 API | allowlist、固定请求、门禁、断言、串行零重试和证据实现符合代码契约 | 正式目标可达或业务正确 |
+| 发布与历史产物 | 固定 Release HTTP 场景、Transport/validator 单元测试 | 当前/历史 Revit 与 AutoCAD 字节、非 GET 制品保护、受限 302、更新信息与产品隔离 | 安装成功、UAC 交互、身份迁移、插件保留或 AutoCAD Command 正确 |
 | Foundation v3 HTTP | 本项目固定场景 | 入口、Agent HTTP 成功/失败行为在本次 run 符合契约 | 安装包可正常安装、Executor 在线、切流可用 |
 | Executor/Registry | 本项目固定场景 + 人工 UI 对照 | 正式 API 的版本、在线状态、Registry 摘要符合契约 | UI 汇总一致、Command 业务正确 |
 | 固定只读 Command | 本项目固定场景 + 独立 Revit Oracle | 固定请求的外部生命周期和结构化结果符合契约 | 仅凭 completed 证明结果正确或模型未修改 |
@@ -26,6 +27,8 @@
 | 人工客户端链路 | 测试人员在受控 Windows/Revit 2019 环境实操 | 下载、安装、首次连接、页面可理解、失败提示、退出重启 | 服务端全部接口长期稳定 |
 | WebSocket 协议 | 真实 Executor/Floating 或固定协议工具 | 升级、认证、上下线和重连 | Command 业务结果正确 |
 | 切流汇总 | 汇总上述全部轨道和问题关闭证据 | 是否具备切流基础 | 自动取得切流授权 |
+
+新运行的 `case_ids` 是创建时冻结的执行清单；核心测试验证启动快照/最终证据保持该清单，门户测试验证新增 Release case 未完成时仍为 CHECKING 且公开明细脱敏。历史缺少清单时保留旧兼容投影，不用当前新增清单追溯否定历史记录。托管 Provider 下拉框与只读模型、可编辑 Key/模型/地址的可见性边界由认证监测浏览器 fixture 验证。
 
 各轨道不能互相替代。Runner 的 `PASSED` 只代表该固定场景，不代表完整切流 PASS。
 

@@ -65,6 +65,7 @@ export interface AuthMonitorAiSummary {
 }
 
 export interface AuthMonitorStatus {
+  session_verification?: { observed_at_utc: string; state: "HEALTHY" | "ATTENTION" | "UNKNOWN" } | null;
   schema_version: 1;
   monitor_name: typeof AuthMonitorName;
   result: AuthMonitorResult;

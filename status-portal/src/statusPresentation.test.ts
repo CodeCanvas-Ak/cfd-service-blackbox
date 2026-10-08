@@ -54,6 +54,58 @@ describe("status presentation", () => {
     ]);
   });
 
+  it("keeps release download protection failures out of version and artifact checks", () => {
+    const steps = [
+      ...[
+        "兼容下载页面",
+        "正式安装包下载",
+        "AutoCAD 正式安装包下载",
+        "Revit 历史安装包保持不变",
+        "AutoCAD 历史安装包保持不变",
+        "AutoCAD 旧下载链接指向当前安装包",
+        "更新包下载",
+        "AutoCAD 更新包下载",
+        "Revit 历史更新包保持不变",
+        "可用更新检查",
+        "AutoCAD 更新信息隔离",
+        "AutoCAD 旧版更新可用",
+        "AutoCAD 当前版本无需更新",
+        "AutoCAD 不进行版本降级",
+      ].map((name) => ({ name, state: "HEALTHY" as const, explanation: "" })),
+      ...[
+        "AutoCAD 正式安装包下载：仅允许下载",
+        "AutoCAD 更新包下载：仅允许下载",
+        "AutoCAD 旧下载链接指向当前安装包：仅允许下载",
+        "Revit 历史安装包保持不变：仅允许下载",
+        "Revit 历史更新包保持不变：仅允许下载",
+      ].map((name) => ({ name, state: "ATTENTION" as const, explanation: "" })),
+    ];
+
+    expect(buildCheckChain("install-update", steps).map(({ label, state }) => ({ label, state }))).toEqual([
+      { label: "下载页面可访问", state: "HEALTHY" },
+      { label: "安装包可下载", state: "HEALTHY" },
+      { label: "更新包可下载", state: "HEALTHY" },
+      { label: "版本检查与保护正常", state: "HEALTHY" },
+      { label: "异常下载请求已拦截", state: "ATTENTION" },
+    ]);
+  });
+
+  it.each([
+    "AutoCAD 旧版更新可用",
+    "AutoCAD 当前版本无需更新",
+    "AutoCAD 不进行版本降级",
+  ])("still attributes a genuine %s failure to version protection", (name) => {
+    const chain = buildCheckChain("install-update", [
+      { name, state: "ATTENTION", explanation: "" },
+      { name: "AutoCAD 更新包下载：仅允许下载", state: "HEALTHY", explanation: "" },
+    ]);
+
+    expect(chain.map(({ label, state }) => ({ label, state }))).toEqual([
+      { label: "版本检查与保护正常", state: "ATTENTION" },
+      { label: "异常下载请求已拦截", state: "HEALTHY" },
+    ]);
+  });
+
   it("keeps an unmapped problem visible after condensing the chain", () => {
     const steps = [
       { name: "正式安装包下载", state: "HEALTHY" as const, explanation: "" },

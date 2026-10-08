@@ -19,6 +19,7 @@ export type AuthenticatedBrowserSessionState =
   | "ERROR";
 
 export interface AuthenticatedBrowserStatus {
+  session_verification?: { observed_at_utc: string; state: "HEALTHY" | "ATTENTION" | "UNKNOWN" } | null;
   result: AuthenticatedBrowserResult;
   observed_at_utc: string | null;
   target_accessed: boolean;
@@ -71,6 +72,7 @@ export const AI_MODELS = [
   { key: "gpt-6-astra", name: "GPT-6 Astra" },
   { key: "gpt-6-sol", name: "GPT-6 Sol" },
   { key: "gpt-6-luna", name: "GPT-6 Luna" },
+  { key: "gpt-6.1-sol", name: "GPT-6.1 Sol" },
   // Keep the public key stable for historical runs; the active probe uses
   // the API id deepseek-flash.
   { key: "deepseek-chat", name: "DeepSeek V4.1 Flash" },
@@ -268,6 +270,7 @@ function parseAuthenticatedBrowserStatus(value: unknown): AuthenticatedBrowserSt
   if (!isRecord(value) || !hasExactKeys(value, [
     "result", "observed_at_utc", "target_accessed", "profile_configured", "session_state",
     "surface", "identity", "ai", "failure_stage", "summary",
+    ...(isRecord(value) && Object.hasOwn(value, "session_verification") ? ["session_verification"] : []),
   ]) || typeof value.result !== "string" || !AUTHENTICATED_BROWSER_RESULT_SET.has(value.result) ||
       (value.observed_at_utc !== null && !isBoundedText(value.observed_at_utc, 80)) ||
       typeof value.target_accessed !== "boolean" || typeof value.profile_configured !== "boolean" ||
@@ -291,6 +294,14 @@ function parseAuthenticatedBrowserStatus(value: unknown): AuthenticatedBrowserSt
       (value.failure_stage !== null && !isBoundedText(value.failure_stage, 80)) ||
       !isBoundedText(value.summary, 300)) {
     throw new Error("认证监测状态返回格式无效");
+  }
+  if (value.session_verification !== undefined && value.session_verification !== null) {
+    const verification = value.session_verification;
+    if (!isRecord(verification) || !hasExactKeys(verification, ["observed_at_utc", "state"]) ||
+        !isBoundedText(verification.observed_at_utc, 80) || !Number.isFinite(Date.parse(verification.observed_at_utc)) ||
+        typeof verification.state !== "string" || !["HEALTHY", "ATTENTION", "UNKNOWN"].includes(verification.state)) {
+      throw new Error("认证监测状态返回格式无效");
+    }
   }
   return value as unknown as AuthenticatedBrowserStatus;
 }

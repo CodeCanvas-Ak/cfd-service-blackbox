@@ -171,13 +171,17 @@ export async function hasProviderOrKeyInput(page) {
   return page.evaluate(() => {
     const interactive = [...document.querySelectorAll("input,select,textarea,[contenteditable=true],[role=combobox],button")];
     return interactive.some((element) => {
-      if (element.hasAttribute("hidden") || element.getClientRects().length === 0) return false;
+      if (element.hasAttribute("hidden") || element.getClientRects().length === 0 ||
+          element.disabled || element.readOnly || element.getAttribute("aria-disabled") === "true" ||
+          element.getAttribute("aria-readonly") === "true") return false;
       const label = element.closest("label");
       const text = [
         element.getAttribute("aria-label"), element.getAttribute("placeholder"), element.getAttribute("name"),
         element.getAttribute("title"), label?.textContent,
       ].filter(Boolean).join(" ");
-      return /(?:Provider|API\s*Key|API\s*密钥|选择(?:\s*AI)?\s*模型|填写(?:\s*AI)?\s*模型)/i.test(text);
+      if (/(?:API[_\s-]*Key|API[_\s-]*密钥)/i.test(text)) return true;
+      const editable = element.matches("input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]),textarea,[contenteditable=true]");
+      return editable && /(?:Provider|Model|模型|服务器地址|server[_\s-]*(?:url|address)|base[_\s-]*url)/i.test(text);
     });
   });
 }

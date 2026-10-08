@@ -171,6 +171,7 @@ public sealed record RunnerAuthenticatedHistoryEntry
 
 public sealed record RunnerAuthenticatedBrowserSource
 {
+    [JsonPropertyName("session_verification")] public RunnerSessionVerificationSource? SessionVerification { get; init; }
     [JsonRequired, JsonPropertyName("result")] public string Result { get; init; } = string.Empty;
     [JsonRequired, JsonPropertyName("observed_at_utc")] public DateTimeOffset? ObservedAtUtc { get; init; }
     [JsonRequired, JsonPropertyName("target_accessed")] public bool TargetAccessed { get; init; }
@@ -180,6 +181,12 @@ public sealed record RunnerAuthenticatedBrowserSource
     [JsonRequired, JsonPropertyName("identity")] public RunnerAuthenticatedIdentitySource Identity { get; init; } = new();
     [JsonRequired, JsonPropertyName("ai")] public RunnerAuthenticatedAiSource Ai { get; init; } = new();
     [JsonRequired, JsonPropertyName("failure_stage")] public string? FailureStage { get; init; }
+}
+
+public sealed record RunnerSessionVerificationSource
+{
+    [JsonRequired, JsonPropertyName("observed_at_utc")] public DateTimeOffset ObservedAtUtc { get; init; }
+    [JsonRequired, JsonPropertyName("state")] public string State { get; init; } = string.Empty;
 }
 
 public sealed record RunnerAuthenticatedSurfaceSource
@@ -254,6 +261,7 @@ public sealed record RunnerRunSource
 {
     [JsonPropertyName("run_id")] public string? RunId { get; init; }
     [JsonRequired, JsonPropertyName("scenario_id")] public string ScenarioId { get; init; } = string.Empty;
+    [JsonPropertyName("case_ids")] public IReadOnlyList<string>? CaseIds { get; init; }
     [JsonRequired, JsonPropertyName("state")] public string State { get; init; } = string.Empty;
     [JsonPropertyName("target_accessed")] public bool TargetAccessed { get; init; }
     [JsonRequired, JsonPropertyName("started_at_utc")] public DateTimeOffset StartedAtUtc { get; init; }

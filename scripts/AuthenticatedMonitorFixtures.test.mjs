@@ -195,6 +195,24 @@ test("empty text, error terminal, named tool event, and visible provider input c
   } finally { await closePage(); }
 });
 
+test("managed provider selection and model display are allowed but editable credentials remain blocked", async () => {
+  for (const fixture of [
+    { html: '<label>Provider<select name="provider"><option>JEZ-AI</option><option>DeepSeek</option></select></label><span>当前模型</span>', blocked: false },
+    { html: '<button role="combobox" aria-label="Provider">DeepSeek</button><input name="model" readonly value="托管模型">', blocked: false },
+    { html: '<label>Provider<input name="provider"></label>', blocked: true },
+    { html: '<input aria-label="Model">', blocked: true },
+    { html: '<input placeholder="服务器地址">', blocked: true },
+    { html: '<input name="api-key">', blocked: true },
+    { html: '<input name="api_key">', blocked: true },
+    { html: '<input name="api-key" hidden>', blocked: false },
+  ]) {
+    try {
+      await withPage(route => route.fulfill({ contentType: "text/html; charset=utf-8", body: `<!doctype html><html><body>${fixture.html}</body></html>` }));
+      assert.equal(await hasProviderOrKeyInput(page), fixture.blocked, fixture.html);
+    } finally { await closePage(); }
+  }
+});
+
 test("a 401 from any protected UI request is classified as re-authentication required", async () => {
   try {
     await withPage(async (route) => {

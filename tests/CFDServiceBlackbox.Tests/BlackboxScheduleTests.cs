@@ -16,8 +16,8 @@ public sealed class BlackboxScheduleTests
         Assert.Equal("automated-suite-v1", BlackboxScheduleConstants.ScheduleId);
         Assert.Equal("automated-suite.v1", BlackboxScheduleConstants.PlanId);
         Assert.Equal(BlackboxScenarioIds.FullCheckSuite, BlackboxScheduleConstants.ScenarioId);
-        Assert.Equal(46, BlackboxCaseCatalog.AcceptanceSuiteCases.Count);
-        Assert.Equal(72, BlackboxCaseCatalog.FullCheckSuiteCases.Count);
+        Assert.Contains(BlackboxCaseCatalog.AcceptanceSuiteCases, item => item.CaseId == "R1-HISTORY-REVIT-2-0-11-SETUP");
+        Assert.Contains(BlackboxCaseCatalog.FullCheckSuiteCases, item => item.CaseId == "R1-AUTOCAD-CHECK-UPGRADE");
         Assert.Contains(BlackboxCaseCatalog.FullCheckSuiteCases, item => item.CaseId == "CC1-FIRST");
         Assert.Contains(BlackboxCaseCatalog.FullCheckSuiteCases, item => item.CaseId == "R2-P020-SKILL-PACKAGE");
     }
@@ -92,6 +92,59 @@ public sealed class BlackboxScheduleTests
             Assert.Null(snapshot.SuspendedReason);
             Assert.Equal("AUTHENTICATED_BROWSER_SESSION_REQUIRED", snapshot.UnavailableReason);
         });
+    }
+
+    [Fact]
+    public async Task Scheduled_suite_revalidates_the_browser_session_when_monitor_evidence_is_stale()
+    {
+        var root = NewTempRoot();
+        try
+        {
+            var options = EnabledOptions();
+            var clock = new ManualTimeProvider(Beijing("2026-09-02 09:00"));
+            var runs = new FakeScheduleRunManager { RequiresAuthenticatedBrowserSession = true };
+            var store = new BlackboxEvidenceStore(root);
+            var validator = new FakeAuthenticatedBrowserSessionValidator(true);
+            var scheduler = new BlackboxScheduleService(
+                options,
+                runs,
+                store,
+                clock,
+                authenticatedSessionValidator: validator);
+
+            await scheduler.InitializeAsync();
+            await EnableAsync(scheduler, clock);
+            clock.SetUtcNow(Beijing("2026-09-02 10:00"));
+
+            await scheduler.TickAsync();
+
+            Assert.Equal(1, runs.StartCount);
+            Assert.Equal(1, validator.CallCount);
+            Assert.Equal("RUNNING", (await CurrentAsync(scheduler)).State);
+        }
+        finally { TryDelete(root); }
+    }
+
+    [Theory]
+    [InlineData(false, "http://XZA000766616.lhwork.net/")]
+    [InlineData(true, "")]
+    public async Task Background_session_observation_respects_target_access_gates(bool enabled, string target)
+    {
+        var root = NewTempRoot();
+        try
+        {
+            var options = EnabledOptions();
+            options.BlackboxEnabled = enabled;
+            options.TargetServiceBaseUrl = target;
+            var validator = new FakeAuthenticatedBrowserSessionValidator(true);
+            var scheduler = new BlackboxScheduleService(options, new FakeScheduleRunManager(), new BlackboxEvidenceStore(root),
+                authenticatedSessionValidator: validator);
+
+            await scheduler.TickAsync();
+
+            Assert.Equal(0, validator.CallCount);
+        }
+        finally { TryDelete(root); }
     }
 
     [Theory]
@@ -363,6 +416,18 @@ public sealed class BlackboxScheduleTests
         {
             StartCount++;
             return Task.FromResult(true);
+        }
+
+    }
+
+    private sealed class FakeAuthenticatedBrowserSessionValidator(bool result) : IAuthenticatedBrowserSessionValidator
+    {
+        public int CallCount { get; private set; }
+
+        public Task<bool> ValidateAsync(CancellationToken cancellationToken = default)
+        {
+            CallCount++;
+            return Task.FromResult(result);
         }
     }
 

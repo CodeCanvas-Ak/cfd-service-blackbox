@@ -20,6 +20,11 @@ export function authenticationSummary(status: AuthenticatedBrowserStatusValue): 
   if (loginState(status) === "HEALTHY") {
     return "登录认证已完成。";
   }
+  if (status.session_verification?.state === "ATTENTION") return "需要重新认证。";
+  if (status.session_verification?.state === "UNKNOWN") return "尚未获得可确认的 SSO 登录认证结果。";
+  if (status.failure_stage === "认证监测证据") {
+    return "认证摘要已过期，请重新验证当前 Session。";
+  }
   if (status.result === "Re-authentication required" || status.session_state === "REAUTHENTICATION_REQUIRED") {
     return "需要重新认证。";
   }
@@ -37,6 +42,7 @@ interface AuthenticationChainItem {
 }
 
 function authenticationChain(status: AuthenticatedBrowserStatusValue | null, stale: boolean): AuthenticationChainItem[] {
+  const verificationState = status?.session_verification?.state;
   const aiPassed = Boolean(status?.ai.request_sent && status.ai.sse_started && status.ai.terminal_received &&
     status.ai.conversation_restored && !status.ai.tool_call_detected && !status.ai.provider_or_key_input_required);
   return [
@@ -47,28 +53,36 @@ function authenticationChain(status: AuthenticatedBrowserStatusValue | null, sta
     },
     {
       label: "受保护入口可访问",
-      state: stale ? "UNKNOWN" : factState(Boolean(status?.target_accessed), status),
-      contents: [status?.target_accessed ? "本次认证监测已访问受保护入口。" : "本次尚未确认受保护入口可访问。"],
+      state: stale ? "UNKNOWN" : verificationState ?? factState(Boolean(status?.target_accessed), status),
+      contents: [verificationState === "HEALTHY" || status?.target_accessed ? "本次认证监测已访问受保护入口。" : "本次尚未确认受保护入口可访问。"],
     },
     {
       label: "登录身份已认证",
-      state: stale ? "UNKNOWN" : factState(Boolean(status?.session_state === "AUTHENTICATED" && status.identity.authenticated), status),
-      contents: [status?.session_state === "AUTHENTICATED" && status.identity.authenticated
+      state: stale ? "UNKNOWN" : verificationState ?? factState(Boolean(status?.session_state === "AUTHENTICATED" && status.identity.authenticated), status),
+      contents: [verificationState === "HEALTHY" || status?.session_state === "AUTHENTICATED" && status.identity.authenticated
         ? "当前会话已识别登录身份。"
         : "当前会话尚未获得有效的登录身份。"],
     },
     {
       label: "固定文字 AI 会话探测",
-      state: stale ? "UNKNOWN" : aiPassed ? "HEALTHY" : factState(false, status),
+      state: stale || status?.failure_stage === "认证监测证据" ? "UNKNOWN" : aiPassed ? "HEALTHY" : factState(false, status),
       contents: [aiPassed ? "固定文字 AI 会话已完成并返回可验证结果。" : "固定文字 AI 会话探测未完成或需要复核。"],
     },
   ];
 }
 
 export function loginPresentation(status: AuthenticatedBrowserStatusValue): LoginPresentation {
+  if (status.session_verification) {
+    return status.session_verification.state === "HEALTHY" ? { label: "登录认证正常", tone: "healthy" }
+      : status.session_verification.state === "ATTENTION" ? { label: "需要重新认证", tone: "attention" }
+      : { label: "状态未知", tone: "unknown" };
+  }
   if (status.result === "Not configured") return { label: "未配置", tone: "unknown" };
   if (status.session_state === "AUTHENTICATED" && status.identity.authenticated) return { label: "登录认证正常", tone: "healthy" };
   if (status.result === "Fail") return { label: "登录认证失败", tone: "attention" };
+  if (status.failure_stage === "认证监测证据") {
+    return { label: "状态未知", tone: "unknown" };
+  }
   if (status.result === "Re-authentication required" || status.session_state === "REAUTHENTICATION_REQUIRED") {
     return { label: "需要重新认证", tone: "attention" };
   }
@@ -77,6 +91,10 @@ export function loginPresentation(status: AuthenticatedBrowserStatusValue): Logi
   if (status.result === "Deferred by design") return { label: "按设计暂缓", tone: "unknown" };
   if (status.session_state === "NOT_CHECKED") return { label: "未检查", tone: "unknown" };
   return { label: "登录认证失败", tone: "attention" };
+}
+
+export function authenticationObservedAt(status: AuthenticatedBrowserStatusValue | null): string | null {
+  return status?.session_verification?.observed_at_utc ?? status?.observed_at_utc ?? null;
 }
 
 interface AuthenticationDetailDialogProps extends AuthenticatedBrowserStatusProps {
@@ -134,7 +152,7 @@ export function AuthenticationDetailDialog({ status, stale, onClose }: Authentic
             <dl className="detail-facts">
               <div>
                 <dt>检查时间</dt>
-                <dd>{formatDateTime(status?.observed_at_utc)}</dd>
+                <dd>{formatDateTime(authenticationObservedAt(status))}</dd>
               </div>
               <div>
                 <dt>认证结果</dt>

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
+using CFDServiceBlackbox.Execution;
 
 namespace CFDServiceBlackbox.Observability;
 
@@ -60,6 +61,8 @@ public sealed record AuthenticatedMonitorAiStatus
 /// </summary>
 public sealed record AuthenticatedMonitorStatus
 {
+    [JsonPropertyName("session_verification"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AuthenticatedSessionVerification? SessionVerification { get; init; }
     public const string FixedMonitorName = "Copilot for Design 认证与固定文字 AI 监测";
 
     [JsonPropertyName("schema_version")]
@@ -227,7 +230,7 @@ public sealed partial class AuthenticatedMonitorStatusReader : IAuthenticatedMon
         (AuthenticatedMonitorResultNames.ReauthenticationRequired, "SSO Session", "当前 Profile 未建立有效认证 Session；未执行受保护 AI 请求。"),
         (AuthenticatedMonitorResultNames.ReauthenticationRequired, "SSO Session", "受保护 AI 请求返回 401；需要本人在原 Profile 中重新认证。"),
         (AuthenticatedMonitorResultNames.ReauthenticationRequired, "SSO Session", "受保护页面或请求返回 401；需要本人在原 Profile 中重新认证。"),
-        (AuthenticatedMonitorResultNames.ReauthenticationRequired, "认证监测证据", "认证监测摘要已过期；需要本人在原 Profile 中重新认证。"),
+        (AuthenticatedMonitorResultNames.ReauthenticationRequired, "认证监测证据", "认证监测摘要已过期；需要重新验证当前 Session。"),
         (AuthenticatedMonitorResultNames.Fail, "未登录门禁", "未登录页面未满足固定门禁或暴露了受保护内容；未执行登录和 AI 请求。"),
         (AuthenticatedMonitorResultNames.Fail, "身份状态", "认证状态已返回，但账户或设备信息不完整。"),
         (AuthenticatedMonitorResultNames.Fail, "身份状态", "无法从受保护会话确认认证状态；未执行受保护 AI 请求。"),
@@ -245,11 +248,13 @@ public sealed partial class AuthenticatedMonitorStatusReader : IAuthenticatedMon
     private readonly string _statusPath;
     private readonly TimeProvider? _clock;
     private readonly TimeSpan? _freshnessWindow;
+    private readonly AuthenticatedBrowserSessionValidator? _sessionValidator;
 
     public AuthenticatedMonitorStatusReader(
         string launchDirectory,
         TimeProvider? clock = null,
-        TimeSpan? freshnessWindow = null)
+        TimeSpan? freshnessWindow = null,
+        AuthenticatedBrowserSessionValidator? sessionValidator = null)
     {
         if (string.IsNullOrWhiteSpace(launchDirectory))
             throw new ArgumentException("Launch directory is required.", nameof(launchDirectory));
@@ -257,9 +262,24 @@ public sealed partial class AuthenticatedMonitorStatusReader : IAuthenticatedMon
         _statusPath = Path.Combine(Path.GetFullPath(launchDirectory), "runtime", "auth-monitor", "status.json");
         _clock = clock;
         _freshnessWindow = freshnessWindow;
+        _sessionValidator = sessionValidator;
     }
 
     public async Task<AuthenticatedMonitorStatus> ReadAsync(CancellationToken cancellationToken = default)
+    {
+        var status = await ReadMonitorAsync(cancellationToken).ConfigureAwait(false);
+        var verification = _sessionValidator?.LatestVerification;
+        if (verification is null) return status;
+        var age = (_clock ?? TimeProvider.System).GetUtcNow() - verification.ObservedAtUtc;
+        return status with
+        {
+            SessionVerification = age >= TimeSpan.Zero && age <= TimeSpan.FromSeconds(90)
+                ? verification
+                : verification with { State = "UNKNOWN" }
+        };
+    }
+
+    private async Task<AuthenticatedMonitorStatus> ReadMonitorAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (!File.Exists(_statusPath)) return Unknown(MissingSummary);
@@ -366,7 +386,7 @@ public sealed partial class AuthenticatedMonitorStatusReader : IAuthenticatedMon
                     Result = AuthenticatedMonitorResultNames.ReauthenticationRequired,
                     ObservedAtUtc = observedAtUtc,
                     FailureStage = "认证监测证据",
-                    RedactedSummary = "认证监测摘要已过期；需要本人在原 Profile 中重新认证。",
+                    RedactedSummary = "认证监测摘要已过期；需要重新验证当前 Session。",
                     TargetAccessed = true,
                     ProfileConfigured = true,
                     SessionState = AuthenticatedMonitorSessionStates.ReauthenticationRequired
