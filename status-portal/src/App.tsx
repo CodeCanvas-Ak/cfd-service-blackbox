@@ -15,6 +15,7 @@ import { latestModelResult, modelHistoryDays, modelHistoryRuns } from "./aiModel
 import { CheckDetailDialog } from "./components/CheckDetailDialog";
 import {
   AuthenticationDetailDialog,
+  authenticationObservedAt,
   loginState,
 } from "./components/AuthenticatedBrowserStatus";
 import { DayHistoryDialog, type DayHistoryCheckKey } from "./components/DayHistoryDialog";
@@ -125,7 +126,7 @@ function LatestCheckResults({ checks, authenticatedBrowser, stale, onOpen, onOpe
               <strong>SSO 登录认证</strong>
             </span>
             <span className="latest-check-meta">
-              <span>{formatDateTime(authenticatedBrowser?.observed_at_utc)}</span>
+              <span>{formatDateTime(authenticationObservedAt(authenticatedBrowser))}</span>
               <StateMark state={authenticationState} compact />
             </span>
             <ChevronRight className="latest-check-chevron" aria-hidden="true" size={18} />

@@ -31,12 +31,20 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
     private readonly BlackboxScheduleStore _store;
     private readonly IAuthenticatedMonitorStatusReader? _authenticatedMonitor;
     private readonly IAuthenticatedMonitorRunner? _authenticatedMonitorRunner;
+    private readonly IAuthenticatedBrowserSessionValidator? _authenticatedSessionValidator;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly TimeZoneInfo _timeZone;
     private volatile bool _authenticatedSessionUsable;
     private int _initialized;
 
-    public BlackboxScheduleService(BlackboxOptions options, IBlackboxRunManager runs, IBlackboxEvidenceStore evidence, TimeProvider? clock = null, IAuthenticatedMonitorStatusReader? authenticatedMonitor = null, IAuthenticatedMonitorRunner? authenticatedMonitorRunner = null)
+    public BlackboxScheduleService(
+        BlackboxOptions options,
+        IBlackboxRunManager runs,
+        IBlackboxEvidenceStore evidence,
+        TimeProvider? clock = null,
+        IAuthenticatedMonitorStatusReader? authenticatedMonitor = null,
+        IAuthenticatedMonitorRunner? authenticatedMonitorRunner = null,
+        IAuthenticatedBrowserSessionValidator? authenticatedSessionValidator = null)
     {
         _options = options;
         _runs = runs;
@@ -44,6 +52,7 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
         _store = new BlackboxScheduleStore(evidence.RootDirectory);
         _authenticatedMonitor = authenticatedMonitor;
         _authenticatedMonitorRunner = authenticatedMonitorRunner;
+        _authenticatedSessionValidator = authenticatedSessionValidator;
         _timeZone = ResolveChinaTimeZone();
     }
 
@@ -429,8 +438,16 @@ public sealed class BlackboxScheduleService : IBlackboxScheduleService
 
     private async Task RefreshAuthenticationAsync(CancellationToken cancellationToken)
     {
-        _authenticatedSessionUsable = _authenticatedMonitor is not null &&
+        if (!_options.BlackboxEnabled || !_options.IsApprovedTarget)
+        {
+            _authenticatedSessionUsable = false;
+            return;
+        }
+        var monitorUsable = _authenticatedMonitor is not null &&
             (await _authenticatedMonitor.ReadAsync(cancellationToken).ConfigureAwait(false)).IsAuthenticatedSessionUsable;
+        _authenticatedSessionUsable = monitorUsable ||
+            _authenticatedSessionValidator is not null &&
+            await _authenticatedSessionValidator.ValidateAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private bool NormalizePersistedConfiguration(BlackboxScheduleConfiguration configuration)

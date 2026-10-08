@@ -34,6 +34,7 @@ public sealed class BlackboxRunManager : IBlackboxRunManager, IAsyncDisposable
     private readonly ILogger<BlackboxRunManager> _logger;
     private readonly OperationalMetrics _metrics;
     private readonly IAuthenticatedMonitorStatusReader? _authenticatedMonitor;
+    private readonly IAuthenticatedBrowserSessionValidator? _authenticatedSessionValidator;
     private readonly IReadOnlyDictionary<string, BlackboxScenarioDefinition> _scenarios;
     private readonly ConcurrentDictionary<string, RunHandle> _runs = new(StringComparer.OrdinalIgnoreCase);
     private readonly SemaphoreSlim _startGate = new(1, 1);
@@ -47,7 +48,8 @@ public sealed class BlackboxRunManager : IBlackboxRunManager, IAsyncDisposable
         BlackboxOptions? options = null,
         ILogger<BlackboxRunManager>? logger = null,
         OperationalMetrics? metrics = null,
-        IAuthenticatedMonitorStatusReader? authenticatedMonitor = null)
+        IAuthenticatedMonitorStatusReader? authenticatedMonitor = null,
+        IAuthenticatedBrowserSessionValidator? authenticatedSessionValidator = null)
     {
         _evidence = evidence;
         _executor = executor;
@@ -55,6 +57,7 @@ public sealed class BlackboxRunManager : IBlackboxRunManager, IAsyncDisposable
         _logger = logger ?? NullLogger<BlackboxRunManager>.Instance;
         _metrics = metrics ?? new OperationalMetrics();
         _authenticatedMonitor = authenticatedMonitor;
+        _authenticatedSessionValidator = authenticatedSessionValidator;
         _scenarios = BlackboxCaseCatalog.Scenarios.ToDictionary(item => item.Id, StringComparer.OrdinalIgnoreCase);
     }
 
@@ -97,18 +100,6 @@ public sealed class BlackboxRunManager : IBlackboxRunManager, IAsyncDisposable
             return new BlackboxStartRunResult(false, null, "SCENARIO_NOT_FOUND", "未知黑盒测试场景。");
 
         var scenario = _scenarios[scenarioId.Trim()];
-        if (scenario.RequiresAuthenticatedBrowserSession)
-        {
-            var authenticated = _authenticatedMonitor is not null &&
-                (await _authenticatedMonitor.ReadAsync(cancellationToken).ConfigureAwait(false)).IsAuthenticatedSessionUsable;
-            if (!authenticated)
-                return new BlackboxStartRunResult(
-                    false,
-                    null,
-                    "AUTHENTICATED_BROWSER_SESSION_REQUIRED",
-                    "该场景需要先通过认证浏览器 SSO/Django Session 门禁；未检测到可用认证 Session，未创建运行。");
-        }
-
         await _startGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -121,11 +112,19 @@ public sealed class BlackboxRunManager : IBlackboxRunManager, IAsyncDisposable
                     "RUN_ALREADY_ACTIVE",
                     "已有黑盒测试正在运行；同一进程同时只允许一个运行。");
 
+            if (scenario.RequiresAuthenticatedBrowserSession && !await EnsureAuthenticatedSessionAsync(cancellationToken).ConfigureAwait(false))
+                return new BlackboxStartRunResult(
+                    false,
+                    null,
+                    "AUTHENTICATED_BROWSER_SESSION_REQUIRED",
+                    "该场景需要先通过认证浏览器 SSO/Django Session 门禁；认证监测未确认当前可用 Session，未创建运行。");
+
             var now = DateTimeOffset.UtcNow;
             var run = new BlackboxRunResult
             {
                 RunId = Guid.NewGuid().ToString("D"),
                 ScenarioId = scenarioId.Trim(),
+                CaseIds = scenario.CaseIds.ToArray(),
                 State = BlackboxRunState.PENDING,
                 StartedAtUtc = now,
                 Message = "等待黑盒执行器启动",
@@ -159,6 +158,19 @@ public sealed class BlackboxRunManager : IBlackboxRunManager, IAsyncDisposable
         {
             _startGate.Release();
         }
+    }
+
+    private async Task<bool> EnsureAuthenticatedSessionAsync(CancellationToken cancellationToken)
+    {
+        if (_authenticatedMonitor is null)
+            return false;
+
+        var current = await _authenticatedMonitor.ReadAsync(cancellationToken).ConfigureAwait(false);
+        if (current.IsAuthenticatedSessionUsable)
+            return true;
+
+        return _authenticatedSessionValidator is not null &&
+            await _authenticatedSessionValidator.ValidateAsync(cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<BlackboxRunResult?> GetAsync(string runId, CancellationToken cancellationToken = default)
@@ -348,6 +360,7 @@ public sealed class BlackboxRunManager : IBlackboxRunManager, IAsyncDisposable
             SchemaVersion = source.SchemaVersion,
             RunId = source.RunId,
             ScenarioId = source.ScenarioId,
+            CaseIds = source.CaseIds?.ToArray(),
             State = source.State,
             StartedAtUtc = source.StartedAtUtc,
             EndedAtUtc = source.EndedAtUtc,

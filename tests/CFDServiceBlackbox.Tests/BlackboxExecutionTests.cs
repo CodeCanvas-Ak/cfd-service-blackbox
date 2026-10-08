@@ -205,7 +205,7 @@ public sealed class BlackboxExecutionTests
     }
 
     [Fact]
-    public async Task Ai_connectivity_runs_seven_fixed_models_in_order_without_retry()
+    public async Task Ai_connectivity_runs_eight_fixed_models_in_order_without_retry()
     {
         var testRoot = NewTempRoot();
         try
@@ -230,7 +230,7 @@ public sealed class BlackboxExecutionTests
             Assert.Equal(BlackboxRunState.PASSED, outcome.State);
             Assert.Equal(BlackboxCaseCatalog.AiConnectivityCases.Select(item => item.CaseId), run.Steps.Select(step => step.CaseId));
             Assert.All(run.Steps, step => Assert.Equal(BlackboxRunState.PASSED, step.State));
-            Assert.Equal(7, transport.Requests.Count);
+            Assert.Equal(8, transport.Requests.Count);
         }
         finally { TryDelete(testRoot); }
     }
@@ -261,7 +261,7 @@ public sealed class BlackboxExecutionTests
             var outcome = await executor.ExecuteAsync(run);
 
             Assert.Equal(BlackboxRunState.INCONCLUSIVE, outcome.State);
-            Assert.Equal(7, transport.Requests.Count);
+            Assert.Equal(8, transport.Requests.Count);
             Assert.Equal(BlackboxRunState.PASSED, run.Steps[0].State);
             Assert.Equal(BlackboxRunState.INCONCLUSIVE, run.Steps[1].State);
             Assert.All(run.Steps.Skip(2), step => Assert.Equal(BlackboxRunState.PASSED, step.State));
@@ -612,6 +612,10 @@ public sealed class BlackboxExecutionTests
             Assert.Equal(BlackboxRunState.PASSED, terminal.State);
             Assert.False(string.IsNullOrWhiteSpace(terminal.FinalCommitId));
             Assert.True(File.Exists(Path.Combine(store.RootDirectory, "runs", terminal.RunId, "final.commit")));
+            Assert.Equal(BlackboxCaseCatalog.FoundationCases.Select(testCase => testCase.CaseId), started.Run.CaseIds);
+            Assert.Equal(started.Run.CaseIds, terminal.CaseIds);
+            var stored = await store.ReadRunAsync(terminal.RunId);
+            Assert.Equal(terminal.CaseIds, stored!.CaseIds);
         }
         finally
         {
@@ -783,6 +787,17 @@ public sealed class BlackboxExecutionTests
             return ArtifactResponse("CopilotForDesign-Update.zip", 2345, new string('b', 64), "application/zip");
         if (IsMethodRejection(request))
             return TestResponses.Json(405, """{"error":"method_not_allowed"}""") with { AllowMethods = ["GET"] };
+        var published = ExternalReleaseContract.Artifacts.FirstOrDefault(artifact => artifact.Path == request.Path);
+        if (published is not null)
+            return request.Method == HttpMethod.Get
+                ? ArtifactResponse(published.FileName, published.SizeBytes, published.Sha256,
+                    published.Kind == BlackboxArtifactKind.UpdateZip ? "application/zip" : "application/octet-stream")
+                : TestResponses.Json(405, """{"error":"method_not_allowed"}""") with { AllowMethods = ["GET"] };
+        if (ExternalReleaseContract.AutocadRedirectVersions.Any(version =>
+            request.Path == $"/downloads/autocad/{version}/CopilotForDesign-AutoCAD-Setup.exe"))
+            return request.Method == HttpMethod.Get
+                ? new BlackboxResponse(true, 302, null, 0, string.Empty, ApprovedAutocadSetupRedirect: true)
+                : TestResponses.Json(405, """{"error":"method_not_allowed"}""") with { AllowMethods = ["GET"] };
         if (request.Path.StartsWith("/downloads/", StringComparison.Ordinal) || request.Path.StartsWith("/static/", StringComparison.Ordinal))
             return TestResponses.Json(404, """{"error":"not_found"}""");
         if (request.Path.StartsWith("/api/update/check", StringComparison.Ordinal))
@@ -790,7 +805,13 @@ public sealed class BlackboxExecutionTests
             if (request.Path.Contains("channel=unknown", StringComparison.Ordinal))
                 return TestResponses.Json(400, """{"error":"unsupported_update_channel"}""");
             if (request.Path.Contains("software=autocad", StringComparison.Ordinal))
-                return TestResponses.Json(200, """{"software":"autocad","channel":"production","latest_version":"1.0.1","package_url":"http://XZA000766616.lhwork.net/downloads/autocad/updates/production/1.0.1/CopilotForDesign.AutoCAD-Update.zip","package_size":748571,"sha256":"4425021f3a7474223f4fa97b57b4be5585fbfa12d15927a56f9c8052f53d0527"}""");
+                return TestResponses.Json(200, System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    software = "autocad", channel = "production", latest_version = ExternalReleaseContract.AutocadVersion,
+                    update_available = request.Path.Contains($"current_version={ExternalReleaseContract.AutocadPreviousVersion}&", StringComparison.Ordinal),
+                    package_url = $"http://XZA000766616.lhwork.net{ExternalReleaseContract.AutocadUpdatePath}",
+                    package_size = ExternalReleaseContract.AutocadUpdateSizeBytes, sha256 = ExternalReleaseContract.AutocadUpdateSha256
+                }));
             var available = request.Path.Contains("current_version=2.0.11", StringComparison.Ordinal);
             return TestResponses.Json(200, System.Text.Json.JsonSerializer.Serialize(new
             {

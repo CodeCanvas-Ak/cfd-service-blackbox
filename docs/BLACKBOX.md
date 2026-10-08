@@ -19,6 +19,25 @@
 
 `production-next` 只是隐藏兼容路径，不是服务器名称或正式主下载入口。旧 `:18000` 和 `10.30.1.106:8000` 只允许出现在历史来源或历史证据说明中。
 
+## 外部发布通告覆盖边界
+
+批准产物、历史字节和迁移细则统一以正式方案 §2.3～2.5 为准，不在本文件另维护摘要表。
+
+| 通告事项 | 本仓库实现 | 验证边界 |
+| --- | --- | --- |
+| 当前 Revit Setup / Update、技能包、非 GET 读写边界与旧静态入口拒绝 | 原有固定场景已覆盖 | 最终正式目标结论只认当前唯一 run 的终态证据 |
+| Revit 2.0.6～2.0.11 历史 Setup / Update、AutoCAD 1.0.6 历史 Setup | Release 场景追加固定大小、摘要、头部及非 GET 制品保护检查 | 不修改、不重写旧 run；历史 metadata 不随当前版本漂移 |
+| AutoCAD 1.0.9 当前 Setup / Update | Release 场景追加固定产物检查 | 不下载安装器、不执行真实更新 |
+| AutoCAD 1.0.3 / 1.0.5 旧链接 | 仅接受到当前同 authority AutoCAD Setup 的 302 | 零跟随、单请求，证据不包含完整 Location |
+| AutoCAD 更新启用 | 固定 production 更新查询覆盖 1.0.6 升级、1.0.9 当前、1.0.10 不降级 | 版本/产品隔离；升级 URL、大小和批准摘要必须匹配 |
+| Provider / 模型展示 | 认证监测允许托管选择项、只读模型；仍阻断可编辑凭据输入 | 不配置 Provider，不读取或导出 Key |
+| Executor 在线与连接建立时间 | 沿用在线布尔、Registry 一致性和可解析时间，不添加心跳或版本 freshness 门禁 | 旧连接建立时间本身不是离线证据 |
+| 设备/Profile 迁移、UAC、用户插件保留、兼容命令、AutoCAD partial/版本矩阵 | 正式方案登记分轨验收要求 | 属于客户端/服务器现场验证，不冒充本仓库实现或完整业务 PASS |
+
+新增公开下载检查加入既有 Release / 主线 / 完整检查场景，不新增任意 URL、Header、Command 或请求体入口。新 run 在创建时冻结 `case_ids`，门户按本批次清单判断检查是否完整，避免旧部分完成时提前变绿；没有该字段的历史 run 保持原兼容判定。原持久认证监测 Profile 不变，门户浏览/刷新只读既有结果，不触发正式目标访问。
+
+附件要求附完整响应或实测摘要时仍遵守本项目脱敏边界：只记录大小、匹配布尔、固定错误分类和观测时间，不记录秘密、完整正文或实测完整摘要。
+
 ## 正式方案 P0 前三阶段的实现状态
 
 正式方案第 8～10 节的前三阶段已经按“可自动化契约”和“必须现场复核”拆开：
@@ -83,7 +102,7 @@ WebSocket 认证/断线、退出与网络中断、安装/enrollment、代理恢�
 | --- | --- | --- |
 | GET | `/` | 本机 ProofBoard；加载本身不访问正式目标 |
 | GET | `/api/status` | 本机监听、配置门禁和活动运行摘要 |
-| GET | `/api/auth-monitor/status` | 读取认证浏览器轨道的严格脱敏摘要；缺失或非法文件返回 `Not configured`，不访问目标、不读取 Profile |
+| GET | `/api/auth-monitor/status` | 读取认证浏览器轨道的严格脱敏摘要及已有 Session 重验结果；不访问目标、不读取 Profile |
 | GET | `/api/scenarios` | 当前代码登记的固定场景和阻断原因 |
 | GET | `/api/monitor-profiles` | 读取唯一固定 `monitor-suite-v1` 的场景顺序、失败阶段、零重试和禁止任意调度能力；不触发运行 |
 | GET | `/api/schedules` | 读取固定计划、下次 occurrence、最后触发和认证门禁摘要；不触发执行 |
@@ -118,7 +137,7 @@ ProofBoard 的回归趋势和基线对比是 `/api/runs` 已提交历史的派�
 | --- | --- |
 | `schedule_id` | `automated-suite-v1` |
 | `plan_id` | `automated-suite.v1` |
-| 场景 | `service.blackbox.full-check-suite.v1`，完整 72 项批次（主线 46 项 + 命令隔离 4 + AI 连通性 7 + 技能包 14 + AI 编排 1）；要求认证浏览器 Session |
+| 场景 | `service.blackbox.full-check-suite.v1`，包含当前 Registry 登记的主线与独立检查；精确清单以本 run 的 `case_ids` 为准，要求认证浏览器 Session |
 | 时区 | `Asia/Shanghai` |
 | cadence | `DAILY`（每日）、`WEEKDAYS`（工作日）、`HOURLY_WEEKDAYS`（工作日窗口内每小时）或 `HOURLY`（每天全天每小时） |
 | 默认 cadence / 触发时间 | `HOURLY` / `10:00`；两种小时 cadence 都以 `time_local` 的分钟为锚点，每 60 分钟一次；`10:00` 对 `HOURLY` 表示每个整点触发 |
@@ -149,6 +168,8 @@ ProofBoard 的回归趋势和基线对比是 `/api/runs` 已提交历史的派�
 
 `scripts/Invoke-CFDWebSocketProbe.ps1` 是单独的固定协议工具，不属于 HTTP 场景或 monitor profile。它只允许 canonical `ws://XZA000766616.lhwork.net/ws/executor/` 与 `ws://XZA000766616.lhwork.net/ws/client/` 两个路径；可记录升级、受控认证、协议版本、关闭码/类别、服务端错误码、online/offline/reconnect 顺序、重复会话与状态串用。认证 JSON 只允许位于已忽略的 `runtime/websocket-auth/`，拒绝链接，正文只在内存中使用，发送和接收均受超时约束；认证成功但缺少安全协议版本不能判为通过。工具实现和假传输自测并不构成现场执行；当前仍无可据此宣称的现场 WebSocket 认证/恢复结论。
 
+既有调度前置与用户显式启动场景的轻量 `/api/me` Session 重验会保留内存脱敏观察，只含 `observed_at_utc` 和 `state`。认证摘要 API 的可选 `session_verification` 字段只读返回该观察；门户 SSO 行优先使用较新的观察及其真实时间，不把完整监测摘要的 30 秒 freshness 当作真实登录失效。Session 观察的 90 秒有效期覆盖后台 30 秒观察周期、单次请求及门户缓存；真实 401 显示需要重新认证，超时、非法结果、未来或过期观察保持 `UNKNOWN`。目标访问未启用或目标不在固定 allowlist 时，后台不执行 Session 重验。该字段不改写固定文字 AI、完整监测 `Pass`、历史证据或八项总状态，状态读取和页面刷新仍不访问正式目标。
+
 ### Executor 在线状态与时间字段语义
 
 正式 Executor HTTP 状态契约不提供 heartbeat、renew、ACK 或基于 TTL 的在线租约。当前在线事实只由连接状态的 `online` 布尔字段决定：连接存在且服务端报告 `online=true` 才可继续检查；连接断开或报告 `online=false` 时必须保持 fail-closed。`last_seen_at` 表示该 Executor 连接建立时间，仅用于展示和可解析性校验，不表示最后活动时间，也不能与当前时间比较来判断 freshness。Runner 不生成 `EXECUTOR_HEARTBEAT_STALE`，也不会因为连接建立时间较早而阻断后续步骤。
@@ -159,24 +180,24 @@ ProofBoard 的回归趋势和基线对比是 `/api/runs` 已提交历史的派�
 
 除正式服务器场景外，`service.blackbox.ai-service-connectivity.v1` 登记了 Youngala
 `https://sub.youngala.com/v1/responses` 的只读连通性探测。探测固定使用
-`gpt-5.6-sol`、`gpt-5.6-terra`、`gpt-5.6-luna`、`gpt-6-astra`、`gpt-6-sol`、`gpt-6-luna` 和 `deepseek-flash`（官方显示名 DeepSeek V4.1 Flash）与短文本“回复 OK”，禁用工具、联网、文件、图像和存储，串行、零重试；GPT 模型使用 `reasoning.effort=low`，DeepSeek 使用 Responses API 支持的 `deepseek-flash` 模型，并显式发送 `reasoning.effort=none` 关闭默认思考，以免思考 token 占用短探测的输出上限。官方说明 `deepseek-v4-pro` 目前会兼容路由到 V4.1 Flash，但当前探测固定使用 canonical 的 `deepseek-flash`。每个模型至少等待 90 秒（DeepSeek 仍走同一固定 Responses 轨道）；七个模型分别发送一次请求并分别记录终态，因此某个模型失败不会把其他模型伪造成 `PREVIOUS_STAGE_NOT_PASSED`，但该模型自身仍按 fail-closed 规则判定。DeepSeek 官方 Responses 规范见 <https://api-docs.deepseek.com/api/create-response/>，V4.1-Flash 发布说明见 <https://api-docs.deepseek.com/news/news260910>；`deepseek-chat` 仍属于 Chat Completions 名称，但不属于 Responses API 的允许模型，历史记录只作为兼容证据保留，不代表当前探测目录。
-API Key 仅可通过本机 loopback 控制面配置，使用当前 Windows 用户 DPAPI 加密持久化在运行时目录，重启后由同一用户恢复；既不写入配置/运行证据，也不记录完整响应或 Prompt。该场景仍按模型串行、零重试处理；单个模型返回未知或失败时只停止该模型自己的判定，后续模型继续各自发送一次固定请求并记录终态。完整检查批次同样保留每个模型自己的结果，不因其他组件或模型失败而跳过本模型。清除接口同时清除内存值和持久化文件；无法解密或文件损坏时按未配置处理，结果通过既有运行状态映射为 `HEALTHY`、`ATTENTION` 或 `UNKNOWN`。
+`gpt-5.6-sol`、`gpt-5.6-terra`、`gpt-5.6-luna`、`gpt-6-astra`、`gpt-6-sol`、`gpt-6-luna`、`gpt-6.1-sol` 和 DeepSeek V4.1 Flash 的官方 Responses 模型 `deepseek-flash` 与短文本“回复 OK”，禁用工具、联网、文件、图像和存储，串行、零重试；GPT 模型使用 `reasoning.effort=low`，DeepSeek 使用 `reasoning.effort=none` 关闭默认思考，以免思考 token 占用短探测的输出上限。Sub2API 配置中的 `deepseek-v4-pro` 已作为兼容别名单独实测，当前固定探测使用官方 Flash ID。每个模型至少等待 90 秒（DeepSeek 仍走同一固定 Responses 轨道）；八个模型分别发送一次请求并分别记录终态，因此某个模型失败不会把其他模型伪造成 `PREVIOUS_STAGE_NOT_PASSED`，但该模型自身仍按 fail-closed 规则判定。`deepseek-chat` 仍属于 Chat Completions 名称，不属于当前探测目录。
+GPT/OpenAI Key 与 DeepSeek Key 仅可通过本机 loopback 控制面配置，分别使用当前 Windows 用户 DPAPI 独立加密持久化在运行时目录，重启后由同一用户恢复；既不写入配置/运行证据，也不记录完整响应或 Prompt。该场景仍按模型串行、零重试处理；单个模型返回未知或失败时只停止该模型自己的判定，后续模型继续各自发送一次固定请求并记录终态。完整检查批次同样保留每个模型自己的结果，不因其他组件或模型失败而跳过本模型。清除接口同时清除内存值和两份持久化文件；无法解密或文件损坏时按未配置处理，结果通过既有运行状态映射为 `HEALTHY`、`ATTENTION` 或 `UNKNOWN`。
 
-当前 Registry 共 12 个场景。suite 保留 46 项冻结兼容形状，仅用于历史证据读取、轨道展示和离线验证器；公开 Foundation 则按 2.0 方案独立为 4 项。增量统一映射到唯一 2.0 方案的 `PLAN2-*` requirement，并在 evidence v2 中保存 `requirement_id`。客户端不能创建 case、修改方法或替换路径。
+当前 Registry 共 12 个场景。主线保留原兼容 case 身份并追加正式方案登记的固定发布检查；历史 run 按原证据读取，不补写新增 case。公开 Foundation 按 2.0 方案独立为 4 项。增量统一映射到唯一 2.0 方案的 `PLAN2-*` requirement，并在 evidence v2 中保存 `requirement_id`。客户端不能创建 case、修改方法或替换路径。
 
 ProofBoard 继续显示冻结 `acceptance-suite.v2` 的历史证据；认证摘要可用时，前端允许提交受保护场景，Runner 通过 Playwright Session bridge 发送其固定 `/api/*` 请求。认证缺失时 `/api/scenarios` 返回 `AUTHENTICATED_BROWSER_SESSION_REQUIRED`，前端不会提交无状态 run。公开 Foundation、Release 和技能包合同仍可按各自门禁独立运行。
 
 ### `service.blackbox.acceptance-suite.v2`
 
-冻结的 46 项 suite 保留轨道展示、历史证据读取和离线验证器 fixture。它包含 4 个旧 Foundation 受保护兼容 case，以及受保护 Executor 和 Command，因此整个 suite 标记为认证浏览器轨道；认证摘要可用时，生产 RunManager 与 Executor 将受保护 API 请求路由到浏览器 bridge，认证缺失时在创建/发送前双层阻断并保持零目标请求。公开 Foundation 的生产执行路径只有 4 项。
+主线 suite 保留旧 Foundation 受保护兼容 case，以及受保护 Executor 和 Command，因此整个 suite 标记为认证浏览器轨道；认证摘要可用时，生产 RunManager 与 Executor 将受保护 API 请求路由到浏览器 bridge，认证缺失时在创建/发送前双层阻断并保持零目标请求。公开 Foundation 的生产执行路径只有 4 项。
 
 ### `service.blackbox.foundation.v3`
 
-覆盖 PLAN2-7.1 的 4 项公开只读契约：canonical Landing、Floating、目标 `/health/live` 和 `/health/ready`；Floating 必须同时带 `no-store/no-cache`。它不访问短主机，不发送设备身份，不访问 Agent、Conversation 或其他受保护 API；所有 HTTP 请求禁用系统代理。冻结 46 项 suite 中的短主机检查只为历史形状兼容保留，生产 Runner 不执行该 suite。
+覆盖 PLAN2-7.1 的 4 项公开只读契约：canonical Landing、Floating、目标 `/health/live` 和 `/health/ready`；Floating 必须同时带 `no-store/no-cache`。它不访问短主机，不发送设备身份，不访问 Agent、Conversation 或其他受保护 API；所有 HTTP 请求禁用系统代理。主线 suite 中的旧入口 case 身份只为历史形状兼容保留，不改变当前唯一正式 authority。
 
 ### `service.blackbox.release-contract.v1`
 
-覆盖 P0-06～P0-09：隐藏兼容下载页、canonical/兼容 Setup、canonical Update ZIP、未知版本/文件/旁路拒绝、三个固定制品端点的 HEAD/POST/PUT/PATCH/DELETE/OPTIONS `405 Allow: GET`，以及 production update 的当前 2.0.12 发布、旧版本升级、当前版本不重复更新、未知 channel 和非 Revit 产品隔离固定矩阵。非 Revit 查询可以明确返回 `400 unsupported_production_software`；若同一服务已登记支持 AutoCAD，则 `200` 响应必须保持 `software=autocad`、production 通道、批准主机下的 AutoCAD ZIP 路径、完整包元数据和敏感字段为空，不能串用 Revit 制品。升级响应必须让 canonical URL、`size` / `package_size_bytes` / `package_size`、SHA-256 和版本结论与批准的实际制品字节一致；证据只保存匹配布尔值，不保存完整摘要。黑盒测试机仍须独立复核最终 Setup/ZIP、已配置 release metadata、实际安装结果和最终入口可观察的外部部署行为。现有 `executor_source_commit` 与 `release_commit` 字段为兼容历史 schema 继续保留，但其值只是提供方声明的 provenance，测试机未独立验证，不能将其写成测试机确认的源码/发布身份。direct-intranet 代理绕过和恢复行为继续由独立现场复核，不能由自动下载检查替代。
+覆盖 P0-06～P0-09：隐藏兼容下载页、canonical/兼容 Setup、canonical Update ZIP、未知版本/文件/旁路拒绝、三个固定制品端点的 HEAD/POST/PUT/PATCH/DELETE/OPTIONS 非 GET 读写边界，以及 production update 的当前 2.0.12 发布、旧版本升级、当前版本不重复更新、未知 channel 和非 Revit 产品隔离固定矩阵。非 GET 不再要求统一 `405 Allow: GET`：HEAD/OPTIONS 等读方法接受正式服务认可的探测响应，写方法仍必须保持安全拒绝；受控重定向必须仍指向批准入口。非 Revit 查询可以明确返回 `400 unsupported_production_software`；若同一服务已登记支持 AutoCAD，则 `200` 响应必须保持 `software=autocad`、production 通道、批准主机下的 AutoCAD ZIP 路径、完整包元数据和敏感字段为空，不能串用 Revit 制品。升级响应必须让 canonical URL、`size` / `package_size_bytes` / `package_size`、SHA-256 和版本结论与批准的实际制品字节一致；证据只保存匹配布尔值，不保存完整摘要。黑盒测试机仍须独立复核最终 Setup/ZIP、已配置 release metadata、实际安装结果和最终入口可观察的外部部署行为。现有 `executor_source_commit` 与 `release_commit` 字段为兼容历史 schema 继续保留，但其值只是提供方声明的 provenance，测试机未独立验证，不能将其写成测试机确认的源码/发布身份。direct-intranet 代理绕过和恢复行为继续由独立现场复核，不能由自动下载检查替代。
 
 Setup/ZIP 只在内存中流式检查 PE/ZIP 标记、大小、SHA-256 和响应头，硬上限 512 MiB。完整正文和摘要不落盘、不写日志；双 Setup 只保存 `identity_match=true/false`。缺少未跟踪 release metadata 时整个 Release 场景为 `BLOCKED / RELEASE_METADATA_NOT_CONFIGURED`，目标请求数为零。服务端故障注入的 `503 production_update_unavailable` 只在隔离 fixture 验证，不在正式服务上篡改产物。
 

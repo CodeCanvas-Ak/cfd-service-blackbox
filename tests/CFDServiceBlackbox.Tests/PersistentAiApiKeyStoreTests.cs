@@ -66,6 +66,40 @@ public sealed class PersistentAiApiKeyStoreTests
     }
 
     [Fact]
+    public void Provider_keys_round_trip_independently()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var root = Path.Combine(Path.GetTempPath(), "cfd-blackbox-api-key-tests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            using (var first = new PersistentAiApiKeyStore(root))
+            {
+                first.Set("openai-fixture");
+                first.SetFor(AiApiKeyProvider.DeepSeek, "deepseek-fixture");
+                Assert.True(first.TryGet(out var openAi));
+                Assert.True(first.TryGetFor(AiApiKeyProvider.DeepSeek, out var deepSeek));
+                Assert.Equal("openai-fixture", openAi);
+                Assert.Equal("deepseek-fixture", deepSeek);
+            }
+
+            using var restarted = new PersistentAiApiKeyStore(root);
+            Assert.True(restarted.TryGet(out var restoredOpenAi));
+            Assert.True(restarted.TryGetFor(AiApiKeyProvider.DeepSeek, out var restoredDeepSeek));
+            Assert.Equal("openai-fixture", restoredOpenAi);
+            Assert.Equal("deepseek-fixture", restoredDeepSeek);
+            Assert.True(File.Exists(Path.Combine(root, "ai-credentials.dpapi")));
+            Assert.True(File.Exists(Path.Combine(root, "ai-credentials-deepseek.dpapi")));
+        }
+        finally
+        {
+            try { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); }
+            catch { }
+        }
+    }
+
+    [Fact]
     public void Persisted_file_does_not_contain_plaintext_key()
     {
         if (!OperatingSystem.IsWindows())

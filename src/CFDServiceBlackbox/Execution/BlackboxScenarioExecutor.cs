@@ -22,6 +22,7 @@ public sealed class BlackboxScenarioExecutor
     private readonly ILogger<BlackboxScenarioExecutor> _logger;
     private readonly OperationalMetrics _metrics;
     private readonly IAuthenticatedMonitorStatusReader? _authenticatedMonitor;
+    private readonly IAuthenticatedBrowserSessionValidator? _authenticatedSessionValidator;
     private readonly IAiApiKeyStore? _aiApiKeyStore;
 
     public BlackboxScenarioExecutor(
@@ -31,7 +32,8 @@ public sealed class BlackboxScenarioExecutor
         ILogger<BlackboxScenarioExecutor>? logger = null,
         OperationalMetrics? metrics = null,
         IAuthenticatedMonitorStatusReader? authenticatedMonitor = null,
-        IAiApiKeyStore? aiApiKeyStore = null)
+        IAiApiKeyStore? aiApiKeyStore = null,
+        IAuthenticatedBrowserSessionValidator? authenticatedSessionValidator = null)
     {
         _options = options;
         _evidence = evidence;
@@ -39,6 +41,7 @@ public sealed class BlackboxScenarioExecutor
         _logger = logger ?? NullLogger<BlackboxScenarioExecutor>.Instance;
         _metrics = metrics ?? new OperationalMetrics();
         _authenticatedMonitor = authenticatedMonitor;
+        _authenticatedSessionValidator = authenticatedSessionValidator;
         _aiApiKeyStore = aiApiKeyStore;
     }
 
@@ -54,6 +57,8 @@ public sealed class BlackboxScenarioExecutor
         {
             var authenticated = _authenticatedMonitor is not null &&
                 (await _authenticatedMonitor.ReadAsync(cancellationToken).ConfigureAwait(false)).IsAuthenticatedSessionUsable;
+            if (!authenticated && _authenticatedSessionValidator is not null)
+                authenticated = await _authenticatedSessionValidator.ValidateAsync(cancellationToken).ConfigureAwait(false);
             if (!authenticated)
                 return await BlockAsync(
                     run,

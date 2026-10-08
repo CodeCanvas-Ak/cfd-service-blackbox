@@ -6,25 +6,35 @@ namespace CFDServiceBlackbox.Security;
 
 public sealed class PersistentAiApiKeyStore : IAiApiKeyStore, IDisposable
 {
-    private readonly string _path;
+    private readonly string _openAiPath;
+    private readonly string _deepSeekPath;
     private readonly InMemoryAiApiKeyStore _memory = new();
     private readonly object _fileGate = new();
+
     public PersistentAiApiKeyStore(string runtimeRoot)
     {
-        _path = Path.Combine(runtimeRoot, "ai-credentials.dpapi");
-        try { if (File.Exists(_path)) _memory.Set(Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(_path), null, DataProtectionScope.CurrentUser))); } catch { }
+        _openAiPath = Path.Combine(runtimeRoot, "ai-credentials.dpapi");
+        _deepSeekPath = Path.Combine(runtimeRoot, "ai-credentials-deepseek.dpapi");
+        Load(AiApiKeyProvider.OpenAi, _openAiPath);
+        Load(AiApiKeyProvider.DeepSeek, _deepSeekPath);
     }
+
     public bool HasKey => _memory.HasKey;
+    public bool HasKeyFor(AiApiKeyProvider provider) => _memory.HasKeyFor(provider);
     public bool TryGet(out string key) => _memory.TryGet(out key);
-    public void Set(string key)
+    public bool TryGetFor(AiApiKeyProvider provider, out string key) => _memory.TryGetFor(provider, out key);
+    public void Set(string key) => SetFor(AiApiKeyProvider.OpenAi, key);
+
+    public void SetFor(AiApiKeyProvider provider, string key)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         var normalized = key.Trim();
         var protectedValue = ProtectedData.Protect(Encoding.UTF8.GetBytes(normalized), null, DataProtectionScope.CurrentUser);
+        var path = PathFor(provider);
         lock (_fileGate)
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(_path) ?? ".");
-            var temporaryPath = _path + ".tmp-" + Guid.NewGuid().ToString("N");
+            Directory.CreateDirectory(Path.GetDirectoryName(path) ?? ".");
+            var temporaryPath = path + ".tmp-" + Guid.NewGuid().ToString("N");
             try
             {
                 using (var stream = new FileStream(
@@ -42,14 +52,14 @@ public sealed class PersistentAiApiKeyStore : IAiApiKeyStore, IDisposable
                 if (!OperatingSystem.IsWindows())
                     throw new PlatformNotSupportedException("DPAPI API Key persistence requires Windows.");
 
-                if (File.Exists(_path))
-                    File.Replace(temporaryPath, _path, destinationBackupFileName: null, ignoreMetadataErrors: true);
+                if (File.Exists(path))
+                    File.Replace(temporaryPath, path, destinationBackupFileName: null, ignoreMetadataErrors: true);
                 else
-                    File.Move(temporaryPath, _path);
+                    File.Move(temporaryPath, path);
 
                 // Expose the key in memory only after the durable update has
                 // succeeded, so callers can safely retry after an I/O error.
-                _memory.Set(normalized);
+                _memory.SetFor(provider, normalized);
             }
             finally
             {
@@ -62,10 +72,43 @@ public sealed class PersistentAiApiKeyStore : IAiApiKeyStore, IDisposable
         lock (_fileGate)
         {
             _memory.Clear();
-            try { if (File.Exists(_path)) File.Delete(_path); } catch { }
+            Delete(_openAiPath);
+            Delete(_deepSeekPath);
         }
     }
+
+    public void ClearFor(AiApiKeyProvider provider)
+    {
+        lock (_fileGate)
+        {
+            _memory.ClearFor(provider);
+            Delete(PathFor(provider));
+        }
+    }
+
     public void Dispose() { _memory.Dispose(); }
+
+    private void Load(AiApiKeyProvider provider, string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+                _memory.SetFor(provider, Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(path), null, DataProtectionScope.CurrentUser)));
+        }
+        catch { }
+    }
+
+    private string PathFor(AiApiKeyProvider provider) => provider switch
+    {
+        AiApiKeyProvider.OpenAi => _openAiPath,
+        AiApiKeyProvider.DeepSeek => _deepSeekPath,
+        _ => throw new ArgumentOutOfRangeException(nameof(provider), provider, "未知 AI Key 提供方。")
+    };
+
+    private static void Delete(string path)
+    {
+        try { if (File.Exists(path)) File.Delete(path); } catch { }
+    }
 }
 
 internal enum DataProtectionScope { CurrentUser = 0, LocalMachine = 1 }

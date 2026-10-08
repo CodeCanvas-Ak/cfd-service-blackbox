@@ -339,6 +339,7 @@ public sealed class StatusSnapshotAggregatorTests
                 new RunnerStepSource { CaseId = "AI-P021-GPT-6-ASTRA", State = "BLOCKED", ObservedCode = "PREVIOUS_STAGE_NOT_PASSED" },
                 new RunnerStepSource { CaseId = "AI-P021-GPT-6-SOL", State = "BLOCKED", ObservedCode = "PREVIOUS_STAGE_NOT_PASSED" },
                 new RunnerStepSource { CaseId = "AI-P021-GPT-6-LUNA", State = "BLOCKED", ObservedCode = "PREVIOUS_STAGE_NOT_PASSED" },
+                new RunnerStepSource { CaseId = "AI-P021-GPT-6-1-SOL", State = "BLOCKED", ObservedCode = "PREVIOUS_STAGE_NOT_PASSED" },
                 new RunnerStepSource { CaseId = "AI-P021-DEEPSEEK", State = "BLOCKED", ObservedCode = "PREVIOUS_STAGE_NOT_PASSED" }
             ],
             Provenance = new RunnerProvenanceSource { RunOrigin = "MANUAL" }
@@ -348,7 +349,8 @@ public sealed class StatusSnapshotAggregatorTests
         Assert.Equal(PublicStatusState.ATTENTION, check.State);
         Assert.Equal(
             ["AI 服务连通性 · GPT-5.6 Sol", "AI 服务连通性 · GPT-5.6 Terra", "AI 服务连通性 · GPT-5.6 Luna",
-             "AI 服务连通性 · GPT-6 Astra", "AI 服务连通性 · GPT-6 Sol", "AI 服务连通性 · GPT-6 Luna",
+              "AI 服务连通性 · GPT-6 Astra", "AI 服务连通性 · GPT-6 Sol", "AI 服务连通性 · GPT-6 Luna",
+              "AI 服务连通性 · GPT-6.1 Sol",
              "AI 服务连通性 · DeepSeek V4.1 Flash"],
             check.Steps.Where(step => step.Name != "证据校验").Select(step => step.Name).ToArray());
         Assert.Equal(PublicStatusState.ATTENTION, check.Steps.Single(step => step.Name.EndsWith("Terra", StringComparison.Ordinal)).State);
@@ -361,11 +363,14 @@ public sealed class StatusSnapshotAggregatorTests
         Assert.Equal(PublicStatusState.UNKNOWN,
             check.Steps.Single(step => step.Name == "AI 服务连通性 · GPT-6 Luna").State);
         Assert.Equal(PublicStatusState.UNKNOWN,
+            check.Steps.Single(step => step.Name == "AI 服务连通性 · GPT-6.1 Sol").State);
+        Assert.Equal(PublicStatusState.UNKNOWN,
             check.Steps.Single(step => step.Name == "AI 服务连通性 · DeepSeek V4.1 Flash").State);
-        Assert.Equal(["gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "deepseek-chat"],
+        Assert.Equal(["gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-6.1-sol", "deepseek-chat"],
              check.Models!.Select(model => model.Key).ToArray());
         Assert.Equal([PublicStatusState.HEALTHY, PublicStatusState.ATTENTION, PublicStatusState.UNKNOWN,
-                PublicStatusState.UNKNOWN, PublicStatusState.UNKNOWN, PublicStatusState.UNKNOWN, PublicStatusState.UNKNOWN],
+                PublicStatusState.UNKNOWN, PublicStatusState.UNKNOWN, PublicStatusState.UNKNOWN,
+                PublicStatusState.UNKNOWN, PublicStatusState.UNKNOWN],
             check.Models!.Select(model => model.State).ToArray());
         var history = Assert.Single(Aggregate(Source([run])).HistoryRuns,
             item => item.Checks.Any(item => item.Key == "ai-service-connectivity"));
@@ -680,6 +685,36 @@ public sealed class StatusSnapshotAggregatorTests
         Assert.True(projected.Ai.ConversationRestored);
         Assert.False(projected.Ai.ProviderOrKeyInputRequired);
         Assert.Equal("认证 Session 与固定文字 AI 流程满足脱敏监测合同。", projected.Summary);
+    }
+
+    [Theory]
+    [InlineData(0, "HEALTHY", PublicStatusState.HEALTHY)]
+    [InlineData(90, "ATTENTION", PublicStatusState.ATTENTION)]
+    [InlineData(91, "HEALTHY", PublicStatusState.UNKNOWN)]
+    [InlineData(-1, "HEALTHY", PublicStatusState.UNKNOWN)]
+    [InlineData(0, "invalid-state", PublicStatusState.UNKNOWN)]
+    public void Session_verification_keeps_its_own_time_and_cannot_turn_the_full_monitor_into_a_pass(int ageSeconds, string state, PublicStatusState expectedState)
+    {
+        var source = Source(Round("mon_a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1", "PASSED", "VERIFIED")) with
+        {
+            AuthenticatedBrowser = new RunnerAuthenticatedBrowserSource
+            {
+                Result = "Re-authentication required",
+                ObservedAtUtc = Now.AddHours(-1),
+                TargetAccessed = true,
+                ProfileConfigured = true,
+                SessionState = "REAUTHENTICATION_REQUIRED",
+                FailureStage = "认证监测证据",
+                SessionVerification = new RunnerSessionVerificationSource { ObservedAtUtc = Now.AddSeconds(-ageSeconds), State = state }
+            }
+        };
+
+        var projected = Aggregate(source).AuthenticatedBrowser!;
+
+        Assert.Equal(expectedState, projected.SessionVerification!.State);
+        Assert.Equal(Now.AddSeconds(-ageSeconds), projected.SessionVerification.ObservedAtUtc);
+        Assert.Equal("Re-authentication required", projected.Result);
+        Assert.False(projected.Ai.RequestSent);
     }
 
     [Fact]
@@ -1009,6 +1044,7 @@ public sealed class StatusSnapshotAggregatorTests
                 new RunnerStepSource { CaseId = "AI-P021-GPT-6-ASTRA", State = "PASSED" },
                 new RunnerStepSource { CaseId = "AI-P021-GPT-6-SOL", State = "PASSED" },
                 new RunnerStepSource { CaseId = "AI-P021-GPT-6-LUNA", State = "PASSED" },
+                new RunnerStepSource { CaseId = "AI-P021-GPT-6-1-SOL", State = "PASSED" },
                 new RunnerStepSource { CaseId = "AI-P021-DEEPSEEK", State = "PASSED" }
             ],
             Provenance = new RunnerProvenanceSource { RunOrigin = "MANUAL" }
@@ -1018,6 +1054,48 @@ public sealed class StatusSnapshotAggregatorTests
 
         Assert.Equal(PublicStatusState.HEALTHY,
             overview.Checks.Single(check => check.Key == "ai-service-connectivity").State);
+    }
+
+    [Fact]
+    public void Expanded_release_component_waits_for_its_frozen_manifest_and_projects_safe_details()
+    {
+        string[] caseIds =
+        [
+            "R1-P006-SETUP-CANONICAL",
+            "R1-HISTORY-REVIT-2-0-11-SETUP",
+            "R1-HISTORY-REVIT-2-0-6-UPDATE",
+            "R1-AUTOCAD-SETUP",
+            "R1-P008-AUTOCAD-SETUP-POST",
+            "R1-AUTOCAD-CHECK-UPGRADE"
+        ];
+        var activeRun = new RunnerRunSource
+        {
+            RunId = "run-expanded-release",
+            ScenarioId = "service.blackbox.full-check-suite.v1",
+            State = "RUNNING",
+            StartedAtUtc = Now,
+            CaseIds = caseIds,
+            Steps = caseIds.Take(3).Select(caseId => new RunnerStepSource { CaseId = caseId, State = "PASSED" }).ToArray(),
+            Provenance = new RunnerProvenanceSource { RunOrigin = "MANUAL" }
+        };
+
+        var partial = Aggregate(Source([]) with { ActiveRun = activeRun });
+        Assert.Equal(PublicStatusState.CHECKING,
+            partial.Checks.Single(check => check.Key == "install-update").State);
+
+        var completeRun = activeRun with
+        {
+            Steps = caseIds.Select(caseId => new RunnerStepSource { CaseId = caseId, State = "PASSED" }).ToArray()
+        };
+        var complete = Aggregate(Source([]) with { ActiveRun = completeRun });
+        var release = complete.Checks.Single(check => check.Key == "install-update");
+        Assert.Equal(PublicStatusState.HEALTHY, release.State);
+        Assert.Contains(release.Steps, step => step.Name == "Revit 历史安装包保持不变");
+        Assert.Contains(release.Steps, step => step.Name == "Revit 历史更新包保持不变");
+        Assert.Contains(release.Steps, step => step.Name == "AutoCAD 正式安装包下载");
+        Assert.Contains(release.Steps, step => step.Name == "AutoCAD 正式安装包下载：仅允许下载");
+        Assert.Contains(release.Steps, step => step.Name == "AutoCAD 旧版更新可用");
+        Assert.DoesNotContain(release.Steps, step => step.Name.Contains("R1-", StringComparison.Ordinal));
     }
 
     [Fact]

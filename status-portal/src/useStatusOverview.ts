@@ -17,45 +17,65 @@ export function useStatusOverview(): OverviewQuery {
   const [error, setError] = useState<string | null>(null);
   const [initialLoading, setInitialLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const activeRequest = useRef<AbortController | null>(null);
+  const activeRequest = useRef<{ controller: AbortController; promise: Promise<void> } | null>(null);
+  const pollingInterval = useRef(REFRESH_INTERVAL_MS);
   const hasCheckingState = data?.state === "CHECKING" || data?.checks.some((check) => check.state === "CHECKING") === true;
 
-  const refresh = useCallback(async () => {
-    activeRequest.current?.abort();
-    const controller = new AbortController();
-    activeRequest.current = controller;
-    setRefreshing(true);
+  const refresh = useCallback(() => {
+    if (activeRequest.current) return activeRequest.current.promise;
 
-    try {
-      const nextData = await getStatusOverview(controller.signal);
-      if (activeRequest.current === controller) {
-        setData(nextData);
-        setError(null);
+    const controller = new AbortController();
+    const promise = (async () => {
+      setRefreshing(true);
+
+      try {
+        const nextData = await getStatusOverview(controller.signal);
+        if (activeRequest.current?.controller === controller) {
+          setData(nextData);
+          setError(null);
+          pollingInterval.current = nextData.state === "CHECKING" || nextData.checks.some((check) => check.state === "CHECKING")
+            ? ACTIVE_REFRESH_INTERVAL_MS
+            : REFRESH_INTERVAL_MS;
+        }
+      } catch (requestError) {
+        if (requestError instanceof DOMException && requestError.name === "AbortError") {
+          return;
+        }
+        if (activeRequest.current?.controller === controller) {
+          setError(requestError instanceof Error ? requestError.message : "暂时无法获取状态");
+        }
+      } finally {
+        if (activeRequest.current?.controller === controller) {
+          activeRequest.current = null;
+          setInitialLoading(false);
+          setRefreshing(false);
+        }
       }
-    } catch (requestError) {
-      if (requestError instanceof DOMException && requestError.name === "AbortError") {
-        return;
-      }
-      if (activeRequest.current === controller) {
-        setError(requestError instanceof Error ? requestError.message : "暂时无法获取状态");
-      }
-    } finally {
-      if (activeRequest.current === controller) {
-        setInitialLoading(false);
-        setRefreshing(false);
-      }
-    }
+    })();
+    activeRequest.current = { controller, promise };
+    return promise;
   }, []);
 
   useEffect(() => {
-    void refresh();
-    const interval = hasCheckingState ? ACTIVE_REFRESH_INTERVAL_MS : REFRESH_INTERVAL_MS;
-    const timer = window.setInterval(() => void refresh(), interval);
-    return () => {
-      window.clearInterval(timer);
-      activeRequest.current?.abort();
+    pollingInterval.current = hasCheckingState ? ACTIVE_REFRESH_INTERVAL_MS : REFRESH_INTERVAL_MS;
+  }, [hasCheckingState]);
+
+  useEffect(() => {
+    let disposed = false;
+    let timer: number | undefined;
+
+    const poll = async () => {
+      await refresh();
+      if (!disposed) timer = window.setTimeout(() => void poll(), pollingInterval.current);
     };
-  }, [hasCheckingState, refresh]);
+
+    void poll();
+    return () => {
+      disposed = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+      activeRequest.current?.controller.abort();
+    };
+  }, [refresh]);
 
   return { data, error, initialLoading, refreshing, refresh };
 }

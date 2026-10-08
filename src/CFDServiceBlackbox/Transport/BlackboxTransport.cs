@@ -38,7 +38,8 @@ public sealed record BlackboxRequest(
     BlackboxAuthority Authority = BlackboxAuthority.ApprovedFqdn,
     BlackboxArtifactKind ArtifactKind = BlackboxArtifactKind.None,
     bool ObserveDnsAlias = false,
-    bool UseAuthenticatedBrowserSession = false);
+    bool UseAuthenticatedBrowserSession = false,
+    AiApiKeyProvider CredentialProvider = AiApiKeyProvider.OpenAi);
 
 public sealed record BlackboxResponse(
     bool TransportSucceeded,
@@ -65,7 +66,8 @@ public sealed record BlackboxResponse(
     bool ZipEntriesSafe = false,
     bool ZipContainsTemplate = false,
     bool ZipContainsReadme = false,
-    [property: JsonIgnore] string? ArtifactSha256 = null);
+    [property: JsonIgnore] string? ArtifactSha256 = null,
+    bool ApprovedAutocadSetupRedirect = false);
 
 public interface IBlackboxTransport
 {
@@ -387,7 +389,8 @@ public sealed class HttpBlackboxTransport : IBlackboxTransport
     {
         if (request.Authority == BlackboxAuthority.ApprovedAiService)
         {
-            if (!_options.HasAiConnectivityAccess || _aiApiKeyStore is null || !_aiApiKeyStore.TryGet(out _))
+            if (!_options.HasAiConnectivityAccess || _aiApiKeyStore is null ||
+                !_aiApiKeyStore.TryGetFor(request.CredentialProvider, out _))
                 return Failure("AI_CONNECTIVITY_NOT_CONFIGURED", "AiCredentialMissing");
         }
         else if (!_options.HasFoundationAccess)
@@ -423,7 +426,7 @@ public sealed class HttpBlackboxTransport : IBlackboxTransport
         }
 
         if (request.Authority == BlackboxAuthority.ApprovedAiService && _aiApiKeyStore is not null &&
-            _aiApiKeyStore.TryGet(out var apiKey))
+            _aiApiKeyStore.TryGetFor(request.CredentialProvider, out var apiKey))
             message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
 
         if (request.JsonBody is not null)
@@ -489,7 +492,8 @@ public sealed class HttpBlackboxTransport : IBlackboxTransport
                 ZipEntriesSafe: body.ZipInspection.EntriesSafe,
                 ZipContainsTemplate: body.ZipInspection.ContainsTemplate,
                 ZipContainsReadme: body.ZipInspection.ContainsReadme,
-                ArtifactSha256: body.Sha256);
+                ArtifactSha256: body.Sha256,
+                ApprovedAutocadSetupRedirect: IsApprovedAutocadSetupRedirect(message.RequestUri!, response.Headers.Location));
         }
         catch (OperationCanceledException) when (timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
@@ -676,6 +680,15 @@ public sealed class HttpBlackboxTransport : IBlackboxTransport
             prefix[..prefixLength],
             isArtifact && !truncated ? Convert.ToHexString(hash!.GetHashAndReset()).ToLowerInvariant() : null,
             InspectZip(skillPackageBytes?.ToArray()));
+    }
+
+    private static bool IsApprovedAutocadSetupRedirect(Uri requestUri, Uri? location)
+    {
+        if (location is null || !Uri.TryCreate(requestUri, location, out var destination)) return false;
+        return destination.Scheme == Uri.UriSchemeHttp && destination.Port == 80 &&
+            string.Equals(destination.Host, "XZA000766616.lhwork.net", StringComparison.OrdinalIgnoreCase) &&
+            string.IsNullOrEmpty(destination.UserInfo) && string.IsNullOrEmpty(destination.Query) && string.IsNullOrEmpty(destination.Fragment) &&
+            string.Equals(destination.AbsolutePath, CFDServiceBlackbox.Models.ExternalReleaseContract.AutocadSetupPath, StringComparison.Ordinal);
     }
 
     private static bool ArtifactMarkerValid(byte[] prefix, BlackboxArtifactKind kind) => kind switch

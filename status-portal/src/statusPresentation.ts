@@ -46,6 +46,7 @@ export interface CheckChainItem {
 }
 
 const includesAny = (name: string, values: string[]) => values.some((value) => name.includes(value));
+const isDownloadProtectionStep = (name: string) => includesAny(name, ["拒绝", "不接受", "错误安装包", "错误更新包", "仅允许下载"]);
 
 const CHECK_CHAIN_DEFINITIONS: Record<CheckKey, CheckChainDefinition[]> = {
   "service-entry": [
@@ -70,18 +71,24 @@ const CHECK_CHAIN_DEFINITIONS: Record<CheckKey, CheckChainDefinition[]> = {
     { label: "下载页面可访问", matches: (name) => name.includes("下载页面"), contents: ["检查兼容下载页面能否正常打开。"] },
     {
       label: "安装包可下载",
-      matches: (name) => name.includes("安装包下载") && !name.includes("拒绝"),
+      matches: (name) => !isDownloadProtectionStep(name) &&
+        includesAny(name, ["安装包下载", "历史安装包保持不变", "旧下载链接指向当前安装包"]),
       contents: ["检查正式入口和兼容入口能否下载登记的安装包。"],
     },
-    { label: "更新包可下载", matches: (name) => name === "更新包下载", contents: ["检查更新包能否正常下载。"] },
+    {
+      label: "更新包可下载",
+      matches: (name) => !isDownloadProtectionStep(name) && includesAny(name, ["更新包下载", "历史更新包保持不变"]),
+      contents: ["检查更新包能否正常下载。"],
+    },
     {
       label: "版本检查与保护正常",
-      matches: (name) => includesAny(name, ["更新检查", "当前版本", "版本降级", "更新通道", "AutoCAD"]),
+      matches: (name) => !isDownloadProtectionStep(name) &&
+        includesAny(name, ["更新检查", "当前版本", "版本降级", "更新通道", "更新信息隔离", "旧版更新可用"]),
       contents: ["检查有更新时能否给出正确结果。", "检查当前版本不会重复提示、较新版本不会被降级。", "检查未知通道和其他软件的更新不会混入 Revit。"],
     },
     {
       label: "异常下载请求已拦截",
-      matches: (name) => includesAny(name, ["拒绝", "不接受", "错误安装包", "错误更新包"]),
+      matches: isDownloadProtectionStep,
       contents: ["检查旧版、未来版本、错误文件名和非公开路径是否不可用。", "检查下载地址是否不接受写入、修改或删除。"],
     },
   ],

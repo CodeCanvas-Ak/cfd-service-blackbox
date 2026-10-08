@@ -100,17 +100,21 @@ builder.Services.AddSingleton<HttpBlackboxTransport>(sp =>
     new HttpBlackboxTransport(options, sp.GetRequiredService<HttpClient>(), aiApiKeyStore: sp.GetRequiredService<IAiApiKeyStore>()));
 builder.Services.AddSingleton<IBlackboxTransport>(sp =>
     new AuthenticatedBrowserTransport(options, sp.GetRequiredService<HttpBlackboxTransport>()));
-builder.Services.AddSingleton<IAuthenticatedMonitorStatusReader>(_ =>
+builder.Services.AddSingleton<IAuthenticatedMonitorStatusReader>(sp =>
     new AuthenticatedMonitorStatusReader(
         launchDirectory,
         TimeProvider.System,
-        TimeSpan.FromSeconds(30)));
+        TimeSpan.FromSeconds(30),
+        sp.GetRequiredService<AuthenticatedBrowserSessionValidator>()));
 builder.Services.AddSingleton<IAuthenticatedMonitorHistoryReader>(_ =>
     new AuthenticatedMonitorHistoryReader(launchDirectory));
 builder.Services.AddSingleton<AuthenticatedMonitorRunner>(_ =>
     new AuthenticatedMonitorRunner(launchDirectory));
 builder.Services.AddSingleton<IAuthenticatedMonitorRunner>(sp =>
     sp.GetRequiredService<AuthenticatedMonitorRunner>());
+builder.Services.AddSingleton<AuthenticatedBrowserSessionValidator>();
+builder.Services.AddSingleton<IAuthenticatedBrowserSessionValidator>(sp =>
+    sp.GetRequiredService<AuthenticatedBrowserSessionValidator>());
 builder.Services.AddSingleton<BlackboxScenarioExecutor>();
 builder.Services.AddSingleton<IBlackboxRunManager, BlackboxRunManager>();
 builder.Services.AddSingleton(TimeProvider.System);
@@ -268,15 +272,30 @@ app.MapPost("/api/auth-monitor/run", async (
 // the current-user DPAPI store. Responses never echo it and no evidence or
 // logging path receives it.
 app.MapGet("/api/ai-credentials/status", (IAiApiKeyStore keys) =>
-    Results.Ok(new { configured = keys.HasKey }));
+    Results.Ok(new
+    {
+        configured = keys.HasKey,
+        openai_configured = keys.HasKeyFor(AiApiKeyProvider.OpenAi),
+        deepseek_configured = keys.HasKeyFor(AiApiKeyProvider.DeepSeek)
+    }));
 
 app.MapPut("/api/ai-credentials", (AiApiKeyRequest request, IAiApiKeyStore keys) =>
 {
     var value = request.ApiKey?.Trim();
     if (string.IsNullOrWhiteSpace(value) || value.Length > 512)
         return Results.BadRequest(new { code = "AI_API_KEY_INVALID", error = "AI_API_KEY_INVALID", message = "API Key 不能为空且长度不能超过 512。" });
-    keys.Set(value);
-    return Results.Ok(new { configured = true });
+
+    var provider = request.Provider?.Trim().ToLowerInvariant() switch
+    {
+        null or "" or "openai" => AiApiKeyProvider.OpenAi,
+        "deepseek" => AiApiKeyProvider.DeepSeek,
+        _ => (AiApiKeyProvider?)null
+    };
+    if (provider is null)
+        return Results.BadRequest(new { code = "AI_API_KEY_PROVIDER_INVALID", error = "AI_API_KEY_PROVIDER_INVALID", message = "API Key 提供方只能是 openai 或 deepseek。" });
+
+    keys.SetFor(provider.Value, value);
+    return Results.Ok(new { configured = true, provider = provider.Value.ToString().ToLowerInvariant() });
 });
 
 app.MapDelete("/api/ai-credentials", (IAiApiKeyStore keys) =>

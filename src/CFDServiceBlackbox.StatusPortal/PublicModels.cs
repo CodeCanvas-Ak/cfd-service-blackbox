@@ -64,7 +64,15 @@ public sealed record PublicAuthenticatedBrowserStatus(
     [property: JsonPropertyName("identity")] PublicAuthenticatedBrowserIdentity Identity,
     [property: JsonPropertyName("ai")] PublicAuthenticatedBrowserAi Ai,
     [property: JsonPropertyName("failure_stage")] string? FailureStage,
-    [property: JsonPropertyName("summary")] string Summary);
+    [property: JsonPropertyName("summary")] string Summary)
+{
+    [JsonPropertyName("session_verification"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PublicSessionVerification? SessionVerification { get; init; }
+}
+
+public sealed record PublicSessionVerification(
+    [property: JsonPropertyName("observed_at_utc")] DateTimeOffset ObservedAtUtc,
+    [property: JsonPropertyName("state")] PublicStatusState State);
 
 public sealed record StatusHistoryDay(
     [property: JsonPropertyName("date")] string Date,

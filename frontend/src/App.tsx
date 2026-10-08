@@ -31,7 +31,22 @@ import { isAuthenticatedBrowserSessionReady, isScenarioEnabledForSession } from 
 
 const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 2_000 } } });
 const dashboardSections = ["overview", "scenarios", "schedules", "runs", "comparison"] as const;
+const QUICK_TEST_MAX_POLL_ATTEMPTS = 10 * 60;
+const AUTH_MONITOR_POLL_INTERVAL_MS = 1_000;
+const AUTH_MONITOR_MAX_POLL_ATTEMPTS = 10 * 60;
 type DashboardSection = (typeof dashboardSections)[number];
+
+async function waitForAuthenticatedMonitorUpdate(previousObservedAt: string | null) {
+  let latest = await blackboxApi.getAuthMonitorStatus();
+  for (let attempt = 0; attempt < AUTH_MONITOR_MAX_POLL_ATTEMPTS; attempt += 1) {
+    if (latest.observed_at_utc && latest.observed_at_utc !== previousObservedAt) {
+      return { updated: true, status: latest };
+    }
+    await new Promise((resolve) => window.setTimeout(resolve, AUTH_MONITOR_POLL_INTERVAL_MS));
+    latest = await blackboxApi.getAuthMonitorStatus();
+  }
+  return { updated: false, status: latest };
+}
 
 function sectionFromHash(): DashboardSection {
   const candidate = window.location.hash.replace(/^#/, "");
@@ -67,6 +82,7 @@ function Dashboard() {
   const [quickTestStatusLoading, setQuickTestStatusLoading] = useState(true);
   const [quickTestCooldownUntil, setQuickTestCooldownUntil] = useState<number | null>(null);
   const [quickTestNow, setQuickTestNow] = useState(() => Date.now());
+  const [authMonitorStarting, setAuthMonitorStarting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [refreshedAt, setRefreshedAt] = useState<string | null>(null);
   const activeId = status.data?.active_run_id;
@@ -148,6 +164,26 @@ function Dashboard() {
   }, []);
 
   const refresh = async () => { setActionError(null); const results = await Promise.allSettled([status.refetch(), authMonitor.refetch(), scenarios.refetch(), runsQuery.refetch(), historyQuery.refetch(), schedules.refetch()]); if (results.some((result) => result.status === "rejected" || result.value.isError)) setActionError("最新数据读取失败，请稍后重试。"); else setRefreshedAt(new Date().toLocaleTimeString("zh-CN", { hour12: false })); };
+  const startAuthMonitor = async () => {
+    if (authMonitorStarting) return;
+    setActionError(null);
+    setAuthMonitorStarting(true);
+    try {
+      const previous = await blackboxApi.getAuthMonitorStatus();
+      await blackboxApi.runAuthMonitor();
+      const result = await waitForAuthenticatedMonitorUpdate(previous.observed_at_utc);
+      if (!result.updated) {
+        setActionError("认证监测尚未形成新的终态，请稍后查看认证轨道。");
+      } else if (result.status.result !== "Pass") {
+        setActionError(`SSO 登录认证仍需关注：${result.status.redacted_summary}`);
+      }
+    } catch (error: unknown) {
+      setActionError(error instanceof Error ? error.message : "认证监测启动失败，请稍后重试。");
+    } finally {
+      setAuthMonitorStarting(false);
+      await Promise.all([authMonitor.refetch(), scenarios.refetch()]);
+    }
+  };
   const runScenario = (id: string) => { if (activeId || pendingScenarioId || runAllActive || createRun.isPending) return; setActionError(null); setPendingScenarioId(id); void createRun.mutateAsync({ scenario_id: id }).then((run) => { setSelectedRunSnapshot(run); setSelectedRunId(run.run_id); }).catch((error: unknown) => setActionError(error instanceof Error ? error.message : "创建运行失败，请稍后重试。")).finally(() => setPendingScenarioId(null)); };
   const runQuickTest = async () => {
     if (quickTestStatusLoading || activeId || pendingScenarioId || runAllActive || createRun.isPending || quickTestState !== "idle" || quickTestCooldownSeconds > 0 || !suiteScenario) return;
@@ -160,15 +196,22 @@ function Dashboard() {
       setSelectedRunId(started.run_id);
       setQuickTestState("running");
       let current = started;
-      for (let attempt = 0; attempt < 180 && !isTerminalState(current.state); attempt += 1) {
+      for (let attempt = 0; attempt < QUICK_TEST_MAX_POLL_ATTEMPTS && !isTerminalState(current.state); attempt += 1) {
         await new Promise((resolve) => window.setTimeout(resolve, 1000));
         current = await blackboxApi.getRun(started.run_id);
         setSelectedRunSnapshot(current);
       }
-      if (!isTerminalState(current.state)) throw new Error("一键测试超过 3 分钟仍未形成终态，请查看运行历史确认结果。");
+      if (!isTerminalState(current.state)) throw new Error("一键测试超过 10 分钟仍未形成终态，请查看运行历史确认结果。");
       if (normalizeState(current.state) !== "PASSED") setActionError(`一键测试已结束：${current.message || "本次完整检查需要关注。"}`);
       try {
+        const previous = await blackboxApi.getAuthMonitorStatus();
         await blackboxApi.runAuthMonitor();
+        const result = await waitForAuthenticatedMonitorUpdate(previous.observed_at_utc);
+        if (!result.updated) {
+          setActionError((message) => message || "完整检查已结束，但 SSO 认证监测尚未形成新的终态，请查看认证轨道。");
+        } else if (result.status.result !== "Pass") {
+          setActionError((message) => message || `完整检查已结束，但 SSO 登录认证仍需关注：${result.status.redacted_summary}`);
+        }
       } catch (error: unknown) {
         setActionError((message) => message || (error instanceof Error ? `完整检查已结束，但 SSO 登录认证检测未启动：${error.message}` : "完整检查已结束，但 SSO 登录认证检测未启动。"));
       }
@@ -267,7 +310,7 @@ function Dashboard() {
     <section className={`gate-banner ${gateMode}`}><div className="gate-icon">{gateMode === "error" ? <AlertTriangle size={19} /> : gateMode === "loading" ? <RefreshCw size={18} className="spin" /> : localReady ? <ShieldCheck size={19} /> : <LockKeyhole size={19} />}</div><div><p className="gate-title">{gateMode === "loading" ? "正在读取本机服务状态" : gateMode === "error" ? "本机服务状态读取失败" : localReady ? "本机服务在线，目标访问仍受授权门控制" : "检查环境未满足运行条件"}</p><p className="gate-message">{statusMessage}</p></div><span className="gate-meta">{status.data?.listener || "127.0.0.1:43120"}</span></section>
     <section className="metric-grid"><Metric label="服务状态" value={getStateLabel(status.data?.state)} note={status.data?.service === "online" ? "本机服务在线" : "等待连接"} icon={<Activity size={16} />} tone={localReady ? "success" : "neutral"} /><Metric label="环境门禁" value={targetReady ? "基础已就绪" : "待处理"} note={`${targetAccessAuthorized ? "访问已授权" : "访问未授权"} · ${targetServiceConfigured ? "测试服务已配置" : "测试服务未配置"} · Executor/Command ${readonlyAccessAuthorized ? "已授权" : "未授权"}`} icon={<ShieldCheck size={16} />} tone={targetReady && readonlyAccessAuthorized ? "success" : "warning"} /><Metric label="当前运行" value={activeId ? "检查中" : "无"} note={activeId ? activeScenarioTitle || "正在读取当前检查状态" : "当前没有活动检查"} icon={<Clock3 size={16} />} tone={activeId ? "accent" : "neutral"} /><Metric label="最近结论" value={latest ? `${passedCount}/${latest.steps?.length || 0}` : "—"} note={latest ? getStateLabel(latest.state) : activeId ? "当前运行状态待确认" : "等待检查记录"} icon={<CheckCircle2 size={16} />} tone={latest?.state === "PASSED" ? "success" : latest ? "warning" : "neutral"} /></section>
     <section className="workspace-grid"><article className="result-panel result-panel-main"><div className="section-heading"><div><span className="eyebrow">LATEST RUN</span><h2>最近一次运行</h2></div>{latest && <StateBadge state={latest.state} />}</div>{activeQuery.error && activeQuery.data && <div className="query-stale-warning" role="status">当前运行状态暂时无法刷新，以下为最近一次已读取状态。<button type="button" className="button-quiet" onClick={() => void activeQuery.refetch()}>重新读取</button></div>}{activeId && activeQuery.error && !activeQuery.data ? <div className="unknown-run-state" role="status"><strong>当前运行状态未知</strong><span>暂时无法读取当前检查的最新状态，页面不会用旧历史替代当前结果。</span><button type="button" className="button-quiet" onClick={() => void activeQuery.refetch()}>重新读取</button></div> : activeId && activeQuery.isLoading && !activeQuery.data ? <LoadingState message="正在读取当前运行状态…" /> : latest ? <><div className="result-header"><div><p className="result-title">{latestScenarioTitle} · {getStateLabel(latest.state)}</p><p className="result-message">{latest.message || "展开对应状态项目查看原因。"}</p></div><button type="button" className="secondary-link-button" onClick={() => setSelectedRunId(latest.run_id)}>查看技术详情 ↗</button></div><div className="result-metrics"><div><strong>{passedCount}/{latest.steps?.length || 0}</strong><span>通过项目</span></div><div><strong>{attentionCount}</strong><span>需关注</span></div><div><strong>{formatDuration(latest.duration_ms)}</strong><span>总耗时</span></div></div><div className="progress-track" aria-label={`步骤通过率 ${passedCount} / ${latest.steps?.length || 0}`}><span style={{ width: `${latest.steps?.length ? Math.round((passedCount / latest.steps.length) * 100) : 0}%` }} /></div><div className="progress-caption"><span>步骤通过率</span><strong>{latest.steps?.length ? Math.round((passedCount / latest.steps.length) * 100) : 0}%</strong></div><div className="step-results">{latest.steps?.map((step, index) => <StepResult key={`${step.step_id}-${index}`} step={step} />)}</div></> : runsQuery.isLoading && !runsQuery.data ? <LoadingState message="正在读取运行结果…" /> : runsQuery.error && !runsQuery.data ? <ErrorState message="最近运行读取失败。" onRetry={() => void runsQuery.refetch()} /> : <EmptyState message="暂无运行结果。" />}</article></section>
-    <AuthenticatedMonitorStatus status={authMonitor.data} loading={authMonitor.isLoading} refreshing={authMonitor.isFetching && Boolean(authMonitor.data)} error={authMonitor.error} onRetry={() => void authMonitor.refetch()} />
+    <AuthenticatedMonitorStatus status={authMonitor.data} loading={authMonitor.isLoading} refreshing={authMonitor.isFetching && Boolean(authMonitor.data)} error={authMonitor.error} onRetry={() => void authMonitor.refetch()} onRunMonitor={() => void startAuthMonitor()} monitorRunning={authMonitorStarting} />
     </div>
     <div className="module-page" hidden={activeSection !== "comparison"}>
     <RunComparisonPanel runs={runs} scenarios={scenarioItems} loading={runsQuery.isLoading && !runsQuery.data} refreshing={runsQuery.isFetching && Boolean(runsQuery.data)} error={runsQuery.error} onRetry={() => void runsQuery.refetch()} />

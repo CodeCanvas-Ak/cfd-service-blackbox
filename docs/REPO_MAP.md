@@ -137,7 +137,7 @@ IIS/ARR 示例位于 [`deploy/iis/CFDServiceBlackbox.StatusPortal.web.config.exa
 | --- | --- | --- |
 | `service.blackbox.acceptance-suite.v2` | Foundation 兼容 9 + Release 34 + Executor 2 + Command 1，共 46 项 | 冻结兼容形状；认证浏览器轨道；生产无状态 Runner 拒绝创建新 run |
 | `service.blackbox.foundation.v3` | PLAN2-7.1，4 项 | canonical Landing、带 no-store/no-cache 的 Floating 与目标 health；不包含短主机、Agent/受保护 API |
-| `service.blackbox.release-contract.v1` | P0-06～P0-09 固定映射 | canonical/兼容制品、GET-only、固定拒绝和 production update |
+| `service.blackbox.release-contract.v1` | P0-06～P0-09 固定映射 | canonical/兼容制品、非 GET 制品保护、固定拒绝和 production update |
 | `service.blackbox.executor-readonly.v3` | P0-10～P0-11 | Revit 2019、Executor 在线连通性、在线 Registry 与固定只读 Command |
 | `service.blackbox.command-readonly.v3` | E3 前置、P0-12 | 固定只读执行与新响应 shape |
 | `service.blackbox.command-concurrency.v1` | PLAN2-6.5，4 项 | 冻结两个只读 Command、近同时发送、独立 request ID 和终态；可靠服务端时间缺失时不宣称产品侧不重入 |
@@ -158,9 +158,10 @@ Registry 共 12 个场景。`acceptance-suite.v2` 保留冻结形状用于历史
 | `BlackboxScenarioExecutor.cs` | 解析场景、串行运行、前置 fail-closed、总体状态 | `ResolveCases`、`Summarize` |
 | `BlackboxResponseValidator.cs` | HTTP/JSON/header/schema 断言，只输出布尔摘要 | 按 F2/E2/C2/S1 case 分派 |
 | `BlackboxTransport.cs` | 新目标 allowlist、Header、限时/限流、正文丢弃 | `TryBuildUri`、`SendAsync` |
-| `BlackboxRunManager.cs` | 单活动运行、取消、历史读取与最终提交 | `StartAsync`、`GetAsync` |
+| `BlackboxRunManager.cs` | 单活动运行、冻结本批次 case 清单、取消、历史读取与最终提交 | `StartAsync`、`GetAsync` |
+| `Models/ExternalReleaseContract.cs` | 固定 AutoCAD 当前制品与 Revit/AutoCAD 历史字节基线；批准摘要不进入结果序列化 | 既有 Release 场景、验证器；正式方案 §2.3～2.4 |
 | `BlackboxEvidenceStore.cs` | 追加事件、结果、SHA 绑定和提交后不可写 | `CommitAsync`、读取隔离 |
-| `Scheduling/` | 完整 72 项 suite、四种固定 cadence、配置与 occurrence 台账；认证 Session 门禁下零 run | `/api/schedules`、`runtime_root/schedules/` |
+| `Scheduling/` | 当前固定完整 suite、四种 cadence、配置与 occurrence 台账；认证 Session 门禁下零 run | `/api/schedules`、`runtime_root/schedules/` |
 | `Observability/BlackboxMonitorProfiles.cs` | 只登记 `monitor-suite-v1`、七场景顺序、失败阶段、零重试/首错停止 | `/api/monitor-profiles` |
 | `scripts/Invoke-CFDBlackboxMonitor.ps1` | 固定 profile 的本机公开/无状态 Runner 编排与六字段脱敏摘要；受保护场景在目标 run 前返回 `Not configured` | `runtime/monitor-summaries/` |
 | `scripts/Invoke-CFDAuthenticatedMonitor.mjs` | 固定正式 authority 的 Playwright persistent-context SSO/Session 与无工具文字 AI 监测；真实操作 Floating UI 的门禁、输入、回复和会话历史；未启用、未授权或明确延期时零目标请求 | `Test-CFDAuthenticatedMonitor.ps1` 离线 fail-closed UI fixture 自测 |
@@ -216,7 +217,7 @@ ProofBoard 使用同源相对路径和动态场景，不需要为新场景硬编
 
 `/api/runs` 使用 `started_at_utc DESC, run_id DESC` 稳定游标，支持场景、UTC 时间、终态和页大小筛选。`runtime_root/history-index.v1.json` 是可重建派生索引；损坏时从原证据回扫，每个返回 run 仍校验 `final.commit` 和 SHA。终态完成后释放内存句柄和锁。容量基准与预算见 [`operations/HISTORY_CAPACITY.md`](./operations/HISTORY_CAPACITY.md)。
 
-新调度配置和状态保存在 `runtime_root/schedules/state-v3.json`，追加 occurrence 台账保存在 `runtime_root/schedules/ledger-v3.jsonl`；它们不代替 `runs/<run_id>/` 下的最终证据。旧 v2/v1 状态与 ledger 保持原文件只读。配置写入口拒绝任意 Cron、URL、Header、正文、Command ID、场景 ID/数组和未知字段；完整 72 项 suite 要求认证浏览器 Session，因此生产调度在创建 run 前 fail-closed。
+新调度配置和状态保存在 `runtime_root/schedules/state-v3.json`，追加 occurrence 台账保存在 `runtime_root/schedules/ledger-v3.jsonl`；它们不代替 `runs/<run_id>/` 下的最终证据。旧 v2/v1 状态与 ledger 保持原文件只读。配置写入口拒绝任意 Cron、URL、Header、正文、Command ID、场景 ID/数组和未知字段；固定完整 suite 要求认证浏览器 Session，因此生产调度在创建 run 前 fail-closed。
 
 ## 8. 构建和测试
 

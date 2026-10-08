@@ -1,7 +1,7 @@
 import type { BlackboxRun, BlackboxScenario } from "../../api/types";
 import { formatDateTime, getBlockedReasonLabel, getStateLabel, isTerminalState, normalizeState } from "../../constants/states";
 import { getScenarioPresentation } from "./scenarioPresentation";
-import { isScenarioEnabledForSession } from "../authentication/authenticationGate";
+import { isScenarioEnabledForSession, needsAuthenticatedBrowserRevalidation } from "../authentication/authenticationGate";
 import "./ScenarioCard.css";
 
 interface ScenarioCardProps {
@@ -20,11 +20,12 @@ interface ScenarioCardProps {
 export function ScenarioCard({ scenario, activeRunId, latest, recentRuns = [], onRun, pendingScenarioId, activeScenarioId, onViewActive, onViewLatest, authenticatedBrowserSessionReady = false }: ScenarioCardProps) {
   const presentation = getScenarioPresentation(scenario);
   const enabled = isScenarioEnabledForSession(scenario, authenticatedBrowserSessionReady);
+  const revalidating = needsAuthenticatedBrowserRevalidation(scenario, authenticatedBrowserSessionReady);
   const pending = pendingScenarioId === scenario.id;
   const creatingRun = Boolean(pendingScenarioId);
   const active = Boolean(activeRunId && activeScenarioId === scenario.id);
   const disabled = !enabled || Boolean(activeRunId) || creatingRun;
-  const label = pending ? "正在创建运行…" : creatingRun ? "等待运行创建" : activeRunId ? "等待当前运行完成" : enabled ? "运行此场景" : "当前不可运行";
+  const label = pending ? "正在创建运行…" : creatingRun ? "等待运行创建" : activeRunId ? "等待当前运行完成" : revalidating ? "重新验证后运行" : enabled ? "运行此场景" : "当前不可运行";
   const recentPassed = recentRuns.filter((run) => normalizeState(run.state) === "PASSED").length;
 
   return <article className="scenario-card">

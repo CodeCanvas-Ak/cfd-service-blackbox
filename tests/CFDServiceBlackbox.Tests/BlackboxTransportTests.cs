@@ -62,6 +62,35 @@ public sealed class BlackboxTransportTests
     }
 
     [Fact]
+    public async Task Ai_connectivity_uses_provider_specific_bearer_key()
+    {
+        var options = new BlackboxOptions { AiConnectivityEnabled = true };
+        options.Normalize();
+        var keys = new InMemoryAiApiKeyStore();
+        keys.Set("openai-test-key");
+        keys.SetFor(AiApiKeyProvider.DeepSeek, "deepseek-test-key");
+        var handler = new RecordingHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json")
+        });
+        using var client = new HttpClient(handler);
+        var transport = new HttpBlackboxTransport(options, client, aiApiKeyStore: keys);
+
+        var response = await transport.SendAsync(new BlackboxRequest(
+            HttpMethod.Post,
+            "/v1/responses",
+            "{}",
+            false,
+            15,
+            Authority: BlackboxAuthority.ApprovedAiService,
+            CredentialProvider: AiApiKeyProvider.DeepSeek));
+
+        Assert.True(response.TransportSucceeded);
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal("deepseek-test-key", request.Headers.Authorization?.Parameter);
+    }
+
+    [Fact]
     public async Task Page_request_sends_neither_device_nor_floating_client_header()
     {
         var options = EnabledOptions();
@@ -299,6 +328,34 @@ public sealed class BlackboxTransportTests
             CaptureBody: false, ArtifactKind: BlackboxArtifactKind.SetupExecutable));
 
         Assert.Equal(validPe, response.ArtifactMarkerValid);
+    }
+
+    [Theory]
+    [InlineData("/downloads/autocad/1.0.9/CopilotForDesign-AutoCAD-Setup.exe", true)]
+    [InlineData("http://XZA000766616.lhwork.net/downloads/autocad/1.0.9/CopilotForDesign-AutoCAD-Setup.exe", true)]
+    [InlineData("http://other.invalid/downloads/autocad/1.0.9/CopilotForDesign-AutoCAD-Setup.exe", false)]
+    [InlineData("http://user@XZA000766616.lhwork.net/downloads/autocad/1.0.9/CopilotForDesign-AutoCAD-Setup.exe", false)]
+    [InlineData("/downloads/autocad/1.0.9/CopilotForDesign-AutoCAD-Setup.exe?key=not-allowed", false)]
+    [InlineData("/downloads/revit/2.0.12/CopilotForDesign-Setup.exe", false)]
+    public async Task Legacy_autocad_redirect_is_classified_without_following_or_retaining_location(string location, bool approved)
+    {
+        var handler = new RecordingHandler(_ =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.Found) { Content = new ByteArrayContent([]) };
+            response.Headers.Location = new Uri(location, UriKind.RelativeOrAbsolute);
+            return response;
+        });
+        using var client = new HttpClient(handler);
+        var transport = new HttpBlackboxTransport(EnabledOptions(), client);
+
+        var observed = await transport.SendAsync(new BlackboxRequest(HttpMethod.Get,
+            "/downloads/autocad/1.0.3/CopilotForDesign-AutoCAD-Setup.exe", null, false, 3, CaptureBody: false));
+
+        Assert.Equal(302, observed.StatusCode);
+        Assert.Equal(approved, observed.ApprovedAutocadSetupRedirect);
+        Assert.Single(handler.Requests);
+        Assert.Empty(observed.Body);
+        Assert.DoesNotContain(location, System.Text.Json.JsonSerializer.Serialize(observed));
     }
 
     private static byte[] CreateSkillPackageZip()

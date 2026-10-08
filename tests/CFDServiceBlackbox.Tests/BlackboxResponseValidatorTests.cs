@@ -34,6 +34,7 @@ public sealed class BlackboxResponseValidatorTests
     [InlineData("AI-P021-GPT-6-ASTRA", "gpt-6-astra", "low", 64)]
     [InlineData("AI-P021-GPT-6-SOL", "gpt-6-sol", "low", 64)]
     [InlineData("AI-P021-GPT-6-LUNA", "gpt-6-luna", "low", 64)]
+    [InlineData("AI-P021-GPT-6-1-SOL", "gpt-6.1-sol", "low", 64)]
     [InlineData("AI-P021-DEEPSEEK", "deepseek-flash", "none", 32)]
     public void Ai_connectivity_models_use_fixed_effort_requests_and_exact_model_validation(
         string caseId, string model, string? effort, int maxTokens)
@@ -46,6 +47,8 @@ public sealed class BlackboxResponseValidatorTests
         Assert.Equal(maxTokens, payload.RootElement.GetProperty("max_output_tokens").GetInt32());
         Assert.False(payload.RootElement.GetProperty("stream").GetBoolean());
         Assert.Equal(BlackboxAuthority.ApprovedAiService, request.Authority);
+        Assert.Equal(model == "deepseek-flash" ? AiApiKeyProvider.DeepSeek : AiApiKeyProvider.OpenAi,
+            request.CredentialProvider);
         Assert.True(request.TimeoutSeconds >= (effort is null ? 30 : 90));
         if (effort is null) Assert.False(payload.RootElement.TryGetProperty("reasoning", out _));
         else Assert.Equal(effort, payload.RootElement.GetProperty("reasoning").GetProperty("effort").GetString());

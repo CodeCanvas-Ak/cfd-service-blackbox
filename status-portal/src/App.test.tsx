@@ -263,6 +263,7 @@ describe("status portal", () => {
       { key: "gpt-6-astra" as const, name: "GPT-6 Astra", state: "ATTENTION" as const },
       { key: "gpt-6-sol" as const, name: "GPT-6 Sol", state: "HEALTHY" as const },
       { key: "gpt-6-luna" as const, name: "GPT-6 Luna", state: "HEALTHY" as const },
+      { key: "gpt-6.1-sol" as const, name: "GPT-6.1 Sol", state: "HEALTHY" as const },
       { key: "deepseek-chat" as const, name: "DeepSeek V4.1 Flash", state: "HEALTHY" as const },
     ];
     const aiOverview: StatusOverview = {
@@ -303,6 +304,7 @@ describe("status portal", () => {
       { key: "gpt-6-astra" as const, name: "GPT-6 Astra", state: "UNKNOWN" as const },
       { key: "gpt-6-sol" as const, name: "GPT-6 Sol", state: "UNKNOWN" as const },
       { key: "gpt-6-luna" as const, name: "GPT-6 Luna", state: "UNKNOWN" as const },
+      { key: "gpt-6.1-sol" as const, name: "GPT-6.1 Sol", state: "UNKNOWN" as const },
       { key: "deepseek-chat" as const, name: "DeepSeek V4.1 Flash", state: "UNKNOWN" as const },
     ];
     const healthyModels = unknownModels.map((model) => ({ ...model, state: "HEALTHY" as const }));
