@@ -1,6 +1,8 @@
 import { test, expect } from "@playwright/test";
 
 test.beforeEach(async ({ page }) => {
+  await page.route((url) => url.pathname.startsWith("/api/"), (route) => route.abort("blockedbyclient"));
+  await page.route("**/api/quick-test/status", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ available: true, retry_after_seconds: 0 }) }));
   await page.route("**/api/auth-monitor/status", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ schema_version: 1, monitor_name: "Copilot for Design 认证与固定文字 AI 监测", result: "Not configured", observed_at_utc: null, target_accessed: false, profile_configured: false, session_state: "NOT_CHECKED", surface: { unauthenticated_gate_checked: false, unauthenticated_gate_passed: false, authenticated_floating_checked: false, authenticated_floating_visible: false }, identity: { authenticated: false, account_present: false, device_present: false }, ai: { request_sent: false, sse_started: false, terminal_received: false, tool_call_detected: false, provider_or_key_input_required: false, conversation_restored: false }, failure_stage: null, redacted_summary: "尚无可验证的认证监测脱敏摘要。" }) }));
   await page.route("**/api/schedules", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ schedules: [] }) }));
   await page.route("**/api/schedules/automated-suite-v1/occurrences?limit=20", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ occurrences: [] }) }));
@@ -84,7 +86,7 @@ test("creating one scenario visibly blocks other run actions", async ({ page }) 
   await expect(page.getByRole("dialog")).toBeVisible();
 });
 
-test("the frozen suite stays visible but cannot start without an authenticated browser session", async ({ page }) => {
+test("the frozen suite permits explicit session revalidation but shows the authentication rejection without a run", async ({ page }) => {
   const foundationCaseIds = Array.from({ length: 4 }, (_, index) => `F3-${index + 1}`);
   const compatibilityCaseIds = Array.from({ length: 5 }, (_, index) => `F3-COMPAT-${index + 1}`);
   const releaseCaseIds = Array.from({ length: 34 }, (_, index) => `R1-${index + 1}`);
@@ -97,13 +99,14 @@ test("the frozen suite stays visible but cannot start without an authenticated b
   ];
   const caseIds = [...foundationCaseIds, ...compatibilityCaseIds, ...releaseCaseIds, ...childScenarios[3].case_ids];
   const suite = { id: "service.blackbox.acceptance-suite.v2", contract_id: "revit-executor-formal-2.0.12", requirement_ids: ["P0-01", "P0-12"], title: "正式服务器主线验收批次", is_suite: true, included_scenario_ids: childScenarios.map((item) => item.id), case_ids: caseIds, enabled: false, execution_surface: "AUTHENTICATED_BROWSER", requires_authenticated_browser_session: true, blocked_reason: "AUTHENTICATED_BROWSER_SESSION_REQUIRED" };
+  const authenticationMessage = "浏览器认证重验未通过，请先完成登录。";
   let runPosts = 0;
   await page.route("**/api/status", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ service: "online", state: "READY", active_run_id: null, target_access_enabled: true, target_service_configured: true, readonly_access_enabled: true }) }));
   await page.route("**/api/scenarios", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([suite, ...childScenarios]) }));
   await page.route(/\/api\/runs(?:\?.*)?$/, (route) => {
     if (route.request().method() === "POST") {
       runPosts += 1;
-      return route.fulfill({ status: 500 });
+      return route.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ code: "AUTHENTICATED_BROWSER_SESSION_REQUIRED", message: authenticationMessage }) });
     }
     return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ runs: [], warnings: [] }) });
   });
@@ -116,9 +119,14 @@ test("the frozen suite stays visible but cannot start without an authenticated b
   await expect(suitePanel.getByText("安装与更新检查")).toBeVisible();
   await expect(suitePanel.getByText("Revit 客户端连接检查")).toBeVisible();
   await expect(suitePanel.getByText("Revit 信息读取检查")).toBeVisible();
-  await expect(page.getByText("此受保护场景必须转到持久浏览器 SSO/Django Session 轨道，本机无状态 Runner 不会发送请求。")).toBeVisible();
-  await expect(page.getByRole("button", { name: "完整检查当前不可运行" })).toBeDisabled();
+  const runButton = suitePanel.getByRole("button", { name: "运行全部 46 项检查" });
+  await expect(runButton).toBeEnabled();
   expect(runPosts).toBe(0);
+  await runButton.click();
+  await expect(page.getByRole("alert").filter({ hasText: authenticationMessage })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(runButton).toBeEnabled();
+  expect(runPosts).toBe(1);
 });
 
 test("the protected suite becomes actionable when the auth monitor confirms the SSO session", async ({ page }) => {
